@@ -312,8 +312,15 @@ def _extract_offsite_apply_url(page_html: str) -> str | None:
 
 
 # ai: claude-sonnet-5 | 2026-08-02
+# ai: claude-sonnet-5 | 2026-11-28 -- builtin.com renders this attribute as
+# <script type="application/ld&#x2B;json">, HTML-entity-encoding the literal
+# "+" (job 8728: MongoDB's own hiringOrganization never got read, and the
+# generic per-link fallback inherited the configured site_name "BuiltIn" as
+# the company instead). A browser decodes that before exposing the attribute,
+# but this regex runs on the raw response body, so it must accept the
+# entity-encoded form too.
 _LD_JSON_SCRIPT_RE = re.compile(
-    r'<script[^>]*type=["\']application/ld\+json["\'][^>]*>(?P<json>.*?)</script>',
+    r'<script[^>]*type=["\']application/ld(?:\+|&#x2b;|&#43;)json["\'][^>]*>(?P<json>.*?)</script>',
     re.IGNORECASE | re.DOTALL,
 )
 

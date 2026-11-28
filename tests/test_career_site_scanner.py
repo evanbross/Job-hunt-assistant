@@ -723,6 +723,41 @@ def test_scan_generic_uses_job_posting_json_ld_company_on_vc_portfolio_board() -
     assert jobs[0]["job_title"] == "Lead Software Engineer, Backend"
 
 
+# ai: claude-sonnet-5 | 2026-11-28
+def test_scan_generic_reads_job_posting_ld_with_html_entity_encoded_script_type() -> None:
+    """2026-11-28 bug (job 8728): builtin.com renders the JSON-LD script tag as
+    <script type="application/ld&#x2B;json">, HTML-entity-encoding the "+". The
+    regex that finds JobPosting blocks only matched a literal "+", so this never
+    matched on builtin.com, _job_from_job_posting_ld found nothing, and every
+    job silently inherited the listing's site_name ("BuiltIn") instead of the
+    real employer from hiringOrganization.name ("MongoDB")."""
+    posting = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": "Senior Software Engineer, Cloud Payments",
+        "description": "<p>" + "Build the billing platform that powers Atlas. " * 20 + "</p>",
+        "hiringOrganization": {"@type": "Organization", "name": "MongoDB"},
+        "datePosted": "2026-11-20T12:00:00.000Z",
+    }
+    listing_html = '<a href="/job/senior-software-engineer-cloud-payments/12325417">Senior Software Engineer</a>'
+    detail_html = (
+        "<html><head>"
+        f'<script type="application/ld&#x2B;json">{json.dumps(posting)}</script>'
+        "</head><body>chrome</body></html>"
+    )
+
+    def fetch_html(url: str) -> str:
+        return listing_html if url.endswith("/jobs") else detail_html
+
+    scanner = CareerSiteScanner()
+    with patch("backend.scanning.career_site_scanner._fetch_html", side_effect=fetch_html):
+        jobs, platform, _next_offset = scanner._scan_generic("BuiltIn", "https://builtin.com/jobs")
+
+    assert platform == "generic"
+    assert len(jobs) == 1
+    assert jobs[0]["company"] == "MongoDB"
+
+
 # ai: claude-sonnet-4-6 | 2026-06-14
 def test_scan_single_job_url_uses_workday_api_for_single_job_url() -> None:
     scanner = CareerSiteScanner()
@@ -1187,3 +1222,16 @@ def test_iter_job_postings_ld_unwraps_graph_and_main_entity() -> None:
     )
 
     assert [posting["title"] for posting in iter_job_postings_ld(page_html)] == ["A", "B"]
+
+
+# ai: claude-sonnet-5 | 2026-11-28
+def test_iter_job_postings_ld_matches_html_entity_encoded_plus_in_script_type() -> None:
+    """builtin.com serves <script type="application/ld&#x2B;json">, not a
+    literal "+" -- see test_scan_generic_reads_job_posting_ld_with_html_entity_encoded_script_type."""
+    page_html = (
+        '<script type="application/ld&#x2B;json">'
+        + json.dumps({"@type": "JobPosting", "title": "A"})
+        + "</script>"
+    )
+
+    assert [posting["title"] for posting in iter_job_postings_ld(page_html)] == ["A"]
