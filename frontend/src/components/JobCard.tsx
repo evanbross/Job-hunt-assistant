@@ -839,6 +839,11 @@ function JobCard({
           {/* ai: claude-opus-5-5 | 2026-11-15 */}
           <JobSightings jobId={job.id} count={job.sighting_count} />
           <div style={jobUrlEditRowStyle}>
+            {job.date_posted && (
+              <span style={jobPostedDateStyle} title="Date the listing says it was posted">
+                Posted: {job.date_posted}
+              </span>
+            )}
             {editingUrl ? (
               <>
                 <input
@@ -1764,6 +1769,13 @@ const jobUrlTextStyle: CSSProperties = {
   color: "var(--accent)",
   fontSize: "12px",
   overflowWrap: "anywhere",
+};
+
+const jobPostedDateStyle: CSSProperties = {
+  color: "var(--text-muted)",
+  flexShrink: 0,
+  fontSize: "12px",
+  whiteSpace: "nowrap",
 };
 
 const jobUrlInputStyle: CSSProperties = {

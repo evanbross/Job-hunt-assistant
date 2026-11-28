@@ -334,6 +334,7 @@ def run_board_search_task(self, user_id: int) -> dict:
                 JobColumns.CERTAINTY_LEVEL: "high",
                 JobColumns.CERTAINTY_REASON: "Loaded from a job board search result.",
                 "date_found": datetime.now(UTC).date().isoformat(),
+                JobColumns.DATE_POSTED: candidate["date_posted"],
                 "duplicate_hint": None,
                 "sender_email": None,
                 JobColumns.CAPTURE_LABEL: None,

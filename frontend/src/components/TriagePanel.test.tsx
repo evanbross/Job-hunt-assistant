@@ -134,6 +134,27 @@ const duplicateNoop = {
   onReprocessed: () => {},
 };
 
+// ai: claude-sonnet-5 | 2026-11-28
+describe.each([
+  [
+    "DuplicateCard",
+    (job: Job) => render(<DuplicateCard job={{ ...job, status: "possible_duplicate" }} {...duplicateNoop} />),
+  ],
+  ["TriageCard", (job: Job) => render(<TriageCard job={job} {...noop} />)],
+])("%s posted date", (_name, renderCard) => {
+  it("shows the listing's posted date to the left of the URL", () => {
+    renderCard(baseJob({ date_posted: "2026-11-20", url: "https://example.com/jobs/1" }));
+
+    expect(screen.getByText("Posted: 2026-11-20")).toBeInTheDocument();
+  });
+
+  it("renders nothing extra when the source has no posted date", () => {
+    renderCard(baseJob({ date_posted: null, url: "https://example.com/jobs/1" }));
+
+    expect(screen.queryByText(/^Posted:/)).not.toBeInTheDocument();
+  });
+});
+
 function openCardMenu(jobId: number): HTMLElement {
   const card = document.getElementById(`triage-card-${jobId}`);
   if (!card) throw new Error(`card ${jobId} not rendered`);

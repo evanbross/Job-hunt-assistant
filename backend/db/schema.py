@@ -1661,6 +1661,12 @@ def migrate_schema(conn: Any) -> None:
         "ALTER TABLE application_answers ADD COLUMN IF NOT EXISTS use_count INTEGER NOT NULL DEFAULT 0"
     )
     cur.execute("ALTER TABLE application_answers ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ")
+    # ai: claude-sonnet-5 | 2026-11-28 -- the posting's own date, when a source
+    # exposes one (career-site scanner, job-board search feeds); NULL for every
+    # source that doesn't, including email and most browser-extension captures.
+    # Kept apart from date_found, which is always "when we added it," never the
+    # posting's own date.
+    cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS date_posted TEXT")
     conn.commit()
     _install_jobs_detail_revision_trigger(conn)  # ai: claude-opus-5-5 | 2026-11-19
     # ai: claude-opus-5-5 | 2026-11-16 -- one suggested lead per person, not per conversation

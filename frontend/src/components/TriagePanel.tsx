@@ -571,6 +571,11 @@ function DuplicateCardImpl({ job, onSameJob, onDifferentJob, onMarkApplied, onSk
 
           {job.url && (
             <div style={triageUrlRowStyle}>
+              {job.date_posted && (
+                <span style={triagePostedDateStyle} title="Date the listing says it was posted">
+                  Posted: {job.date_posted}
+                </span>
+              )}
               <a
                 href={job.url}
                 target="_blank"
@@ -1536,6 +1541,11 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
               : <SourceText job={job} />}
           </div>
           <div style={triageUrlRowStyle}>
+            {job.date_posted && (
+              <span style={triagePostedDateStyle} title="Date the listing says it was posted">
+                Posted: {job.date_posted}
+              </span>
+            )}
             {editingUrl ? (
               <>
                 <input
@@ -2546,6 +2556,13 @@ const triageUrlLinkStyle: CSSProperties = {
   fontSize: "12px",
   minWidth: 0,
   overflowWrap: "anywhere",
+};
+
+const triagePostedDateStyle: CSSProperties = {
+  color: "var(--text-muted)",
+  flexShrink: 0,
+  fontSize: "12px",
+  whiteSpace: "nowrap",
 };
 
 const triageUrlInputStyle: CSSProperties = {

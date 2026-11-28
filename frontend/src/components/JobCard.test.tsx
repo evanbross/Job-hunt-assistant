@@ -160,3 +160,30 @@ describe("JobCard industry summary", () => {
     expect(screen.queryByText("personal health care")).not.toBeInTheDocument();
   });
 });
+
+// ai: claude-sonnet-5 | 2026-11-28
+describe("JobCard posted date", () => {
+  it("shows the listing's posted date to the left of the URL when the scraper found one", () => {
+    render(
+      <JobCard
+        job={baseJob({ date_posted: "2026-11-20", url: "https://example.com/jobs/1" })}
+        defaultSnoozeDays={7}
+        {...noop}
+      />,
+    );
+
+    expect(screen.getByText("Posted: 2026-11-20")).toBeInTheDocument();
+  });
+
+  it("renders nothing extra when the source has no posted date", () => {
+    render(
+      <JobCard
+        job={baseJob({ date_posted: null, url: "https://example.com/jobs/1" })}
+        defaultSnoozeDays={7}
+        {...noop}
+      />,
+    );
+
+    expect(screen.queryByText(/^Posted:/)).not.toBeInTheDocument();
+  });
+});

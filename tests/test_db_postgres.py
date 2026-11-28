@@ -156,6 +156,58 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
         repos["conn"].close()
 
 
+# ai: claude-sonnet-5 | 2026-11-28
+def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
+    """date_posted is a new jobs column (backend/db/schema.py's migration) --
+    execute the insert/read against the real schema per TESTING_STANDARDS.md
+    rather than trusting a fake repo's dict passthrough. It must stay distinct
+    from date_found (when we added the row) and be nullable for sources that
+    don't expose a posting date."""
+    repos = open_repositories(pg_dsn)
+    try:
+        account = repos["user_accounts"].create_pending(
+            "date-posted@example.com", "seed-date-posted@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(repos["conn"].cursor(), user_id)
+
+        job_id = repos["jobs"].insert(
+            user_id,
+            {
+                "dedup_key": "date-posted-1",
+                "company": "Acme",
+                "job_title": "Staff Engineer",
+                "url": "https://example.com/jobs/date-posted-1",
+                "source": "career_site",
+                "status": "pending_review",
+                "date_found": "2026-11-28",
+                "date_posted": "2026-11-20",
+            },
+        )
+        repos["conn"].commit()
+
+        stored = repos["jobs"].get_by_id(user_id, job_id)
+        assert stored["date_posted"] == "2026-11-20"
+        assert stored["date_found"] == "2026-11-28"
+
+        other_job_id = repos["jobs"].insert(
+            user_id,
+            {
+                "dedup_key": "date-posted-2",
+                "company": "Acme",
+                "job_title": "Engineer",
+                "url": "https://example.com/jobs/date-posted-2",
+                "source": "manual",
+                "status": "pending_review",
+                "date_found": "2026-11-28",
+            },
+        )
+        repos["conn"].commit()
+        assert repos["jobs"].get_by_id(user_id, other_job_id)["date_posted"] is None
+    finally:
+        repos["conn"].close()
+
+
 def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None:
     repos = open_repositories(pg_dsn)
     try:

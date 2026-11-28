@@ -53,6 +53,7 @@ export interface Job {
   certainty_reason?: string | null;
   certainty_score?: number | null;
   date_found?: string | null;
+  date_posted?: string | null;
   on_sheet?: number | boolean | null;
   duplicate_hint?: string | null;
   duplicate_of_id?: number | null;

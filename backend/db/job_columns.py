@@ -47,6 +47,9 @@ class JobColumns:
     CERTAINTY_LEVEL = "certainty_level"
     CERTAINTY_REASON = "certainty_reason"
     DATE_FOUND = "date_found"
+    # ai: claude-sonnet-5 | 2026-11-28 — the posting's own date, not when we
+    # found it (DATE_FOUND). NULL where the source doesn't expose one.
+    DATE_POSTED = "date_posted"
     ON_SHEET = "on_sheet"
     DUPLICATE_HINT = "duplicate_hint"
     DUPLICATE_OF_ID = "duplicate_of_id"
