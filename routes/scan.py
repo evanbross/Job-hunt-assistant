@@ -653,6 +653,23 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
             # already tracked: recorded as sightings, never inserted.
             sightings_to_record: list[tuple[int, dict]] = []
 
+            # ai: claude-sonnet-5 | 2026-11-29 -- resolved here, alongside this
+            # email's other slow external work (JD fetches, AI scoring, all
+            # above/below this point run with no DB connection held -- see the
+            # jobs_to_insert comment above), not inside the write-phase `with
+            # get_repos()` block further down. discover_getro_board_url()
+            # follows up to _MAX_GETRO_LINKS_TO_RESOLVE click-tracking
+            # redirects (HEAD then GET, 3s timeout each); doing that while a
+            # pooled connection is checked out would hold it -- and keep this
+            # email's prior job/queue writes uncommitted -- for however long
+            # the remote host takes to answer.
+            board_url: str | None = None
+            if "getro.com" in sender.lower():
+                try:
+                    board_url = discover_getro_board_url(email_raw_html, email_body)
+                except Exception as exc:
+                    logger.debug("Getro board discovery failed for %s: %s", msg_id, exc)
+
             for job_idx, parsed in enumerate(parsed_jobs):
                 _update_scan(
                     message=(
@@ -1029,28 +1046,25 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                 # bounded to a handful of resolves per email, and Getro digests are
                 # infrequent per sender, so this is accepted rather than adding a
                 # second piece of state just to skip an already-cheap no-op.
-                if "getro.com" in sender.lower():
-                    try:
-                        board_url = discover_getro_board_url(email_raw_html, email_body)
-                    except Exception as exc:
-                        board_url = None
-                        logger.debug("Getro board discovery failed for %s: %s", msg_id, exc)
-                    if board_url and repos["career_sites"].get_by_url(user_id, board_url) is None:
-                        repos["career_sites"].insert(
-                            user_id,
-                            {
-                                "name": (parsed_jobs[0].get("source") if parsed_jobs else "") or "Getro job board",
-                                "url": board_url,
-                                "enabled": 1,
-                                "collection_mode": "automatic",
-                                "detected_platform": platform_for_site_url(board_url),
-                                "recapture_interval_days": 7,
-                                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                            },
-                        )
-                        logger.info(
-                            "Registered Getro job board %s as a new automatic career-site source", board_url
-                        )
+                # ai: claude-sonnet-5 | 2026-11-29 -- board_url is already resolved
+                # above, before this connection was opened; this is now just the
+                # short, atomic check-and-insert.
+                if board_url and repos["career_sites"].get_by_url(user_id, board_url) is None:
+                    repos["career_sites"].insert(
+                        user_id,
+                        {
+                            "name": (parsed_jobs[0].get("source") if parsed_jobs else "") or "Getro job board",
+                            "url": board_url,
+                            "enabled": 1,
+                            "collection_mode": "automatic",
+                            "detected_platform": platform_for_site_url(board_url),
+                            "recapture_interval_days": 7,
+                            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                        },
+                    )
+                    logger.info(
+                        "Registered Getro job board %s as a new automatic career-site source", board_url
+                    )
 
                 repos["scanned_emails"].mark_scanned(
                     user_id,

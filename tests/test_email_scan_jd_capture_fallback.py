@@ -26,6 +26,8 @@ knows: did it get a usable JD or not, regardless of why not.
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 import config
@@ -243,6 +245,48 @@ def test_a_getro_digest_does_not_duplicate_an_already_registered_board(
     finally:
         repos["conn"].close()
     assert count == 1
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_getro_discovery_runs_with_no_repository_connection_open(
+    monkeypatch: pytest.MonkeyPatch, pg_dsn: str
+) -> None:
+    """discover_getro_board_url() follows up to 5 click-tracking redirects
+    (HEAD then GET, 3s timeout each) -- real outbound HTTP. It used to run
+    from inside the write-phase `with get_repos()` block, holding a pooled
+    connection (and this email's prior uncommitted job/queue writes) for
+    however long those requests took. It must run with no repository
+    connection checked out."""
+    user_id = _seed_account(pg_dsn)
+    real_get_repos = scan.get_repos
+    open_count = 0
+
+    @contextlib.contextmanager
+    def tracking_get_repos(*args: object, **kwargs: object):
+        nonlocal open_count
+        open_count += 1
+        try:
+            with real_get_repos(*args, **kwargs) as repos:
+                yield repos
+        finally:
+            open_count -= 1
+
+    def discovery(raw_html: str, body: str) -> str | None:
+        assert open_count == 0, "discover_getro_board_url ran with a repository connection open"
+        return _BOARD_URL
+
+    monkeypatch.setattr(scan, "get_repos", tracking_get_repos)
+    monkeypatch.setattr(scan, "discover_getro_board_url", discovery)
+
+    _run_scan(monkeypatch, pg_dsn, user_id, FetchesTooLittle)
+
+    repos = open_repositories(pg_dsn)
+    try:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source = repos["career_sites"].get_by_url(user_id, _BOARD_URL)
+    finally:
+        repos["conn"].close()
+    assert source is not None
 
 
 def test_a_non_getro_digest_does_not_attempt_board_discovery(
