@@ -400,6 +400,12 @@ async function pollQueue() {
             purpose,
             jobId: item.job_id ?? null,
             sourceId: item.source_id ?? null,
+            // ai: claude-sonnet-5 | 2026-11-29 -- the exact attempt claim_pending()
+            // just handed out: a later capture-failed report echoes these back so
+            // the backend can act on this exact row/attempt instead of resolving a
+            // (possibly different) row by URL -- see reportCaptureFailure().
+            queueId: item.id,
+            attempt: item.retry_count ?? 0,
           });
           if (previousTabId) _previousTabs.set(tab.id, previousTabId);
         }
@@ -454,7 +460,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     // open so they can sign in immediately.
     if (info.sourceId != null) {
       reportCaptureFailure(
-        info.url,
+        info.queueId,
+        info.attempt,
         'The page redirected to a different site while loading — looks like a login or verification wall.',
         true,
       );
@@ -473,11 +480,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // backend can mark the correct queue item done even after the redirect;
   // purpose/jobId let triggerQueueCapture/postToApp route a closed-req check
   // differently from a job import; sourceId lets the backend resolve
-  // capture_source_id directly instead of guessing the source from the URL.
+  // capture_source_id directly instead of guessing the source from the URL;
+  // queueId/attempt let a capture-failed report (see reportCaptureFailure)
+  // name the exact claimed attempt instead of relying on a URL lookup.
   await _setPendingCapture(tabId, {
     queueUrl: info.url,
     purpose: info.purpose || 'import',
     jobId: info.jobId ?? null,
+    queueId: info.queueId,
+    attempt: info.attempt,
     sourceId: info.sourceId ?? null,
   });
   _queueTabs.delete(tabId);
@@ -550,19 +561,24 @@ function scheduleQueueCapture(tabId, delayMs) {
 const _CAPTURE_TIMEOUT_ALARM_PREFIX = 'jha-capture-timeout-';
 const _CAPTURE_RESPONSE_TIMEOUT_MINUTES = 1.5;
 
-// ai: claude-sonnet-5 | 2026-11-27
+// ai: claude-sonnet-5 | 2026-11-29 -- took queueUrl and let the backend resolve
+// a queue row by matching it, which could land on a different row sharing the
+// same path, or overwrite a capture that had since succeeded. Takes queueId +
+// attempt (the id and retry_count claim_pending's /queue response handed out
+// for this exact attempt) instead, so the backend can act on that exact row
+// only if it's still the current attempt (see mark_failed_if_current()).
 // Tells the app's /capture-failed listener route why a queued capture never
 // completed, instead of leaving the row for claim_pending's slower staleness
 // sweep to rediscover with no real reason attached. Best-effort: nothing here
 // should block the tab cleanup that follows it.
-async function reportCaptureFailure(queueUrl, reason, needsLogin) {
-  if (!queueUrl) return;
+async function reportCaptureFailure(queueId, attempt, reason, needsLogin) {
+  if (queueId == null) return;
   try {
     const settings = await loadSettings();
     const res = await fetch(`${settings.listenerUrl}/capture-failed`, {
       method: 'POST',
       headers: jhaAuthHeaders(settings.token, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ queue_url: queueUrl, reason, needs_login: !!needsLogin }),
+      body: JSON.stringify({ queue_id: queueId, attempt: attempt ?? 0, reason, needs_login: !!needsLogin }),
     });
     jhaReportAuth(res);
   } catch (err) {
@@ -593,8 +609,8 @@ function looksLikeLoginWall(originalUrl, currentUrl) {
 async function _abandonQueueTab(tabId) {
   chrome.alarms.clear(`${_CAPTURE_TIMEOUT_ALARM_PREFIX}${tabId}`);
   _pendingCaptureTabs.delete(tabId);
-  // ai: claude-sonnet-5 | 2026-11-27 -- read before deleting, so the report below
-  // still has the original queue URL to match back to a queue row/source.
+  // ai: claude-sonnet-5 | 2026-11-29 -- read before deleting, so the report below
+  // still has the claimed queueId/attempt to report against.
   const pending = await _getPendingCapture(tabId);
   if (pending?.queueUrl) {
     let currentUrl = pending.queueUrl;
@@ -605,7 +621,8 @@ async function _abandonQueueTab(tabId) {
     }
     const needsLogin = looksLikeLoginWall(pending.queueUrl, currentUrl);
     reportCaptureFailure(
-      pending.queueUrl,
+      pending.queueId,
+      pending.attempt,
       needsLogin
         ? 'The page redirected away while loading — looks like a login or verification wall.'
         : 'The extension gave up waiting for a response from this page.',

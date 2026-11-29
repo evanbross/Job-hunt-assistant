@@ -33,9 +33,11 @@ describe("reporting a redirect to a foreign domain", () => {
     const env = new MockChromeEnvironment();
     const ctx = await env.loadBackgroundScript();
     await openQueuedTab(env, ctx, {
+      id: 901,
       url: "https://www.linkedin.com/jobs/search-results/?start=250",
       purpose: "import",
       source_id: 12,
+      retry_count: 0,
     });
     env.fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
 
@@ -46,7 +48,8 @@ describe("reporting a redirect to a foreign domain", () => {
     expect(call).toBeTruthy();
     const body = JSON.parse(call[1].body);
     expect(body.needs_login).toBe(true);
-    expect(body.queue_url).toBe("https://www.linkedin.com/jobs/search-results/?start=250");
+    expect(body.queue_id).toBe(901);
+    expect(body.attempt).toBe(0);
     expect(ctx.chrome.tabs.remove).toHaveBeenCalledWith(TAB_ID);
     // Never got far enough to inject content.js -- this was never a real page load.
     expect(ctx.chrome.scripting.executeScript).not.toHaveBeenCalled();
@@ -56,9 +59,11 @@ describe("reporting a redirect to a foreign domain", () => {
     const env = new MockChromeEnvironment();
     const ctx = await env.loadBackgroundScript();
     await openQueuedTab(env, ctx, {
+      id: 902,
       url: "https://jobs.example.com/posting/42",
       purpose: "import",
       source_id: null,
+      retry_count: 0,
     });
 
     // A genuinely foreign-domain redirect -- e.g. an SSO login provider.
@@ -77,7 +82,15 @@ describe("reporting a capture that never answers", () => {
     env.fetchMock.mockResolvedValueOnce({
       ok: true, status: 200,
       json: async () => ({
-        items: [{ url: "https://www.linkedin.com/jobs/search-results/", purpose: "import", source_id: 12 }],
+        items: [
+          {
+            id: 903,
+            url: "https://www.linkedin.com/jobs/search-results/",
+            purpose: "import",
+            source_id: 12,
+            retry_count: 0,
+          },
+        ],
       }),
     });
     ctx.chrome.tabs.create.mockResolvedValueOnce({ id: TAB_ID });
@@ -99,7 +112,8 @@ describe("reporting a capture that never answers", () => {
     expect(call).toBeTruthy();
     const body = JSON.parse(call[1].body);
     expect(body.needs_login).toBe(true);
-    expect(body.queue_url).toBe("https://www.linkedin.com/jobs/search-results/");
+    expect(body.queue_id).toBe(903);
+    expect(body.attempt).toBe(0);
     expect(ctx.chrome.tabs.remove).toHaveBeenCalledWith(TAB_ID);
   });
 
@@ -109,7 +123,7 @@ describe("reporting a capture that never answers", () => {
     env.fetchMock.mockResolvedValueOnce({
       ok: true, status: 200,
       json: async () => ({
-        items: [{ url: "https://jobs.example.com/search", purpose: "import", source_id: 12 }],
+        items: [{ id: 904, url: "https://jobs.example.com/search", purpose: "import", source_id: 12, retry_count: 2 }],
       }),
     });
     ctx.chrome.tabs.create.mockResolvedValueOnce({ id: TAB_ID });
@@ -129,5 +143,7 @@ describe("reporting a capture that never answers", () => {
     const body = JSON.parse(call[1].body);
     expect(body.needs_login).toBe(false);
     expect(body.reason).toMatch(/gave up waiting/i);
+    expect(body.queue_id).toBe(904);
+    expect(body.attempt).toBe(2);
   });
 });

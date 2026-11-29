@@ -293,9 +293,11 @@ def running_listener() -> Iterator[tuple[JobImportListener, _Recorder, WebSocket
             "already_added": already_added,
         }
 
-    # ai: claude-sonnet-5 | 2026-11-27
-    def fake_report_capture_failed(user_id: int, queue_url: str, reason: str, needs_login: bool) -> None:
-        recorder.capture_failures.append((user_id, queue_url, reason, needs_login))
+    # ai: claude-sonnet-5 | 2026-11-29
+    def fake_report_capture_failed(
+        user_id: int, queue_id: int, attempt: int, reason: str, needs_login: bool
+    ) -> None:
+        recorder.capture_failures.append((user_id, queue_id, attempt, reason, needs_login))
 
     # ai: claude-sonnet-5 | 2026-11-28
     def fake_add_email_source(user_id: int, name: str, email: str) -> dict[str, Any]:
@@ -801,14 +803,12 @@ def test_a_capture_failure_is_reported_for_the_authenticated_user(running_listen
     status, body, _ = _post_json(
         listener,
         "/capture-failed",
-        {"queue_url": "https://www.linkedin.com/jobs/search-results/", "reason": "Looks like a login wall", "needs_login": True},
+        {"queue_id": 42, "attempt": 0, "reason": "Looks like a login wall", "needs_login": True},
         token=USER_B_TOKEN,
     )
     assert status == HTTPStatus.OK
     assert json.loads(body) == {"ok": True}
-    assert recorder.capture_failures == [
-        (USER_B, "https://www.linkedin.com/jobs/search-results/", "Looks like a login wall", True)
-    ]
+    assert recorder.capture_failures == [(USER_B, 42, 0, "Looks like a login wall", True)]
 
 
 # ai: claude-sonnet-5 | 2026-11-28 -- the extension's "Add this sender" button
@@ -873,21 +873,21 @@ def test_adding_an_email_source_unavailable_without_a_callback() -> None:
 def test_a_capture_failure_defaults_needs_login_to_false(running_listener: Any) -> None:
     listener, recorder, _ = running_listener
     status, _, _ = _post_json(
-        listener, "/capture-failed", {"queue_url": "https://example.com/jobs", "reason": "Timed out waiting for a response"}
+        listener, "/capture-failed", {"queue_id": 7, "attempt": 1, "reason": "Timed out waiting for a response"}
     )
     assert status == HTTPStatus.OK
-    assert recorder.capture_failures == [
-        (USER_A, "https://example.com/jobs", "Timed out waiting for a response", False)
-    ]
+    assert recorder.capture_failures == [(USER_A, 7, 1, "Timed out waiting for a response", False)]
 
 
 @pytest.mark.parametrize(
     "payload",
     [
-        {"queue_url": "", "reason": "x"},
-        {"queue_url": "https://example.com", "reason": ""},
-        {"reason": "x"},
-        {"queue_url": "https://example.com"},
+        {"queue_id": 0, "attempt": 0, "reason": "x"},
+        {"queue_id": 7, "attempt": -1, "reason": "x"},
+        {"queue_id": 7, "attempt": 0, "reason": ""},
+        {"attempt": 0, "reason": "x"},
+        {"queue_id": 7, "reason": "x"},
+        {"queue_id": 7, "attempt": 0},
     ],
 )
 def test_a_capture_failure_report_rejects_bad_bodies(running_listener: Any, payload: dict[str, Any]) -> None:
@@ -907,7 +907,7 @@ def test_a_capture_failure_report_is_accepted_without_a_callback() -> None:
     listener.start()
     try:
         status, body, _ = _post_json(
-            listener, "/capture-failed", {"queue_url": "https://example.com/jobs", "reason": "x"}
+            listener, "/capture-failed", {"queue_id": 7, "attempt": 0, "reason": "x"}
         )
         assert status == HTTPStatus.OK
         assert json.loads(body) == {"ok": True}

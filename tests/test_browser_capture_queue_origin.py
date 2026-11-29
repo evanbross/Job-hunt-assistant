@@ -27,6 +27,7 @@ from backend.db.row_level_security import set_current_user
 from backend.utils.utils import get_repos
 from routes.import_ import _describe_capture_origin
 from tests.db_roles import runtime_database_url
+from web.extension_listener import _report_capture_failed
 
 _EMAIL_LINK = "https://app.welcometothejungle.com/jobs/abc?token=xyz"
 
@@ -190,3 +191,177 @@ def test_describe_capture_origin_for_a_manual_capture(pg_dsn: str) -> None:
         "queue_detail": "",
         "queued_at": "",
     }
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+# web/extension_listener.py's /capture-failed handler used to identify the
+# queue row by URL (find_latest_for_url, any status, most recent) and mark
+# it failed unconditionally -- a late report could resolve to a different
+# row sharing the same path, or overwrite a capture that had since
+# succeeded. mark_failed_if_current() is the fix: it only transitions the
+# exact attempt claim_pending() handed out, identified by (id, retry_count).
+def test_mark_failed_if_current_fails_the_claimed_attempt(pg_dsn: str) -> None:
+    user_id = _new_user(pg_dsn, "mark-failed-current@example.com")
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        queue_repo = repos["browser_capture_queue"]
+        source_id = repos["career_sites"].insert(
+            user_id,
+            {
+                "name": "Example Careers",
+                "url": "https://careers.example.com",
+                "enabled": 1,
+                "collection_mode": "automatic_browser",
+            },
+        )
+        repos["conn"].commit()
+        queue_repo.enqueue_for_source(
+            user_id, "https://careers.example.com/jobs", "Example Careers", source_id
+        )
+        repos["conn"].commit()
+        (claimed,) = queue_repo.claim_pending(user_id, limit=10)
+        repos["conn"].commit()
+
+        updated = queue_repo.mark_failed_if_current(
+            user_id, claimed["id"], claimed["retry_count"], "Looks like a login wall"
+        )
+        repos["conn"].commit()
+        row = queue_repo.get_all(user_id)[0]
+
+    assert updated == {"id": claimed["id"], "source_id": source_id}
+    assert row["status"] == "failed"
+    assert row["error_msg"] == "Looks like a login wall"
+
+
+def test_mark_failed_if_current_never_overwrites_a_completed_capture(pg_dsn: str) -> None:
+    """A capture-failure report that arrives after the capture already
+    succeeded must not revert the row to 'failed'."""
+    user_id = _new_user(pg_dsn, "mark-failed-late@example.com")
+    url = "https://careers.example.com/jobs/late-success"
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        queue_repo = repos["browser_capture_queue"]
+        queue_repo.enqueue(user_id, url, "Example", origin=CaptureQueueOrigin.MANUAL)
+        repos["conn"].commit()
+        (claimed,) = queue_repo.claim_pending(user_id, limit=10)
+        repos["conn"].commit()
+
+        # The capture actually succeeds before the (delayed) failure report arrives.
+        queue_repo.mark_done_by_urls(user_id, [url])
+        repos["conn"].commit()
+
+        updated = queue_repo.mark_failed_if_current(
+            user_id, claimed["id"], claimed["retry_count"], "Timed out waiting for a response"
+        )
+        repos["conn"].commit()
+        row = queue_repo.get_all(user_id)[0]
+
+    assert updated is None
+    assert row["status"] == "done"
+
+
+def test_mark_failed_if_current_never_touches_a_superseded_attempt(pg_dsn: str) -> None:
+    """A late failure report naming a stale retry_count -- the row having
+    since been reclaimed as a newer attempt by claim_pending's own
+    stale-processing sweep -- must not fail that newer attempt."""
+    user_id = _new_user(pg_dsn, "mark-failed-superseded@example.com")
+    url = "https://careers.example.com/jobs/superseded"
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        queue_repo = repos["browser_capture_queue"]
+        queue_repo.enqueue(user_id, url, "Example", origin=CaptureQueueOrigin.MANUAL)
+        repos["conn"].commit()
+        (first_attempt,) = queue_repo.claim_pending(user_id, limit=10)
+        repos["conn"].commit()
+
+        # Simulate claim_pending's own stale-processing sweep reclaiming this
+        # row as a new attempt, exactly as a stuck first attempt would look.
+        with repos["conn"].cursor() as cur:
+            cur.execute(
+                "UPDATE browser_capture_queue SET updated_at = NOW() - INTERVAL '11 minutes'"
+                " WHERE id = %s",
+                (first_attempt["id"],),
+            )
+        repos["conn"].commit()
+        (second_attempt,) = queue_repo.claim_pending(user_id, limit=10)
+        repos["conn"].commit()
+        assert second_attempt["id"] == first_attempt["id"]
+        assert second_attempt["retry_count"] == first_attempt["retry_count"] + 1
+
+        # The first attempt's own (now-late) failure report names its
+        # original, now-superseded retry_count.
+        updated = queue_repo.mark_failed_if_current(
+            user_id, first_attempt["id"], first_attempt["retry_count"], "The extension gave up"
+        )
+        repos["conn"].commit()
+        row = queue_repo.get_all(user_id)[0]
+
+    assert updated is None
+    assert row["status"] == "processing"
+    assert row["retry_count"] == first_attempt["retry_count"] + 1
+
+
+def test_report_capture_failed_marks_the_claimed_attempt_and_flags_the_source(pg_dsn: str) -> None:
+    user_id = _new_user(pg_dsn, "report-failed-flag@example.com")
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source_id = repos["career_sites"].insert(
+            user_id,
+            {
+                "name": "LinkedIn Search",
+                "url": "https://www.linkedin.com/jobs/search-results/",
+                "enabled": 1,
+                "collection_mode": "automatic_browser",
+            },
+        )
+        repos["conn"].commit()
+        repos["browser_capture_queue"].enqueue_for_source(
+            user_id, "https://www.linkedin.com/jobs/search-results/", "LinkedIn Search", source_id
+        )
+        repos["conn"].commit()
+        (claimed,) = repos["browser_capture_queue"].claim_pending(user_id, limit=10)
+        repos["conn"].commit()
+
+    _report_capture_failed(user_id, claimed["id"], claimed["retry_count"], "Looks like a login wall", True)
+
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        row = repos["browser_capture_queue"].get_all(user_id)[0]
+        source = repos["career_sites"].get_by_id(user_id, source_id)
+
+    assert row["status"] == "failed"
+    assert source["needs_attention"] == 1
+    assert source["attention_reason"] == "Looks like a login wall"
+
+
+def test_report_capture_failed_is_a_no_op_once_the_capture_already_succeeded(pg_dsn: str) -> None:
+    """The exact bug the review flagged: a delayed failure report for an
+    attempt that already succeeded must neither revert the row to failed
+    nor flag the source as needing attention."""
+    user_id = _new_user(pg_dsn, "report-failed-late@example.com")
+    url = "https://www.linkedin.com/jobs/search-results/"
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source_id = repos["career_sites"].insert(
+            user_id,
+            {"name": "LinkedIn Search", "url": url, "enabled": 1, "collection_mode": "automatic_browser"},
+        )
+        repos["conn"].commit()
+        repos["browser_capture_queue"].enqueue_for_source(user_id, url, "LinkedIn Search", source_id)
+        repos["conn"].commit()
+        (claimed,) = repos["browser_capture_queue"].claim_pending(user_id, limit=10)
+        repos["conn"].commit()
+        repos["browser_capture_queue"].mark_done_by_urls(user_id, [url])
+        repos["conn"].commit()
+
+    _report_capture_failed(
+        user_id, claimed["id"], claimed["retry_count"], "Timed out waiting for a response", True
+    )
+
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        row = repos["browser_capture_queue"].get_all(user_id)[0]
+        source = repos["career_sites"].get_by_id(user_id, source_id)
+
+    assert row["status"] == "done"
+    assert source["needs_attention"] == 0

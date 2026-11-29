@@ -97,11 +97,15 @@ CaptureConversation = Callable[[int, CapturedConversation], dict[str, Any]]
 # ai: claude-sonnet-5 | 2026-11-27 -- (user_id, name, url) -> {"source": row,
 # "already_added": bool}: "Add this job board" on a search-results page.
 AddCareerSite = Callable[[int, str, str], dict[str, Any]]
-# ai: claude-sonnet-5 | 2026-11-27 -- (user_id, queue_url, reason, needs_login)
-# -> None: the extension gave up on a queued capture (timed out, or landed on
-# what looks like a login/verification wall) and is reporting why, instead of
-# leaving the queue row to be rediscovered by claim_pending's staleness sweep.
-ReportCaptureFailed = Callable[[int, str, str, bool], None]
+# ai: claude-sonnet-5 | 2026-11-29 -- (user_id, queue_id, attempt, reason,
+# needs_login) -> None: the extension gave up on a queued capture (timed out,
+# or landed on what looks like a login/verification wall) and is reporting
+# why, instead of leaving the queue row to be rediscovered by claim_pending's
+# staleness sweep. queue_id + attempt (the retry_count claim_pending returned
+# when this attempt was claimed) identify the exact attempt being reported,
+# so a late report can never mark a different row failed or undo a capture
+# that already succeeded -- see mark_failed_if_current().
+ReportCaptureFailed = Callable[[int, int, int, str, bool], None]
 # ai: claude-sonnet-5 | 2026-11-28 -- (user_id, name, email) -> {"source": row,
 # "already_added": bool}: "Add this sender" on an open Gmail message.
 AddEmailSource = Callable[[int, str, str], dict[str, Any]]
@@ -285,18 +289,26 @@ class AddEmailSourceRequest(BaseModel):
         return stripped
 
 
-# ai: claude-sonnet-5 | 2026-11-27
+# ai: claude-sonnet-5 | 2026-11-29
 class CaptureFailedRequest(BaseModel):
     """POST /capture-failed body: the extension gave up on a queued capture
     (timeout, or a redirect that looks like a login/verification wall) and is
     reporting it instead of leaving the row to the server's own slower
-    staleness sweep."""
+    staleness sweep.
 
-    queue_url: str = Field(max_length=2000)
+    queue_id and attempt are the id and retry_count claim_pending() handed
+    the extension when it claimed this item (see the /queue response and
+    PostgresBrowserCaptureQueueRepository.mark_failed_if_current()) -- not a
+    URL, so the report names the exact attempt instead of relying on a
+    later lookup that could resolve to a different queue row sharing the
+    same path."""
+
+    queue_id: int = Field(gt=0)
+    attempt: int = Field(ge=0)
     reason: str = Field(max_length=500)
     needs_login: bool = False
 
-    @field_validator("queue_url", "reason")
+    @field_validator("reason")
     @classmethod
     def _not_blank(cls, value: str) -> str:
         stripped = value.strip()
@@ -938,7 +950,7 @@ class JobImportListener:
                         failed_request = CaptureFailedRequest.model_validate(payload)
                     except ValidationError:
                         self._send_json(
-                            {"error": "queue_url and reason are required."},
+                            {"error": "queue_id, attempt, and reason are required."},
                             HTTPStatus.BAD_REQUEST,
                         )
                         return
@@ -948,7 +960,8 @@ class JobImportListener:
                     try:
                         report_capture_failed(
                             user_id,
-                            failed_request.queue_url,
+                            failed_request.queue_id,
+                            failed_request.attempt,
                             failed_request.reason,
                             failed_request.needs_login,
                         )

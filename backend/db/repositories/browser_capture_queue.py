@@ -246,7 +246,13 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             "   WHERE user_id = %s AND status = 'pending' ORDER BY created_at LIMIT %s"
             "   FOR UPDATE SKIP LOCKED"
             " )"
-            " RETURNING id, url, site_name, purpose, job_id, source_id",
+            # ai: claude-sonnet-5 | 2026-11-29 -- retry_count is this attempt's
+            # identifier: the extension echoes it back with a failure report
+            # (see mark_failed_if_current()) so a late report naming a value
+            # that no longer matches -- because this row already finished, or
+            # the stale-processing sweep above already reclaimed it as a new
+            # attempt -- is recognized as stale instead of acted on.
+            " RETURNING id, url, site_name, purpose, job_id, source_id, retry_count",
             (now, user_id, limit),
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
@@ -305,6 +311,37 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             " WHERE id = %s AND user_id = %s",
             (error_msg[:500], now, item_id, user_id),
         )
+
+    # ai: claude-sonnet-5 | 2026-11-29
+    def mark_failed_if_current(
+        self, user_id: int, item_id: int, attempt_retry_count: int, error_msg: str
+    ) -> dict[str, Any] | None:
+        """Mark item_id failed, but only if it is still the same attempt the
+        extension was given: status is still 'processing' and retry_count
+        still equals attempt_retry_count, the value claim_pending() returned
+        when this attempt was claimed.
+
+        Used for a capture-failure report from the extension, which can
+        arrive late (the extension gave up waiting, or a service-worker
+        restart delayed it). By the time it does, the row may have already
+        been marked 'done' by a capture that actually succeeded, or already
+        reclaimed as a newer attempt by claim_pending's stale-processing
+        sweep (which bumps retry_count) -- a plain unconditional UPDATE would
+        overwrite either of those with 'failed'. Returns the updated row
+        (with source_id, for the caller to decide whether to flag the
+        source) if the transition happened, or None if it didn't -- a caller
+        must never act as though the report was current when this is None.
+        """
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        cur = self._execute(
+            "UPDATE browser_capture_queue"
+            " SET status = 'failed', error_msg = %s, retry_count = retry_count + 1, updated_at = %s"
+            " WHERE id = %s AND user_id = %s AND status = 'processing' AND retry_count = %s"
+            " RETURNING id, source_id",
+            (error_msg[:500], now, item_id, user_id, attempt_retry_count),
+        )
+        row = cur.fetchone()
+        return _row_to_dict(row) if row else None
 
     def get_all(self, user_id: int) -> list[dict[str, Any]]:
         cur = self._execute(
