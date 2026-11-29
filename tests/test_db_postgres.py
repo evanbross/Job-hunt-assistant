@@ -32,6 +32,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from backend.db import (
+    DuplicateCareerSiteUrlError,
+    DuplicateEmailSourceError,
     DuplicateJobUrlError,
     PostgresApplicationStageRepository,
     PostgresCareerSiteSourceRepository,
@@ -839,6 +841,184 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
         )
         repos["conn"].commit()
         assert repos["jobs"].get_by_id(user_id, second_id) is not None
+    finally:
+        repos["conn"].close()
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_career_site_sources_url_unique_index_rejects_concurrent_duplicate_insert(
+    pg_dsn: str,
+) -> None:
+    """Two writers racing to add the same job board -- e.g. the extension's
+    "Add this job board" button and a concurrent email scan's Getro
+    auto-registration, both seeing no existing match -- must not both
+    succeed. See web/extension_listener.py's _add_career_site_for_listener
+    and routes/scan.py's Getro registration, both of which used to do a
+    racy SELECT-then-INSERT check."""
+    repos = open_repositories(pg_dsn)
+    try:
+        account = repos["user_accounts"].create_pending(
+            "career-site-race@example.com", "seed-career-site-race@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(repos["conn"].cursor(), user_id)
+        first_id = repos["career_sites"].insert(
+            user_id,
+            {
+                "name": "Acme Careers",
+                "url": "https://acme.example/careers",
+                "enabled": 1,
+                "collection_mode": "automatic",
+                "recapture_interval_days": 7,
+            },
+        )
+        repos["conn"].commit()
+
+        with pytest.raises(DuplicateCareerSiteUrlError) as exc_info:
+            repos["career_sites"].insert(
+                user_id,
+                {
+                    "name": "Acme Careers (racing insert)",
+                    "url": "https://acme.example/careers",
+                    "enabled": 1,
+                    "collection_mode": "automatic",
+                    "recapture_interval_days": 7,
+                },
+            )
+        assert exc_info.value.url == "https://acme.example/careers"
+
+        # The connection must still be usable after insert()'s internal
+        # rollback -- a UniqueViolation aborts the Postgres transaction until
+        # rolled back.
+        assert repos["career_sites"].get_by_id(user_id, first_id) is not None
+        other_id = repos["career_sites"].insert(
+            user_id,
+            {
+                "name": "Other Co",
+                "url": "https://other.example/careers",
+                "enabled": 1,
+                "collection_mode": "automatic",
+                "recapture_interval_days": 7,
+            },
+        )
+        repos["conn"].commit()
+        assert repos["career_sites"].get_by_id(user_id, other_id) is not None
+    finally:
+        repos["conn"].close()
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_email_sources_match_unique_index_rejects_concurrent_duplicate_insert(
+    pg_dsn: str,
+) -> None:
+    """Same race as the career-site index above, for web/extension_listener.py's
+    "Add this sender" button: two overlapping requests for the same sender,
+    with no subject filter on either, must not both succeed."""
+    repos = open_repositories(pg_dsn)
+    try:
+        account = repos["user_accounts"].create_pending(
+            "email-source-race@example.com", "seed-email-source-race@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(repos["conn"].cursor(), user_id)
+        first_id = repos["sources"].insert(
+            user_id,
+            {
+                "name": "Greenhouse",
+                "match_type": "sender_email",
+                "match_value": "notifications@greenhouse.io",
+                "enabled": 1,
+            },
+        )
+        repos["conn"].commit()
+
+        with pytest.raises(DuplicateEmailSourceError) as exc_info:
+            repos["sources"].insert(
+                user_id,
+                {
+                    "name": "Greenhouse (racing insert)",
+                    "match_type": "sender_email",
+                    "match_value": "notifications@greenhouse.io",
+                    "enabled": 1,
+                },
+            )
+        assert exc_info.value.match_value == "notifications@greenhouse.io"
+
+        # Same reason as the jobs/career-sites tests above: the connection
+        # must still be usable after insert()'s internal rollback.
+        assert repos["sources"].get_by_id(user_id, first_id) is not None
+        other_id = repos["sources"].insert(
+            user_id,
+            {
+                "name": "Lever",
+                "match_type": "sender_email",
+                "match_value": "notifications@lever.co",
+                "enabled": 1,
+            },
+        )
+        repos["conn"].commit()
+        assert repos["sources"].get_by_id(user_id, other_id) is not None
+    finally:
+        repos["conn"].close()
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_email_sources_with_different_subject_filters_are_not_duplicates(pg_dsn: str) -> None:
+    """A sender can legitimately have more than one source if they're
+    distinguished by subject filter (e.g. one source for "new match" digests,
+    a separate one for everything else from the same address) -- the
+    uniqueness index must not collapse those into "already exists"."""
+    repos = open_repositories(pg_dsn)
+    try:
+        account = repos["user_accounts"].create_pending(
+            "subject-filter@example.com", "seed-subject-filter@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(repos["conn"].cursor(), user_id)
+        unfiltered_id = repos["sources"].insert(
+            user_id,
+            {
+                "name": "Welcome to the Jungle",
+                "match_type": "sender_email",
+                "match_value": "alerts@welcometothejungle.com",
+                "enabled": 1,
+            },
+        )
+        filtered_id = repos["sources"].insert(
+            user_id,
+            {
+                "name": "Welcome to the Jungle (new match only)",
+                "match_type": "sender_email",
+                "match_value": "alerts@welcometothejungle.com",
+                "subject_filter_mode": "starts_with",
+                "subject_filter_value": "new match",
+                "enabled": 1,
+            },
+        )
+        repos["conn"].commit()
+
+        assert unfiltered_id != filtered_id
+        assert repos["sources"].get_by_id(user_id, unfiltered_id)["subject_filter_mode"] is None
+        assert repos["sources"].get_by_id(user_id, filtered_id)["subject_filter_value"] == "new match"
+
+        # get_by_identity() finds exactly the row that would collide with a
+        # given insert -- not just any row for that sender (get_by_match()'s
+        # job, which deliberately ignores subject filters).
+        found = repos["sources"].get_by_identity(
+            user_id, "sender_email", "alerts@welcometothejungle.com", None, None, None
+        )
+        assert found is not None
+        assert found["id"] == unfiltered_id
+        found_filtered = repos["sources"].get_by_identity(
+            user_id,
+            "sender_email",
+            "alerts@welcometothejungle.com",
+            "starts_with",
+            "new match",
+            "text",
+        )
+        assert found_filtered is not None
+        assert found_filtered["id"] == filtered_id
     finally:
         repos["conn"].close()
 

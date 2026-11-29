@@ -50,6 +50,7 @@ import config
 from backend.active_tasks import get_active_tasks
 from backend.celery_app import celery_app
 from backend.db import (
+    DuplicateCareerSiteUrlError,
     DuplicateJobUrlError,
     IJobRepository,
 )
@@ -1294,18 +1295,31 @@ def create_career_site() -> ResponseReturnValue:
 
     user_id = current_user_id()
     with get_repos() as repos:
-        source_id = repos["career_sites"].insert(
-            user_id,
-            {
-                "name": body.name,
-                "url": body.url,
-                "enabled": 1 if body.enabled else 0,
-                "collection_mode": body.collection_mode,
-                "detected_platform": platform_for_site_url(body.url),
-                "recapture_interval_days": body.recapture_interval_days,
-                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            },
-        )
+        try:
+            source_id = repos["career_sites"].insert(
+                user_id,
+                {
+                    "name": body.name,
+                    "url": body.url,
+                    "enabled": 1 if body.enabled else 0,
+                    "collection_mode": body.collection_mode,
+                    "detected_platform": platform_for_site_url(body.url),
+                    "recapture_interval_days": body.recapture_interval_days,
+                    "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                },
+            )
+        except DuplicateCareerSiteUrlError:
+            # ai: claude-sonnet-5 | 2026-11-29
+            existing = repos["career_sites"].get_by_url(user_id, body.url)
+            return (
+                jsonify(
+                    {
+                        "error": "A career site with this URL already exists.",
+                        "career_site_id": existing["id"] if existing else None,
+                    }
+                ),
+                409,
+            )
         row = repos["career_sites"].get_by_id(user_id, source_id)
         repos["conn"].commit()
     return jsonify(row), 201

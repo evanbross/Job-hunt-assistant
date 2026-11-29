@@ -27,7 +27,11 @@ from backend.db.row_level_security import set_current_user
 from backend.utils.utils import get_repos
 from routes.import_ import _describe_capture_origin
 from tests.db_roles import runtime_database_url
-from web.extension_listener import _report_capture_failed
+from web.extension_listener import (
+    _add_career_site_for_listener,
+    _add_email_source_for_listener,
+    _report_capture_failed,
+)
 
 _EMAIL_LINK = "https://app.welcometothejungle.com/jobs/abc?token=xyz"
 
@@ -365,3 +369,75 @@ def test_report_capture_failed_is_a_no_op_once_the_capture_already_succeeded(pg_
 
     assert row["status"] == "done"
     assert source["needs_attention"] == 0
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_add_career_site_for_listener_a_repeat_click_does_not_duplicate(pg_dsn: str) -> None:
+    """The extension's "Add this job board" button calls this on every click --
+    a repeat click (re-applying filters, a double click) must return the
+    existing source instead of inserting a second row. Previously a racy
+    SELECT-then-INSERT check; now backed by CAREER_SITE_SOURCES_URL_UNIQUE_INDEX."""
+    user_id = _new_user(pg_dsn, "add-career-site@example.com")
+
+    first = _add_career_site_for_listener(user_id, "Acme Careers", "https://acme.example/careers")
+    second = _add_career_site_for_listener(user_id, "Acme Careers", "https://acme.example/careers")
+
+    assert first["already_added"] is False
+    assert second["already_added"] is True
+    assert second["source"]["id"] == first["source"]["id"]
+
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        assert len(repos["career_sites"].get_all(user_id)) == 1
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_add_email_source_for_listener_a_repeat_click_does_not_duplicate(pg_dsn: str) -> None:
+    """Same idempotency contract as the career-site button above, for the
+    extension's "Add this sender" button."""
+    user_id = _new_user(pg_dsn, "add-email-source@example.com")
+
+    first = _add_email_source_for_listener(user_id, "Greenhouse", "notifications@greenhouse.io")
+    second = _add_email_source_for_listener(user_id, "Greenhouse", "notifications@greenhouse.io")
+
+    assert first["already_added"] is False
+    assert second["already_added"] is True
+    assert second["source"]["id"] == first["source"]["id"]
+
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        assert len(repos["sources"].get_all(user_id)) == 1
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_add_email_source_for_listener_does_not_collide_with_a_filtered_sibling(
+    pg_dsn: str,
+) -> None:
+    """A repeat "Add this sender" click must only recognise an unfiltered
+    source for that sender as "already added" -- a sibling source for the
+    same sender with a subject filter is a distinct, intentional source and
+    must not block (or be mistaken for) the unfiltered one."""
+    user_id = _new_user(pg_dsn, "add-email-source-filtered@example.com")
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        repos["sources"].insert(
+            user_id,
+            {
+                "name": "Welcome to the Jungle (new match only)",
+                "match_type": "sender_email",
+                "match_value": "alerts@welcometothejungle.com",
+                "subject_filter_mode": "starts_with",
+                "subject_filter_value": "new match",
+                "enabled": 1,
+            },
+        )
+        repos["conn"].commit()
+
+    result = _add_email_source_for_listener(
+        user_id, "Welcome to the Jungle", "alerts@welcometothejungle.com"
+    )
+
+    assert result["already_added"] is False
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        assert len(repos["sources"].get_all(user_id)) == 2

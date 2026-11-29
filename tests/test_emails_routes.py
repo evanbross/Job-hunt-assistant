@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.db import DuplicateEmailSourceError
 from routes.emails import emails_bp
 
 _TEST_USER_ID = 1
@@ -38,6 +39,18 @@ class FakeScannedEmailsRepo:
         self.hidden_calls.append((email_id, hidden))
 
 
+def _same_identity(row: dict[str, Any], fields: dict[str, Any]) -> bool:
+    return row["match_type"] == fields.get("match_type") and row["match_value"] == fields.get(
+        "match_value"
+    ) and (row.get("subject_filter_mode") or "") == (fields.get("subject_filter_mode") or "") and (
+        row.get("subject_filter_value") or ""
+    ) == (fields.get("subject_filter_value") or "")
+
+
+# ai: claude-sonnet-5 | 2026-11-29 -- insert() now raises DuplicateEmailSourceError
+# on an identity (match_type/match_value/subject filters) already held by this
+# user, mirroring the real repository's unique-index-backed check (see
+# backend/db/repositories/email_sources.py).
 class FakeSourcesRepo:
     def __init__(self) -> None:
         self.rows: dict[int, dict[str, Any]] = {
@@ -46,6 +59,10 @@ class FakeSourcesRepo:
         self._next_id = 2
 
     def insert(self, user_id: int, fields: dict[str, Any]) -> int:
+        if any(_same_identity(row, fields) for row in self.rows.values()):
+            raise DuplicateEmailSourceError(
+                str(fields.get("match_type")), str(fields.get("match_value"))
+            )
         row_id = self._next_id
         self._next_id += 1
         self.rows[row_id] = {"id": row_id, **fields}
@@ -54,6 +71,26 @@ class FakeSourcesRepo:
     def get_by_id(self, user_id: int, source_id: int) -> dict[str, Any] | None:
         row = self.rows.get(source_id)
         return dict(row) if row else None
+
+    def get_by_identity(
+        self,
+        user_id: int,
+        match_type: str,
+        match_value: str,
+        subject_filter_mode: str | None,
+        subject_filter_value: str | None,
+        subject_filter_match_mode: str | None,
+    ) -> dict[str, Any] | None:
+        fields = {
+            "match_type": match_type,
+            "match_value": match_value,
+            "subject_filter_mode": subject_filter_mode,
+            "subject_filter_value": subject_filter_value,
+        }
+        for row in self.rows.values():
+            if _same_identity(row, fields):
+                return dict(row)
+        return None
 
     def update(self, user_id: int, source_id: int, fields: dict[str, Any]) -> None:
         self.rows[source_id].update(fields)
@@ -175,6 +212,23 @@ def test_create_source_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     assert data["name"] == "New Source"
     assert data["enabled"] == 1
     assert data["subject_filter_match_mode"] == "text"
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_create_source_rejects_a_match_already_added(monkeypatch: pytest.MonkeyPatch) -> None:
+    sources_repo = FakeSourcesRepo()
+    app = _make_app(monkeypatch, {"sources": sources_repo, "conn": FakeConnection()})
+    client = app.test_client()
+
+    response = client.post(
+        "/api/sources",
+        json={"name": "Duplicate", "match_type": "sender_domain", "match_value": "x.com"},
+    )
+
+    assert response.status_code == 409
+    body = response.get_json()
+    assert body["source_id"] == 1
+    assert list(sources_repo.rows) == [1]  # no second row was added
 
 
 def test_create_source_rejects_missing_match_type() -> None:

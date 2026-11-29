@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.db import DuplicateCareerSiteUrlError
 from routes.career_sites import career_sites_bp
 
 _TEST_USER_ID = 1
@@ -32,6 +33,10 @@ class FakeConnection:
         pass
 
 
+# ai: claude-sonnet-5 | 2026-11-29 -- insert() now raises
+# DuplicateCareerSiteUrlError on a url already held by this user, mirroring
+# the real repository's unique-index-backed check (see
+# backend/db/repositories/career_site_sources.py).
 class FakeCareerSitesRepo:
     def __init__(self) -> None:
         self.rows: dict[int, dict[str, Any]] = {
@@ -40,6 +45,9 @@ class FakeCareerSitesRepo:
         self._next_id = 6
 
     def insert(self, user_id: int, fields: dict[str, Any]) -> int:
+        url = fields.get("url")
+        if any(row["url"] == url for row in self.rows.values()):
+            raise DuplicateCareerSiteUrlError(str(url))
         row_id = self._next_id
         self._next_id += 1
         self.rows[row_id] = {"id": row_id, **fields}
@@ -48,6 +56,12 @@ class FakeCareerSitesRepo:
     def get_by_id(self, user_id: int, source_id: int) -> dict[str, Any] | None:
         row = self.rows.get(source_id)
         return dict(row) if row else None
+
+    def get_by_url(self, user_id: int, url: str) -> dict[str, Any] | None:
+        for row in self.rows.values():
+            if row["url"] == url:
+                return dict(row)
+        return None
 
     def update(self, user_id: int, source_id: int, fields: dict[str, Any]) -> None:
         self.rows[source_id].update(fields)
@@ -120,6 +134,24 @@ def test_create_career_site_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     assert data["enabled"] == 1
     assert data["collection_mode"] == "automatic"
     assert data["recapture_interval_days"] == 7
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+def test_create_career_site_rejects_a_url_already_added(monkeypatch: pytest.MonkeyPatch) -> None:
+    sites_repo = FakeCareerSitesRepo()
+    app = _make_app(monkeypatch, {"career_sites": sites_repo, "conn": FakeConnection()})
+    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites",
+        json={"name": "Acme Again", "url": "https://acme.example/jobs"},
+    )
+
+    assert response.status_code == 409
+    body = response.get_json()
+    assert body["career_site_id"] == 5
+    assert list(sites_repo.rows) == [5]  # no second row was added
 
 
 def test_create_career_site_rejects_missing_url(monkeypatch: pytest.MonkeyPatch) -> None:

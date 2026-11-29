@@ -53,7 +53,9 @@ from backend.crypto import (
 from backend.db.job_columns import JobColumns
 from backend.db.lead_message_ref_rekey import rekey_linkedin_message_refs
 from backend.db.lead_suggestion_person_merge import merge_lead_suggestions_by_person
+from backend.db.repositories.career_site_sources import CAREER_SITE_SOURCES_URL_UNIQUE_INDEX
 from backend.db.repositories.contact_emails import ONE_LINKEDIN_INDEX
+from backend.db.repositories.email_sources import EMAIL_SOURCES_MATCH_UNIQUE_INDEX
 from backend.db.repositories.jobs import JOBS_URL_UNIQUE_INDEX
 from backend.db.repositories.user_accounts import (
     BOOTSTRAP_ADMIN_PASSWORD_ENV,
@@ -537,13 +539,30 @@ def migrate_schema(conn: Any) -> None:
         ("subject_filter_match_mode", "TEXT DEFAULT 'text'"),
     ]:
         cur.execute(f"ALTER TABLE email_sources ADD COLUMN IF NOT EXISTS {col} {defn}")
+    # ai: claude-sonnet-5 | 2026-11-29 -- added the NOT EXISTS guard: without
+    # it, this backfill can manufacture a brand-new duplicate identity out of
+    # two previously-distinct rows (an unfiltered sender_email row and a
+    # sibling that already carries this exact filter for the same address),
+    # which now collides with EMAIL_SOURCES_MATCH_UNIQUE_INDEX below. Skip the
+    # backfill for a row where that sibling already exists, same "don't
+    # silently create what the new index would reject" rule as the index's
+    # own duplicate check.
     cur.execute("""
-        UPDATE email_sources
+        UPDATE email_sources AS t
         SET subject_filter_mode = 'starts_with',
             subject_filter_value = 'new match'
-        WHERE LOWER(COALESCE(match_value, '')) LIKE '%welcometothejungle.com%'
-          AND COALESCE(subject_filter_mode, '') = ''
-          AND COALESCE(subject_filter_value, '') = ''
+        WHERE LOWER(COALESCE(t.match_value, '')) LIKE '%welcometothejungle.com%'
+          AND COALESCE(t.subject_filter_mode, '') = ''
+          AND COALESCE(t.subject_filter_value, '') = ''
+          AND NOT EXISTS (
+              SELECT 1 FROM email_sources AS o
+              WHERE o.id <> t.id
+                AND o.user_id = t.user_id
+                AND o.match_type = t.match_type
+                AND lower(o.match_value) = lower(t.match_value)
+                AND o.subject_filter_mode = 'starts_with'
+                AND o.subject_filter_value = 'new match'
+          )
         """)
 
     for col, defn in [
@@ -598,6 +617,89 @@ def migrate_schema(conn: Any) -> None:
         cur.execute(
             f"ALTER TABLE career_site_sources ADD COLUMN IF NOT EXISTS {col} {defn}"
         )
+    conn.commit()
+
+    # ai: claude-sonnet-5 | 2026-11-29
+    # web/extension_listener.py's "Add this job board"/"Add this sender"
+    # buttons and routes/scan.py's Getro board auto-registration all used to
+    # do a SELECT-then-INSERT idempotency check (get_by_url()/get_by_match(),
+    # then insert if nothing was found) -- racy the same way jobs.url was
+    # before JOBS_URL_UNIQUE_INDEX above: two overlapping requests (the
+    # extension button plus a concurrent email scan's Getro registration, or
+    # a genuine double click) can both see no match and both insert,
+    # producing a duplicate source. These two partial unique indexes let
+    # exactly one INSERT through; repositories/career_site_sources.py and
+    # repositories/email_sources.py translate the resulting UniqueViolation
+    # into a typed Duplicate*Error so callers can treat "lost the race" the
+    # same as "already exists" -- see DuplicateCareerSiteUrlError and
+    # DuplicateEmailSourceError for the full rationale.
+    #
+    # Skip (and log) instead of auto-merging if duplicate data already
+    # exists, same as JOBS_URL_UNIQUE_INDEX's creation below: these are small,
+    # user-managed lists, so an operator can resolve a real collision by hand
+    # rather than this migration guessing which row to keep.
+    if not _has_index(cur, "career_site_sources", CAREER_SITE_SOURCES_URL_UNIQUE_INDEX):
+        cur.execute(
+            "SELECT user_id, lower(url) AS url, COUNT(*) AS cnt FROM career_site_sources"
+            " WHERE url IS NOT NULL AND url <> ''"
+            " GROUP BY user_id, lower(url) HAVING COUNT(*) > 1"
+            " ORDER BY cnt DESC LIMIT 1"
+        )
+        worst = cur.fetchone()
+        if worst:
+            logger.warning(
+                "Skipping career_site_sources uniqueness index: a duplicate url "
+                "already exists for user %d (e.g. %r used %d times). Merge or "
+                "delete the duplicate rows, then restart the app -- the index is "
+                "created automatically on the next successful startup once no "
+                "duplicates remain.",
+                worst["user_id"],
+                worst["url"],
+                worst["cnt"],
+            )
+        else:
+            cur.execute(
+                f"CREATE UNIQUE INDEX {CAREER_SITE_SOURCES_URL_UNIQUE_INDEX}"
+                " ON career_site_sources (user_id, lower(url))"
+                " WHERE url IS NOT NULL AND url <> ''"
+            )
+    conn.commit()
+
+    if not _has_index(cur, "email_sources", EMAIL_SOURCES_MATCH_UNIQUE_INDEX):
+        cur.execute(
+            """
+            SELECT user_id, match_type, lower(match_value) AS match_value, COUNT(*) AS cnt
+            FROM email_sources
+            WHERE match_value IS NOT NULL AND match_value <> ''
+            GROUP BY user_id, match_type, lower(match_value),
+                     COALESCE(subject_filter_mode, ''), COALESCE(subject_filter_value, ''),
+                     COALESCE(subject_filter_match_mode, 'text')
+            HAVING COUNT(*) > 1
+            ORDER BY cnt DESC LIMIT 1
+            """
+        )
+        worst = cur.fetchone()
+        if worst:
+            logger.warning(
+                "Skipping email_sources uniqueness index: a duplicate match "
+                "already exists for user %d (e.g. match_type=%r match_value=%r "
+                "used %d times). Merge or delete the duplicate rows, then "
+                "restart the app -- the index is created automatically on the "
+                "next successful startup once no duplicates remain.",
+                worst["user_id"],
+                worst["match_type"],
+                worst["match_value"],
+                worst["cnt"],
+            )
+        else:
+            cur.execute(
+                f"CREATE UNIQUE INDEX {EMAIL_SOURCES_MATCH_UNIQUE_INDEX} ON email_sources"
+                " (user_id, match_type, lower(match_value),"
+                " COALESCE(subject_filter_mode, ''), COALESCE(subject_filter_value, ''),"
+                " COALESCE(subject_filter_match_mode, 'text'))"
+                " WHERE match_value IS NOT NULL AND match_value <> ''"
+            )
+    conn.commit()
 
     cur.execute(
         "ALTER TABLE career_rejection_rules ADD COLUMN IF NOT EXISTS updated_at TEXT"

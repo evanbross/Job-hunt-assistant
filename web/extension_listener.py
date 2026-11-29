@@ -35,7 +35,11 @@ from typing import Any
 import config
 from backend.application_answer_suggestions import suggest_application_answers
 from backend.contacts.outreach_drafts import claim_draft_for_page
-from backend.db import BROWSER_QUEUE_CLAIM_BATCH_SIZE
+from backend.db import (
+    BROWSER_QUEUE_CLAIM_BATCH_SIZE,
+    DuplicateCareerSiteUrlError,
+    DuplicateEmailSourceError,
+)
 from backend.error_tracking import init_error_tracking
 from backend.extension_auth.token_service import ExtensionTokenService
 from backend.extension_auth.ws_tickets import WebSocketTicketStore
@@ -175,51 +179,68 @@ def _capture_linkedin_conversation(user_id: int, capture: CapturedConversation) 
     return asdict(outcome)
 
 
-# ai: claude-sonnet-5 | 2026-11-27
+# ai: claude-sonnet-5 | 2026-11-29 -- used to check get_by_url() then insert
+# if nothing was found, racy against a concurrent "Add this job board" click
+# or routes/scan.py's Getro auto-registration (both can see no match and both
+# insert). Now just inserts and lets CAREER_SITE_SOURCES_URL_UNIQUE_INDEX
+# decide: the loser of that race gets DuplicateCareerSiteUrlError instead of
+# a second row.
 def _add_career_site_for_listener(user_id: int, name: str, url: str) -> dict[str, Any]:
     """Called from the extension's "Add this job board" button on a search-results
     page: the same insert Settings > Job Boards makes, but idempotent on url so a
     repeat click (e.g. re-applying filters, a double click) doesn't create a
     duplicate source."""
     with get_repos(user_id) as repos:
-        existing = repos["career_sites"].get_by_url(user_id, url)
-        if existing is not None:
+        try:
+            source_id = repos["career_sites"].insert(
+                user_id,
+                {
+                    "name": name,
+                    "url": url,
+                    "enabled": 1,
+                    "collection_mode": "automatic",
+                    "detected_platform": platform_for_site_url(url),
+                    "recapture_interval_days": 7,
+                    "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                },
+            )
+        except DuplicateCareerSiteUrlError:
+            existing = repos["career_sites"].get_by_url(user_id, url)
+            if existing is None:
+                raise
             return {"source": existing, "already_added": True}
-        source_id = repos["career_sites"].insert(
-            user_id,
-            {
-                "name": name,
-                "url": url,
-                "enabled": 1,
-                "collection_mode": "automatic",
-                "detected_platform": platform_for_site_url(url),
-                "recapture_interval_days": 7,
-                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            },
-        )
         row = repos["career_sites"].get_by_id(user_id, source_id)
         repos["conn"].commit()
     return {"source": row, "already_added": False}
 
 
-# ai: claude-sonnet-5 | 2026-11-28
+# ai: claude-sonnet-5 | 2026-11-29 -- same race as _add_career_site_for_listener
+# above, fixed the same way. The fallback uses get_by_identity(), not
+# get_by_match(): this button always adds with no subject filter, and
+# get_by_match() alone can't tell this apart from a sibling source for the
+# same sender that does have a filter (those must stay distinct sources).
 def _add_email_source_for_listener(user_id: int, name: str, email: str) -> dict[str, Any]:
     """Called from the extension's "Add this sender" button on an open Gmail
     message: the same insert Settings > Email Sources makes, but idempotent on
     the sender address so a repeat click doesn't create a duplicate source."""
     with get_repos(user_id) as repos:
-        existing = repos["sources"].get_by_match(user_id, "sender_email", email)
-        if existing is not None:
+        try:
+            source_id = repos["sources"].insert(
+                user_id,
+                {
+                    "name": name,
+                    "match_type": "sender_email",
+                    "match_value": email,
+                    "enabled": 1,
+                },
+            )
+        except DuplicateEmailSourceError:
+            existing = repos["sources"].get_by_identity(
+                user_id, "sender_email", email, None, None, None
+            )
+            if existing is None:
+                raise
             return {"source": existing, "already_added": True}
-        source_id = repos["sources"].insert(
-            user_id,
-            {
-                "name": name,
-                "match_type": "sender_email",
-                "match_value": email,
-                "enabled": 1,
-            },
-        )
         source = repos["sources"].get_by_id(user_id, source_id)
         repos["conn"].commit()
     return {"source": source, "already_added": False}

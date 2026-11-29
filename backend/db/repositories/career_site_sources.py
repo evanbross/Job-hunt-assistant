@@ -27,11 +27,43 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
+import psycopg2
+
 from ..base import _BaseRepo
 from ..connection import _row_to_dict
+
+logger = logging.getLogger(__name__)
+
+# ai: claude-sonnet-5 | 2026-11-29 -- see backend/db/schema.py's
+# migrate_schema() for the partial unique index this names, and
+# DuplicateCareerSiteUrlError below for what insert() does with it.
+CAREER_SITE_SOURCES_URL_UNIQUE_INDEX = "career_site_sources_user_url_unique_idx"
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+class DuplicateCareerSiteUrlError(Exception):
+    """Raised by insert() when another writer already holds this URL for this user.
+
+    web/extension_listener.py's "Add this job board" button and routes/scan.py's
+    Getro board auto-registration both treat this source as idempotent on url: a
+    repeat click, or two overlapping requests (that button plus a concurrent
+    email scan's Getro registration), must not create a duplicate source. The
+    old SELECT-then-INSERT check (get_by_url(), then insert if nothing was
+    found) was racy the same way jobs.url was before JOBS_URL_UNIQUE_INDEX (see
+    jobs.py's DuplicateJobUrlError) -- two callers can both pass the check
+    before either has inserted. This partial unique index
+    (CAREER_SITE_SOURCES_URL_UNIQUE_INDEX) lets exactly one INSERT through; the
+    loser gets this instead of a raw UniqueViolation, and should treat it the
+    same as if get_by_url() had found the row in the first place.
+    """
+
+    def __init__(self, url: str) -> None:
+        super().__init__(f"A career site with url={url!r} already exists")
+        self.url = url
 
 
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
@@ -204,18 +236,43 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
 
+    # ai: claude-sonnet-5 | 2026-11-29 -- a savepoint scopes a unique-violation
+    # rollback to this one INSERT, the same reason jobs.py's insert() uses one:
+    # a UniqueViolation aborts the whole transaction, and a full
+    # conn.rollback() here would also discard the caller's earlier,
+    # uncommitted writes on this connection (e.g. routes/scan.py's Getro
+    # registration runs after that email's job/queue writes, same transaction).
     def insert(self, user_id: int, source: dict[str, Any]) -> int:
         unknown = set(source.keys()) - self._ALLOWED_COLUMNS
         if unknown:
             raise ValueError(f"Attempt to insert unknown columns: {unknown}")
         columns = ["user_id", *source.keys()]
         placeholders = ", ".join(["%s"] * len(columns))
-        cur = self._execute(
-            f"INSERT INTO career_site_sources ({', '.join(columns)})"
-            f" VALUES ({placeholders}) RETURNING id",
-            [user_id, *source.values()],
-        )
-        return cur.fetchone()["id"]
+        self._execute("SAVEPOINT career_site_sources_insert")
+        try:
+            cur = self._execute(
+                f"INSERT INTO career_site_sources ({', '.join(columns)})"
+                f" VALUES ({placeholders}) RETURNING id",
+                [user_id, *source.values()],
+            )
+        except psycopg2.errors.UniqueViolation as exc:
+            self._execute("ROLLBACK TO SAVEPOINT career_site_sources_insert")
+            constraint = getattr(exc.diag, "constraint_name", "") or ""
+            if constraint == CAREER_SITE_SOURCES_URL_UNIQUE_INDEX:
+                logger.info(
+                    "insert(): url=%r already exists (lost a concurrent-insert "
+                    "race) -- raising DuplicateCareerSiteUrlError instead of "
+                    "inserting a duplicate row",
+                    source.get("url"),
+                )
+                raise DuplicateCareerSiteUrlError(str(source.get("url") or "")) from exc
+            logger.warning(
+                "insert(): unexpected unique violation on constraint=%s", constraint
+            )
+            raise
+        new_id = cur.fetchone()["id"]
+        self._execute("RELEASE SAVEPOINT career_site_sources_insert")
+        return new_id
 
     def update(self, user_id: int, source_id: int, fields: dict[str, Any]) -> None:
         if not fields:

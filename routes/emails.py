@@ -44,7 +44,7 @@ from pydantic import (
     model_validator,
 )
 
-from backend.db import CaptureQueueOrigin, SightingChannel
+from backend.db import CaptureQueueOrigin, DuplicateEmailSourceError, SightingChannel
 from backend.db.job_columns import JobColumns
 from backend.email.classification import email_date_from_message, get_subject_rule_match
 from backend.email.email_cleanup_service import EmailCleanupService
@@ -786,18 +786,38 @@ def create_source() -> ResponseReturnValue:
 
     user_id = current_user_id()
     with get_repos() as repos:
-        source_id = repos["sources"].insert(
-            user_id,
-            {
-                "name": body.name,
-                "match_type": body.match_type,
-                "match_value": body.match_value,
-                "subject_filter_mode": body.subject_filter_mode,
-                "subject_filter_value": body.subject_filter_value,
-                "subject_filter_match_mode": body.subject_filter_match_mode,
-                "enabled": 1 if body.enabled else 0,
-            },
-        )
+        try:
+            source_id = repos["sources"].insert(
+                user_id,
+                {
+                    "name": body.name,
+                    "match_type": body.match_type,
+                    "match_value": body.match_value,
+                    "subject_filter_mode": body.subject_filter_mode,
+                    "subject_filter_value": body.subject_filter_value,
+                    "subject_filter_match_mode": body.subject_filter_match_mode,
+                    "enabled": 1 if body.enabled else 0,
+                },
+            )
+        except DuplicateEmailSourceError:
+            # ai: claude-sonnet-5 | 2026-11-29
+            existing = repos["sources"].get_by_identity(
+                user_id,
+                body.match_type,
+                body.match_value,
+                body.subject_filter_mode,
+                body.subject_filter_value,
+                body.subject_filter_match_mode,
+            )
+            return (
+                jsonify(
+                    {
+                        "error": "An email source with this match already exists.",
+                        "source_id": existing["id"] if existing else None,
+                    }
+                ),
+                409,
+            )
         source = repos["sources"].get_by_id(user_id, source_id)
         repos["conn"].commit()
     return jsonify(source), 201

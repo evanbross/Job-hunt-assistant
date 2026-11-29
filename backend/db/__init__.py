@@ -117,7 +117,10 @@ from .repositories.career_rejection_rules import PostgresCareerRejectionRuleRepo
 from .repositories.career_scan_digest_log import PostgresCareerScanDigestLogRepository
 from .repositories.career_scan_failures import PostgresCareerScanFailureRepository
 from .repositories.career_scan_results import PostgresCareerScanResultRepository
-from .repositories.career_site_sources import PostgresCareerSiteSourceRepository
+from .repositories.career_site_sources import (  # ai: claude-sonnet-5 | 2026-11-29
+    DuplicateCareerSiteUrlError,
+    PostgresCareerSiteSourceRepository,
+)
 from .repositories.companies import PostgresCompanyRepository
 from .repositories.company_aliases import PostgresCompanyAliasRepository
 from .repositories.contact_emails import (  # ai: claude-opus-5-5 | 2026-11-22
@@ -129,7 +132,10 @@ from .repositories.contact_employment_history import (
 )
 from .repositories.contacts import PostgresContactRepository
 from .repositories.cover_letter_phrases import PostgresCoverLetterPhraseRepository
-from .repositories.email_sources import PostgresEmailSourceRepository
+from .repositories.email_sources import (  # ai: claude-sonnet-5 | 2026-11-29
+    DuplicateEmailSourceError,
+    PostgresEmailSourceRepository,
+)
 from .repositories.email_subject_rules import PostgresEmailSubjectRuleRepository
 from .repositories.extension_tokens import PostgresExtensionTokenRepository
 from .repositories.google_tokens import PostgresGoogleTokenRepository
@@ -265,6 +271,8 @@ __all__ = [
     "PostgresTitleRuleRepository",
     "PostgresUserAccountRepository",
     "PostgresUserSettingsRepository",
+    "DuplicateCareerSiteUrlError",
+    "DuplicateEmailSourceError",
     "DuplicateJobUrlError",
     "DuplicateOutreachTemplateTitleError",
     "db_startup_error",

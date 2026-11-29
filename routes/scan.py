@@ -43,7 +43,7 @@ from backend.active_tasks import get_active_tasks
 from backend.ai_provider import AIProviderClient
 from backend.app_mode import is_hosted
 from backend.celery_app import celery_app
-from backend.db import CaptureQueueOrigin, SightingChannel
+from backend.db import CaptureQueueOrigin, DuplicateCareerSiteUrlError, SightingChannel
 from backend.db.job_columns import JobColumns
 from backend.email.classification import email_date_from_message, get_subject_rule_match
 from backend.email.email_parser import (
@@ -1042,29 +1042,38 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                 # text per job, instead of the user being stuck with whatever the
                 # email happened to tease.
                 # Re-attempted on every future digest from this sender even after the
-                # board is registered (get_by_url below is the only short-circuit) --
-                # bounded to a handful of resolves per email, and Getro digests are
-                # infrequent per sender, so this is accepted rather than adding a
-                # second piece of state just to skip an already-cheap no-op.
+                # board is registered -- bounded to a handful of resolves per email,
+                # and Getro digests are infrequent per sender, so this is accepted
+                # rather than adding a second piece of state just to skip an
+                # already-cheap no-op.
                 # ai: claude-sonnet-5 | 2026-11-29 -- board_url is already resolved
-                # above, before this connection was opened; this is now just the
-                # short, atomic check-and-insert.
-                if board_url and repos["career_sites"].get_by_url(user_id, board_url) is None:
-                    repos["career_sites"].insert(
-                        user_id,
-                        {
-                            "name": (parsed_jobs[0].get("source") if parsed_jobs else "") or "Getro job board",
-                            "url": board_url,
-                            "enabled": 1,
-                            "collection_mode": "automatic",
-                            "detected_platform": platform_for_site_url(board_url),
-                            "recapture_interval_days": 7,
-                            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                        },
-                    )
-                    logger.info(
-                        "Registered Getro job board %s as a new automatic career-site source", board_url
-                    )
+                # above, before this connection was opened, so this is now just the
+                # short insert. Used to check get_by_url() first, racy against a
+                # concurrent "Add this job board" extension click (or another
+                # overlapping Getro digest) seeing no match and inserting first --
+                # now just inserts and lets CAREER_SITE_SOURCES_URL_UNIQUE_INDEX
+                # decide; the loser gets DuplicateCareerSiteUrlError, the same
+                # outcome the old check was trying to produce, atomically.
+                if board_url:
+                    try:
+                        repos["career_sites"].insert(
+                            user_id,
+                            {
+                                "name": (parsed_jobs[0].get("source") if parsed_jobs else "") or "Getro job board",
+                                "url": board_url,
+                                "enabled": 1,
+                                "collection_mode": "automatic",
+                                "detected_platform": platform_for_site_url(board_url),
+                                "recapture_interval_days": 7,
+                                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                            },
+                        )
+                    except DuplicateCareerSiteUrlError:
+                        pass
+                    else:
+                        logger.info(
+                            "Registered Getro job board %s as a new automatic career-site source", board_url
+                        )
 
                 repos["scanned_emails"].mark_scanned(
                     user_id,
