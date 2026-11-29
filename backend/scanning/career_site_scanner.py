@@ -50,6 +50,7 @@ from urllib.parse import ParseResult, parse_qs, urljoin, urlparse, urlunparse
 from urllib.request import Request
 
 from backend.scoring.jd_limits import CAPTURED_JOB_TEXT_MAX_CHARS
+from backend.scoring.posting_identity import is_non_posting_url
 from backend.utils.url_safety import UnsafeUrlError, safe_urlopen
 
 logger = logging.getLogger(__name__)
@@ -533,9 +534,31 @@ def _extract_json_array_by_key(text: str, key: str) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
-def _is_job_link(href: str, text: str) -> bool:
-    haystack = f"{href} {text}".lower()
-    return any(word in haystack for word in _JOB_HINT_WORDS)
+# ai: claude-sonnet-5 | 2026-11-28
+# builtin.com jobs 8716-8719: this used to substring-match _JOB_HINT_WORDS
+# anywhere in "href text", which caught site chrome that merely mentions a
+# hint word -- /auth/login?destination=%2Fjobs%2F... ("Log In"), a bare
+# /profile/job-preferences link ("Manage"), and a plain /jobs nav link to the
+# site's own listing/search page (job 8716: that page's own <title> ended up
+# stored as the "job"). is_non_posting_url already knows a sign-in wall or a
+# listing/search path (without a query param that names one posting) is never
+# a single job, on any site -- reuse it here instead of discovering the same
+# postings later with a dropped URL. Otherwise require a hint word as a whole
+# path segment or a whole word in the anchor text (not a substring of a
+# longer token like "job-preferences" or "destination"), which keeps real
+# single-job links (/jobs/<id>, "Apply", "View Jobs") while dropping chrome
+# that merely happens to contain one of these words.
+_WORD_RE = re.compile(r"[a-z]+")
+
+
+def _is_job_link(full_url: str, text: str) -> bool:
+    if is_non_posting_url(full_url):
+        return False
+    path_segments = urlparse(full_url).path.lower().split("/")
+    if any(segment in _JOB_HINT_WORDS for segment in path_segments):
+        return True
+    text_words = _WORD_RE.findall(text.lower())
+    return any(word in _JOB_HINT_WORDS for word in text_words)
 
 
 def _is_generic_anchor(text: str) -> bool:
@@ -2054,12 +2077,12 @@ class CareerSiteScanner:
         candidates: list[tuple[str, str]] = []
         listing_canonical = _canonical_url(site_url)
         for href, text in parser.links:
-            if not _is_job_link(href, text):
-                continue
             full_url = _normalize_job_url(site_url, href)
             if not full_url or full_url in seen_urls:
                 continue
             if _canonical_url(full_url) == listing_canonical:
+                continue
+            if not _is_job_link(full_url, text):
                 continue
             seen_urls.add(full_url)
             candidates.append((full_url, text))

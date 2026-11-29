@@ -45,6 +45,7 @@ from backend.scanning.career_site_scanner import (
     _greenhouse_single_job_parts,
     _html_to_text,
     _is_greenhouse_single_job_url,
+    _is_job_link,
     _is_unsupported_greenhouse_search_url,
     _is_workday_single_job_url,
     _normalize_date,
@@ -724,6 +725,51 @@ def test_scan_generic_uses_job_posting_json_ld_company_on_vc_portfolio_board() -
 
 
 # ai: claude-sonnet-5 | 2026-11-28
+def test_is_job_link_rejects_nav_chrome_that_merely_mentions_a_hint_word() -> None:
+    """2026-11-28 bug (jobs 8716-8719): _is_job_link used to substring-match
+    _JOB_HINT_WORDS anywhere in "href text", so builtin.com's own nav chrome
+    got scraped as if it were a job: an auth link whose destination query
+    param names the listing page, a /profile/job-preferences link, and a
+    bare /jobs link to the site's own search page."""
+    assert _is_job_link(
+        "https://builtin.com/auth/login?destination=%2Fjobs%2Fremote", "Log In"
+    ) is False
+    assert _is_job_link(
+        "https://builtin.com/auth/signup?destination=%2Fjobs%2Fremote", "Join"
+    ) is False
+    assert _is_job_link("https://builtin.com/profile/job-preferences", "Manage") is False
+    assert _is_job_link("https://builtin.com/jobs", "All Jobs") is False
+
+
+def test_is_job_link_still_accepts_real_single_job_links() -> None:
+    assert _is_job_link("https://builtin.com/job/senior-engineer/12325417", "Senior Engineer") is True
+    assert _is_job_link("https://acme.example.com/jobs/42", "Role 42") is True
+    assert _is_job_link("https://acme.example.com/apply/42", "Apply") is True
+
+
+# ai: claude-sonnet-5 | 2026-11-28
+def test_scan_generic_drops_nav_and_listing_chrome_from_a_builtin_style_page() -> None:
+    """Integration-level regression for jobs 8716-8719, through the actual
+    link-discovery loop rather than _is_job_link in isolation."""
+    listing_html = (
+        '<a href="/auth/signup?destination=%2Fjobs%2Fremote">Join</a>'
+        '<a href="/auth/login?destination=%2Fjobs%2Fremote">Log In</a>'
+        '<a href="/profile/job-preferences">Manage</a>'
+        '<a href="/jobs">All Jobs</a>'
+        '<a href="/job/senior-engineer/12325417">Senior Engineer</a>'
+    )
+    detail_html = "<html><body><h1>Senior Engineer</h1><p>" + "Build things. " * 20 + "</p></body></html>"
+
+    def fetch_html(url: str) -> str:
+        return listing_html if url.endswith("/jobs/remote") else detail_html
+
+    scanner = CareerSiteScanner()
+    with patch("backend.scanning.career_site_scanner._fetch_html", side_effect=fetch_html):
+        jobs, _platform, _next_offset = scanner._scan_generic("BuiltIn", "https://builtin.com/jobs/remote")
+
+    assert [job["job_url"] for job in jobs] == ["https://builtin.com/job/senior-engineer/12325417"]
+
+
 def test_scan_generic_reads_job_posting_ld_with_html_entity_encoded_script_type() -> None:
     """2026-11-28 bug (job 8728): builtin.com renders the JSON-LD script tag as
     <script type="application/ld&#x2B;json">, HTML-entity-encoding the "+". The
