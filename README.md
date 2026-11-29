@@ -1,69 +1,121 @@
 # Job Hunt Assistant
 
-An AI-powered job application tracker that reads your Gmail inbox, scores job postings against your profile, and logs applications to Google Sheets.
+A full-stack, multi-tenant web app that runs a job search end to end. It pulls postings
+from email alerts, company career sites, job boards and the browser; uses an LLM to
+extract, de-duplicate and score each one against your profile and resume; and helps with
+what comes after: cover letters, application answers, contacts and recruiter follow-up.
+
+It's in daily use for my own search, and it's built to be hosted for other users as well.
+
+**Stack:** React + TypeScript (Vite) · Python / Flask · PostgreSQL with row-level
+security · Celery + Redis · Claude API (OpenAI and Ollama supported) · Playwright ·
+Chrome extension · Docker + Caddy
 
 ---
 
-## Features
+## What it does
 
-- **Email scanning** — scans Gmail for unread job emails from configured sources
-- **AI parsing** — extracts company, title, and URL from emails (Claude claude-sonnet-4-20250514)
-- **Fit scoring** — scores each job 0-100 against your profile and resume, with configurable penalty rules
-- **Triage system** — low-confidence emails are held for manual review; decisions are learned for future scans
-- **Google Sheets export** — one-click "Add to Sheet" appends a row to your Job Hunt 2026 spreadsheet
-- **Settings** — manage email sources, penalty rules, and learned patterns from the UI
+### Collects postings from everywhere
+- **Gmail job alerts.** Scans alert and digest emails from configured senders, and has
+  an LLM pull out each posting's company, title and link.
+- **Career sites.** Scans company job pages on Greenhouse, Lever, Ashby and Workday on a
+  schedule (Playwright for JavaScript-rendered sites), and expands board URLs to every
+  matching posting.
+- **Job boards.** Runs board searches, including a Wellfound scraper.
+- **Browser extension.** Captures a posting from any page, which covers sites with no
+  public API. It also records LinkedIn messages for outreach tracking and autofills
+  application forms from a saved answer bank.
+
+### Turns raw postings into a ranked queue
+- **One schema, no duplicates.** Every source is normalized into a single job record.
+  Duplicates are merged by posting identity and fuzzy company matching, so a job seen
+  in three places shows up once.
+- **Validation.** Checks for closed requisitions, workplace type (remote, hybrid,
+  on-site) and citizenship requirements. Configurable auto-reject rules drop jobs that
+  can never fit.
+- **Fit scoring.** An LLM scores each job 0–100 against your candidate profile and
+  resume. Penalty rules deduct points for unwanted terms ("hybrid" −25, for example),
+  and low-certainty scores are re-judged.
+- **Triage that learns.** Emails the parser isn't sure about go to a review panel.
+  Marking a sender as a job source or as noise is remembered for future scans.
+
+### Helps with the application
+- **Cover letters.** Generated from the job description and your resume, with a phrase
+  book and learning from your edits, and exported as Word documents.
+- **Resume tailoring and application answers.** Tailors your resume to a posting and
+  keeps a bank of reusable answers to common application questions.
+- **Contacts and leads.** Imports contacts and scores recruiters for outreach. Tracks
+  leads, call notes and follow-ups, and sends a follow-up digest email.
+- **Voice and natural-language questions.** Answers questions like "how many
+  applications did I send last week?" The LLM only classifies intent and writes SQL.
+  The SQL is validated by a parser-based guard (sqlglot) and run on a read-only role,
+  and the answer sentence is built deterministically, so the model never makes up
+  numbers.
 
 ---
 
-## 1. Google Cloud Console Setup
-
-### Enable APIs
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a new project (or use an existing one)
-3. Navigate to **APIs & Services → Library**
-4. Enable **Gmail API**
-5. Enable **Google Sheets API**
-
-### Create OAuth2 Credentials
-1. Go to **APIs & Services → Credentials**
-2. Click **Create Credentials → OAuth 2.0 Client IDs**
-3. Application type: **Desktop app**
-4. Name it anything (e.g. "Job Hunt Assistant")
-5. Click **Create**, then **Download JSON**
-6. Rename the downloaded file to `google_credentials.json`
-7. Move it into the `credentials/` directory
-
-### Configure OAuth Consent Screen
-1. Go to **APIs & Services → OAuth consent screen**
-2. Set user type to **External**
-3. Fill in the required fields (app name, email)
-4. Add your Gmail address as a **Test user**
-5. Add these OAuth scopes:
-   - `https://www.googleapis.com/auth/gmail.modify`
-   - `https://www.googleapis.com/auth/spreadsheets`
-
----
-
-## 2. Google Sheets ID
-
-Your sheet ID is in the URL when you have the spreadsheet open:
+## How it's built
 
 ```
-https://docs.google.com/spreadsheets/d/SPREADSHEET_ID_IS_HERE/edit
+ Gmail ─┐                                    ┌─> Job queue (React UI, live via WebSocket)
+ Career sites ─┼─> ingest ─> LLM extract ─> dedupe/validate ─> LLM fit score ─┤
+ Job boards ─┤      (Celery workers on Redis)                    └─> cover letters, leads, outreach
+ Extension ─┘
 ```
 
-Copy that ID and put it in `.env` as `GOOGLE_SHEETS_ID=...`.
+- **Front end.** React 18 + TypeScript SPA built with Vite, with Vitest and React
+  Testing Library tests.
+- **API.** Flask app factory with one blueprint per feature area and Swagger docs
+  (flasgger).
+- **Data.** PostgreSQL behind a repository layer. The app connects as its own role, never
+  as the table owner, so **row-level security isolates every user's data on every
+  query**. Migrations run at startup, and backups and data export are built in.
+- **Background work.** Celery workers and beat schedules run scans, scoring and digests.
+  A WebSocket pushes queue changes to the UI.
+- **AI providers.** A single client wraps Anthropic (the default), OpenAI and local
+  Ollama models. Each account brings its own API keys, stored encrypted.
+- **Security.** Session and extension-token auth, registration invites, rate limiting,
+  an audit log, encryption-key rotation, and SSRF-safe URL fetching.
+- **Deployment.** Docker images behind Caddy. The production compose file keeps Redis
+  and the workers on an internal network with no route to the internet (see
+  [deploy/README.md](deploy/README.md)).
 
-The app writes to the **first tab** of the spreadsheet, named exactly **"Job Hunt 2026"**. Create that tab if it doesn't exist.
+### Built with AI coding agents
+The whole app was developed with Claude Code and Codex, under a shared, multi-file
+standards system (the sibling **Dev-Standards** repo, loaded through
+[CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md)) that covers Python, Flask,
+React/TypeScript, database, testing and infrastructure practices. Code quality comes
+from:
+
+- **AI-to-AI review.** Recurring full-codebase reviews and triage plans are kept in
+  [docs/](docs/).
+- **About 2,000 pytest tests** run against a real PostgreSQL database (no mocked DB),
+  plus Vitest suites for the front end and the extension.
+- **A pre-push quality gate** that runs ruff, ESLint, the TypeScript type-check, Vitest,
+  the build and pytest, choosing the checks each push's changes need.
 
 ---
 
-## 3. Setup
+## Getting started
 
 ### Prerequisites
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) (`pip install uv` or see uv docs)
+- Python 3.14+ and [uv](https://docs.astral.sh/uv/)
 - Node.js 18+
+- PostgreSQL (local, or managed such as Neon)
+- The sibling `infra` repo for Redis and the dev Caddy (see Backend below)
+
+### Google Cloud setup (for Gmail scanning)
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project (or use
+   an existing one) and enable the **Gmail API** under **APIs & Services → Library**.
+2. Under **APIs & Services → Credentials**, create an **OAuth 2.0 Client ID** of type
+   **Desktop app**. Download the JSON, rename it `google_credentials.json`, and put it in
+   `credentials/`.
+3. Under **OAuth consent screen**, set the user type to **External**, fill in the
+   required fields, and add your Gmail address as a **Test user**. Add the
+   `https://www.googleapis.com/auth/gmail.modify` scope. The desktop app also uses
+   `gmail.send` to send mail from your own account; a hosted deployment uses its SMTP
+   relay instead (see `backend/email/gmail_scopes.py`).
 
 ### Backend
 
@@ -169,9 +221,9 @@ uv run python scripts/check.py --all   # everything
 
 ---
 
-## 4. Running the App
+### Running the app
 
-### Development (recommended for first-time setup)
+#### Development
 
 Terminal 1 — Flask backend:
 ```bash
@@ -187,7 +239,7 @@ npm run dev
 
 Open [http://localhost:5174](http://localhost:5174). API calls are proxied to Flask on port 5004.
 
-### Production (single server)
+#### Production (single server)
 
 Build the frontend once:
 ```bash
@@ -203,9 +255,7 @@ uv run python app.py
 
 Open [http://localhost:5004](http://localhost:5004).
 
----
-
-## 5. First-Run OAuth Flow
+### Connecting Gmail (first run)
 
 1. Start the app and open it at **`http://localhost:5004`** (not `jha.localhost` or `127.0.0.1` — see below)
 2. You'll see a **"Connect Google Account"** banner at the top
@@ -224,58 +274,40 @@ The token is long-lived (refreshed automatically). You only need to do this once
 
 ---
 
-## 6. How the Triage / Learning System Works
-
-Every scanned email gets a **confidence level**:
-
-| Confidence | Criteria | Destination |
-|---|---|---|
-| **High** | Clear job title + company + apply URL found | Job Queue (scored immediately) |
-| **Low** | Missing fields, digest format, looks like a newsletter | Triage panel for your review |
-
-### Triage decisions teach the system
-
-- **"It's a Job Posting"** → Saves the sender as a known job source. Future emails from this sender skip triage and go straight to the queue.
-- **"Not Relevant"** → Saves the sender as noise. Future emails from this sender are silently skipped and marked as read.
-
-You can view and delete learned patterns under **Settings → Learned Patterns**.
-
----
-
-## 7. Fit Scoring
-
-Each job is scored 0–100 by Claude based on:
-- Match with your skill set (Python, Java, C/C++, AI/LLM, fintech, clinical, etc.)
-- Remote work confirmation
-- Seniority level (Principal / Staff Engineer target)
-- Your uploaded resume
-
-**Penalty rules** deduct points for unwanted keywords (e.g. "hybrid" = -25, "on-site" = -40). Configure them under **Settings → Scoring Rules**.
-
-Score colors:
-- **Green (≥70)**: Strong match
-- **Yellow (40–69)**: Partial match
-- **Red (<40)**: Poor match
-
----
-
-## File Layout
+## Project layout
 
 ```
 job-hunt-assistant/
-├── app.py              # Desktop launcher (dev server, Vite, Celery, schedulers)
-├── web/                # Flask app factory (create_app) + serving setup
-├── routes/             # One Flask blueprint per feature area
-├── config.py           # Configuration constants
-├── pyproject.toml      # uv project + dependencies
-├── .env                # API keys (gitignored)
-├── data/               # Runtime config (Postgres/Neon is the database)
-├── uploads/            # Uploaded resume PDF
-├── credentials/        # Google OAuth files (gitignored)
-└── backend/
-    ├── db/             # Repository pattern — all Postgres access
-    ├── email_parser.py # Anthropic-powered email parsing
-    ├── fit_scorer.py   # Anthropic-powered job scoring
-    ├── gmail_client.py # Gmail API wrapper
-    └── sheets_client.py# Google Sheets API wrapper
+├── app.py               # Desktop launcher: dev server, Vite, Celery, schedulers
+├── wsgi.py              # Production entry point (gunicorn)
+├── config.py            # Configuration constants
+├── web/                 # Flask app factory, request guards, serving, Swagger
+├── routes/              # One Flask blueprint per feature area
+├── backend/
+│   ├── db/              # Repositories, migrations, row-level security, backups
+│   ├── email/           # Gmail client, LLM email parsing, classification
+│   ├── scanning/        # Career-site and board scanners, imports, schedulers
+│   ├── scoring/         # Fit scoring, de-duplication, validation, auto-reject rules
+│   ├── cover_letter/    # Cover letter generation, phrase book, resume tailoring
+│   ├── contacts/        # Contacts import and outreach scoring
+│   ├── leads/           # Leads, call notes, follow-up digest
+│   ├── voice/           # Natural-language / voice queries
+│   ├── security/        # Auth tokens, rate limiting, audit log, key rotation
+│   ├── ai_provider.py   # Anthropic / OpenAI / Ollama client
+│   ├── celery_app.py    # Celery configuration
+│   └── tasks.py         # Background tasks
+├── frontend/            # React + TypeScript SPA (Vite)
+├── browser-extension/   # Chrome extension: capture, autofill, LinkedIn recording
+├── deploy/              # Production compose file, Caddyfile, deploy scripts
+├── scripts/             # Quality gate, secrets, account maintenance
+├── tests/               # pytest suite (real PostgreSQL)
+└── docs/                # Architecture notes, plans, code reviews
 ```
+
+---
+
+## License
+
+Source-available under the [PolyForm Strict License 1.0.0](LICENSE). You may read and
+run it for noncommercial purposes; it may not be modified, redistributed or used
+commercially without permission. Copyright © 2026 ZombieTech LLC.
