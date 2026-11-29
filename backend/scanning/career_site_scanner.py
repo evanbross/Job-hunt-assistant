@@ -550,14 +550,38 @@ def _extract_json_array_by_key(text: str, key: str) -> list[dict]:
 # that merely happens to contain one of these words.
 _WORD_RE = re.compile(r"[a-z]+")
 
+# ai: claude-sonnet-5 | 2026-11-28
+# careers.homedepot.com jobs 5905/5906: "Update Job Alert Preferences" and
+# "Sign up for Job Alerts" are notification-subscription chrome, not a
+# posting, but legitimately contain the standalone word "job" -- a whole-word
+# match alone can't tell that apart from a real posting's anchor text. Any of
+# these words alongside a hint word is specific enough to veto the match.
+_NON_JOB_TEXT_WORDS = frozenset({"alert", "alerts", "preference", "preferences"})
+
 
 def _is_job_link(full_url: str, text: str) -> bool:
     if is_non_posting_url(full_url):
         return False
-    path_segments = urlparse(full_url).path.lower().split("/")
-    if any(segment in _JOB_HINT_WORDS for segment in path_segments):
+    # ai: claude-sonnet-5 | 2026-11-28 -- job 1084: vanta.com/company/careers
+    # (its own top-level "Careers" nav link, nothing job-specific after
+    # "careers") still matched on the path alone, because a trailing
+    # hint-word segment with nothing more specific after it is exactly a
+    # bare listing page, not one posting -- is_non_posting_url only catches
+    # that for a path that IS "/careers", not one that merely ends with it.
+    # Only a hint word with something else (a slug/ID) still after it in the
+    # path is a real per-job signal.
+    path_segments = [s for s in urlparse(full_url).path.lower().split("/") if s]
+    if any(segment in _JOB_HINT_WORDS for segment in path_segments[:-1]):
         return True
+    # Once the path itself carries no per-job signal, don't let the anchor
+    # text alone decide it for one of _GENERIC_ANCHOR_TEXTS's own phrases --
+    # "Careers"/"Jobs"/"View Jobs" said with nothing more specific is the
+    # same nav link whether it's the href or the text doing the talking.
+    if _is_generic_anchor(text):
+        return False
     text_words = _WORD_RE.findall(text.lower())
+    if any(word in _NON_JOB_TEXT_WORDS for word in text_words):
+        return False
     return any(word in _JOB_HINT_WORDS for word in text_words)
 
 

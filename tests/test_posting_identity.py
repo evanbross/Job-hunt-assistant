@@ -224,6 +224,13 @@ def test_only_sign_in_walls_are_sign_in_urls() -> None:
     assert not is_sign_in_url("not a url")
 
 
+# ai: claude-sonnet-5 | 2026-11-28
+def test_join_path_is_a_sign_in_wall() -> None:
+    """job 5906: careers.homedepot.com/profile/join/ is its account-creation
+    page for job-alert signups, the same kind of wall as /signup."""
+    assert is_sign_in_url("https://careers.homedepot.com/profile/join/")
+
+
 def test_validator_drops_a_non_posting_url_and_flags_it() -> None:
     job, warnings = normalize_and_validate(
         {"company": "rustLabs", "job_title": "Senior Python Developer", "url": "https://wellfound.com/login"}

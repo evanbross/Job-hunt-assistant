@@ -748,6 +748,31 @@ def test_is_job_link_still_accepts_real_single_job_links() -> None:
 
 
 # ai: claude-sonnet-5 | 2026-11-28
+def test_is_job_link_rejects_job_alert_subscription_chrome() -> None:
+    """jobs 5905/5906: careers.homedepot.com's "Sign up for Job Alerts" and
+    "Update Job Alert Preferences" links are account/notification chrome, not
+    a posting, but legitimately contain the standalone word "job" -- a
+    whole-word match alone can't tell that apart from a real posting."""
+    assert _is_job_link("https://careers.homedepot.com/profile/join/", "Sign up for Job Alerts") is False
+    assert _is_job_link("https://careers.homedepot.com/profile/alerts/", "Update Job Alert Preferences") is False
+
+
+def test_is_job_link_rejects_a_bare_listing_search_nav_link() -> None:
+    """job 8543: jobs.insightpartners.com's own "Search jobs" nav link points
+    at the bare listing page, not any one posting."""
+    assert _is_job_link("https://jobs.insightpartners.com/jobs", "Search jobs") is False
+
+
+def test_is_job_link_rejects_a_bare_careers_nav_link() -> None:
+    """job 1084: vanta.com/company/careers#open-roles is the site's own
+    top-level "Careers" nav link -- "careers" is the trailing path segment
+    (nothing more specific after it) and the anchor text is itself one of
+    _GENERIC_ANCHOR_TEXTS's own nav phrases, so neither signal should carry
+    this on its own."""
+    assert _is_job_link("https://www.vanta.com/company/careers#open-roles", "Careers") is False
+
+
+# ai: claude-sonnet-5 | 2026-11-28
 def test_scan_generic_drops_nav_and_listing_chrome_from_a_builtin_style_page() -> None:
     """Integration-level regression for jobs 8716-8719, through the actual
     link-discovery loop rather than _is_job_link in isolation."""

@@ -108,8 +108,11 @@ def posting_identity(url: str) -> PostingIdentity | None:
 # bounced to a sign-in wall (wellfound.com/login, shared by four different
 # Wellfound jobs), or a search/browse page grabbed instead of the job's own page
 # (my.greenhouse.io/jobs?..., glassdoor.com/recruiter/link/matches?...).
+# ai: claude-sonnet-5 | 2026-11-28 -- added "join": careers.homedepot.com's
+# /profile/join/ (its "Sign up for Job Alerts" link) is the same account-
+# creation wall as /signup, just a different label (job 5906).
 _SIGN_IN_PATH_SEGMENTS: frozenset[str] = frozenset(
-    {"login", "signin", "sign-in", "sign_in", "signup", "sign-up", "register", "logout", "sso"}
+    {"login", "signin", "sign-in", "sign_in", "signup", "sign-up", "join", "register", "logout", "sso"}
 )
 _LISTING_PATHS: frozenset[str] = frozenset(
     {"/jobs", "/careers", "/search", "/jobs/search", "/job-search", "/opportunities"}
