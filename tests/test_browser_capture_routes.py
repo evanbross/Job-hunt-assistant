@@ -29,6 +29,11 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, enqueue_calls: list[tuple]) -> Fl
     app.register_blueprint(browser_capture_bp, url_prefix="/api")
 
     class FakeQueueRepo:
+        def __init__(self) -> None:
+            # ai: claude-sonnet-5 | 2026-11-30 -- id 99 is "failed", 100 is "pending",
+            # for the retry tests below.
+            self.rows = {99: {"id": 99, "status": "failed"}, 100: {"id": 100, "status": "pending"}}
+
         def enqueue(
             self,
             user_id: int,
@@ -41,6 +46,15 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, enqueue_calls: list[tuple]) -> Fl
             assert origin == CaptureQueueOrigin.MANUAL  # ai: claude-opus-5-5 | 2026-10-14
             enqueue_calls.append((user_id, url, site_name))
             return 42
+
+        # ai: claude-sonnet-5 | 2026-11-30
+        def retry(self, user_id: int, item_id: int) -> dict | None:
+            row = self.rows.get(item_id)
+            if row is None or row["status"] != "failed":
+                return None
+            row = {**row, "status": "pending"}
+            self.rows[item_id] = row
+            return row
 
     class FakeConnection:
         def commit(self) -> None:
@@ -120,3 +134,39 @@ def test_enqueue_url_allows_loopback_and_private_targets(
 
     assert response.status_code == 201
     assert calls == [(_TEST_USER_ID, "http://127.0.0.1:8000/jobs/1", "127.0.0.1:8000")]
+
+
+# ai: claude-sonnet-5 | 2026-11-30
+# POST /browser-capture-queue/<id>/retry -- the Settings "Fetch Queue" panel's
+# Retry button, added after a false login-wall positive (see background.js's
+# 2026-11-30 fix) left every queued item from one email scan stuck until it
+# permanently exhausted its retries. Repository-level retry() behavior (only
+# a 'failed' row is eligible) is covered in tests/test_db_postgres.py against
+# a real schema; this covers the route's HTTP contract only.
+def test_retry_queue_item_returns_the_updated_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_app(monkeypatch, [])
+    client = app.test_client()
+
+    response = client.post("/api/browser-capture-queue/99/retry")
+
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "pending"
+
+
+def test_retry_queue_item_404s_when_not_eligible(monkeypatch: pytest.MonkeyPatch) -> None:
+    """id 100 is seeded as 'pending' in FakeQueueRepo -- already pending, not failed."""
+    app = _make_app(monkeypatch, [])
+    client = app.test_client()
+
+    response = client.post("/api/browser-capture-queue/100/retry")
+
+    assert response.status_code == 404
+
+
+def test_retry_queue_item_404s_for_unknown_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_app(monkeypatch, [])
+    client = app.test_client()
+
+    response = client.post("/api/browser-capture-queue/9999/retry")
+
+    assert response.status_code == 404

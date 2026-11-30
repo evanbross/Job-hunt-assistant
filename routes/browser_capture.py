@@ -107,6 +107,20 @@ def enqueue_url() -> tuple:
         return jsonify({"error": "Could not enqueue URL."}), 500
 
 
+@browser_capture_bp.route("/browser-capture-queue/<int:item_id>/retry", methods=["POST"])
+def retry_queue_item(item_id: int) -> tuple:
+    try:
+        with get_repos() as repos:
+            item = repos["browser_capture_queue"].retry(current_user_id(), item_id)
+            if item is None:
+                return jsonify({"error": "Item not found or not failed"}), 404
+            repos["conn"].commit()
+        return jsonify(item), 200
+    except Exception as exc:
+        logger.warning("Failed to retry browser capture queue item %s: %s", item_id, exc)
+        return jsonify({"error": "Could not retry item."}), 500
+
+
 @browser_capture_bp.route("/browser-capture-queue/<int:item_id>", methods=["DELETE"])
 def delete_queue_item(item_id: int) -> tuple:
     try:

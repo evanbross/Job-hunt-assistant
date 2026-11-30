@@ -32,6 +32,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from backend.db import (
+    CaptureQueueOrigin,
     DuplicateCareerSiteUrlError,
     DuplicateEmailSourceError,
     DuplicateJobUrlError,
@@ -395,6 +396,51 @@ def test_flag_attention_excludes_a_source_from_automatic_scheduling(pg_dsn: str)
         flagged = repos["career_sites"].get_by_id(user_id, source_id)
         assert flagged["needs_attention"] == 1
         assert flagged["attention_reason"] == "Looks like a login wall"
+    finally:
+        repos["conn"].close()
+
+
+# ai: claude-sonnet-5 | 2026-11-30
+def test_browser_capture_queue_retry_only_flips_a_failed_item(pg_dsn: str) -> None:
+    """Settings' Fetch Queue Retry button (routes/browser_capture.py) calls
+    this against the real schema. Only a 'failed' row is eligible -- a
+    pending row (not yet given up on) must be left alone, and the returned
+    row must come back clean (error_msg cleared) for the extension's next
+    poll to pick up."""
+    repos = open_repositories(pg_dsn)
+    try:
+        account = repos["user_accounts"].create_pending(
+            "retry-queue@example.com", "seed-retry-queue@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(repos["conn"].cursor(), user_id)
+
+        failed_id = repos["browser_capture_queue"].enqueue(
+            user_id,
+            "https://jobs.example.com/posting/1",
+            "Example Co",
+            origin=CaptureQueueOrigin.EMAIL_SCAN,
+        )
+        repos["browser_capture_queue"].mark_failed(user_id, failed_id, "gave up waiting")
+        repos["conn"].commit()
+
+        pending_id = repos["browser_capture_queue"].enqueue(
+            user_id,
+            "https://jobs.example.com/posting/2",
+            "Example Co",
+            origin=CaptureQueueOrigin.EMAIL_SCAN,
+        )
+        repos["conn"].commit()
+        assert repos["browser_capture_queue"].retry(user_id, pending_id) is None
+
+        retried = repos["browser_capture_queue"].retry(user_id, failed_id)
+        repos["conn"].commit()
+        assert retried is not None
+        assert retried["status"] == "pending"
+        assert retried["error_msg"] == ""
+
+        # Already back to pending -- a second retry call finds nothing eligible.
+        assert repos["browser_capture_queue"].retry(user_id, failed_id) is None
     finally:
         repos["conn"].close()
 

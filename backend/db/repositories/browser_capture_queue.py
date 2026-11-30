@@ -350,6 +350,28 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
 
+    # ai: claude-sonnet-5 | 2026-11-30
+    # Puts a permanently-failed item back in line for one more attempt, for
+    # the Settings "Fetch Queue" panel's Retry button. retry_count is left
+    # as-is (not reset to 0): this gets one more try, not a fresh budget --
+    # if it fails again, claim_pending's own stale-processing sweep marks it
+    # failed again once retry_count reaches BROWSER_QUEUE_MAX_RETRIES, same
+    # as any other attempt. Only a 'failed' row is eligible, so this can't
+    # reopen a 'done' item or step on one still 'pending'/'processing'.
+    def retry(self, user_id: int, item_id: int) -> dict[str, Any] | None:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        cur = self._execute(
+            "UPDATE browser_capture_queue"
+            # ai: claude-sonnet-5 | 2026-11-30 -- error_msg is NOT NULL (defaults to
+            # '' on insert, see enqueue()); clear it to '', not NULL.
+            " SET status = 'pending', error_msg = '', updated_at = %s"
+            " WHERE id = %s AND user_id = %s AND status = 'failed'"
+            " RETURNING *",
+            (now, item_id, user_id),
+        )
+        row = cur.fetchone()
+        return _row_to_dict(row) if row else None
+
     def delete(self, user_id: int, item_id: int) -> None:
         self._execute(
             "DELETE FROM browser_capture_queue WHERE id = %s AND user_id = %s",

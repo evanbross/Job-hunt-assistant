@@ -1927,6 +1927,8 @@ function FetchQueueSection() {
   const [maxRetries, setMaxRetries] = useState(5);
   const [loading, setLoading] = useState(true);
   const [showDone, setShowDone] = useState(false);
+  // ai: claude-sonnet-5 | 2026-11-30
+  const [retryingId, setRetryingId] = useState<number | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   const fetchQueue = async () => {
@@ -1949,6 +1951,18 @@ function FetchQueueSection() {
     const res = await fetch(`/api/browser-capture-queue/${id}`, { method: "DELETE" });
     if (!res.ok) { window.alert(`Remove failed (${res.status})`); return; }
     await fetchQueue();
+  };
+
+  // ai: claude-sonnet-5 | 2026-11-30
+  const retryItem = async (id: number) => {
+    setRetryingId(id);
+    try {
+      const res = await fetch(`/api/browser-capture-queue/${id}/retry`, { method: "POST" });
+      if (!res.ok) { window.alert(`Retry failed (${res.status})`); return; }
+      await fetchQueue();
+    } finally {
+      setRetryingId(null);
+    }
   };
 
   const clearDone = async () => {
@@ -1977,7 +1991,8 @@ function FetchQueueSection() {
       <p style={{ color: "var(--text-muted)", fontSize: "12px", marginBottom: "14px" }}>
         URLs waiting to be opened by the browser extension. <em>Processing</em> items are currently
         open in a tab; they reset to <em>pending</em> after 10 minutes if the tab never posts back.
-        Items that fail {maxRetries} times are permanently marked <em>failed</em>.
+        Items that fail {maxRetries} times are permanently marked <em>failed</em> and won't
+        retry on their own — use <em>Retry</em> to give it another try.
       </p>
 
       <div style={{ display: "flex", gap: "8px", marginBottom: "14px", flexWrap: "wrap", alignItems: "center" }}>
@@ -2052,11 +2067,25 @@ function FetchQueueSection() {
                   <td style={{ ...tdStyle, maxWidth: "220px", fontSize: "11px", color: "var(--red)" }}>
                     {item.error_msg || "—"}
                   </td>
-                  <td style={tdStyle}>
+                  <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>
+                    {/* ai: claude-sonnet-5 | 2026-11-30 -- only a failed item can be
+                        retried: pending/processing are already in line, and
+                        retry() itself only flips a 'failed' row. */}
+                    {item.status === "failed" && (
+                      <button
+                        className="btn-secondary"
+                        style={{ padding: "3px 10px", fontSize: "12px", marginRight: "6px" }}
+                        onClick={() => retryItem(item.id)}
+                        disabled={retryingId !== null}
+                      >
+                        {retryingId === item.id ? "Retrying…" : "Retry"}
+                      </button>
+                    )}
                     <button
                       className="btn-danger"
                       style={{ padding: "3px 10px", fontSize: "12px" }}
                       onClick={() => deleteItem(item.id)}
+                      disabled={retryingId !== null}
                     >
                       Remove
                     </button>
