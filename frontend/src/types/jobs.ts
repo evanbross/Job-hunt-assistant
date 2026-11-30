@@ -97,12 +97,18 @@ export interface Job {
   has_description?: boolean;
   has_fit_reasoning?: boolean;
   description_unavailable?: boolean;
-  // ai: claude-sonnet-5 | 2026-10-19 — present only on GET /jobs/by-company's
+  // ai: claude-sonnet-5 | 2026-10-19 — present on GET /jobs/by-company's
   // response (routes/jobs.py's get_jobs_by_company), computed there via
   // effective_application_status() so this dialog's badge can't drift from
   // the Applications Sheet's own latest-stage-wins Status column again (see
-  // sheetUtils.ts's jobToHistoryRow). Absent on every other Job-shaped
-  // response.
+  // sheetUtils.ts's jobToHistoryRow).
+  // ai: claude-sonnet-5 | 2026-11-30 — also present on plain GET /jobs/<id>
+  // as of routes/jobs.py's get_job, for the same reason: that endpoint's
+  // only other caller of this field (useCompanyHistoryLookup.ts's missingIds
+  // fallback) was rendering raw jobs.status, which goes stale the moment a
+  // later stage is added without it (job 4111: showed "Applied" there,
+  // "Rejected" on the Applications Sheet). Still absent on every other
+  // Job-shaped response.
   effective_status?: string | null;
   // ai: claude-opus-5-5 | 2026-10-24 — what a Job Queue card shows about its
   // company, attached to each job of a GET /api/jobs/queue page

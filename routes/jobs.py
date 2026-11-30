@@ -572,6 +572,22 @@ def clear_unreachable_job(job_id: int) -> ResponseReturnValue:
     return jsonify(updated_job)
 
 
+# ai: claude-sonnet-5 | 2026-11-30
+# Attaches each job's own stage history and effective_status, batched in one
+# query regardless of whether callers want one job or many. Every route that
+# returns a full Job must call this rather than re-deriving effective_status
+# inline -- that's what let get_job and get_jobs_by_company drift apart (job
+# 4111 showed stale jobs.status "Applied" via GET /jobs/<id>, "Rejected" via
+# effective_application_status elsewhere) despite wanting the exact same
+# derived field. Mutates each job dict in place; also returns it for chaining.
+def _attach_stage_history(repos: dict, user_id: int, jobs: list[dict]) -> list[dict]:
+    stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in jobs])
+    for job in jobs:
+        job["stages"] = stages_by_job[job["id"]]
+        job["effective_status"] = effective_application_status(job.get("status"), job["stages"])
+    return jobs
+
+
 # ai: claude-sonnet-4-6 | 2026-06-28
 @jobs_bp.route("/jobs/by-company")
 def get_jobs_by_company() -> ResponseReturnValue:
@@ -580,7 +596,6 @@ def get_jobs_by_company() -> ResponseReturnValue:
         return jsonify({"error": "company parameter is required"}), 400
     user_id = current_user_id()
     with get_repos() as repos:
-        jobs = repos["jobs"].get_by_company(user_id, company)
         # ai: claude-sonnet-5 | 2026-10-16
         # The Company History dialog (useCompanyHistoryLookup.ts) used to get
         # stage timelines by fetching the ENTIRE application sheet (GET
@@ -589,18 +604,7 @@ def get_jobs_by_company() -> ResponseReturnValue:
         # handful of jobs that happen to belong to this one company. Attaching
         # stages here, scoped to only the jobs this query already matched,
         # lets the dialog drop that sheet-wide fetch entirely.
-        stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in jobs])
-        for job in jobs:
-            job["stages"] = stages_by_job[job["id"]]
-            # ai: claude-sonnet-5 | 2026-10-19 — same derivation
-            # routes/applications.py's _make_row() uses for the Applications
-            # Sheet's Status column; computed here instead of left for the
-            # frontend to re-derive, so the two surfaces can't drift apart
-            # again the way they did for job 4669 (see
-            # effective_application_status's docstring).
-            job["effective_status"] = effective_application_status(
-                job.get("status"), job["stages"]
-            )
+        jobs = _attach_stage_history(repos, user_id, repos["jobs"].get_by_company(user_id, company))
     return jsonify(jobs)
 
 
@@ -659,12 +663,25 @@ def get_job_sightings(job_id: int) -> ResponseReturnValue:
 
 
 # ai: claude-sonnet-4-6 | 2026-06-08
+# ai: claude-sonnet-5 | 2026-11-30 -- was returning jobs.status bare, with no
+# stages/effective_status, unlike get_jobs_by_company. The Company History
+# dialog's duplicate-reference fetch (useCompanyHistoryLookup.ts's missingIds
+# path -- used when a referenced job isn't in the by-company result set, e.g.
+# a cross-company duplicate hint) calls this endpoint and then falls back to
+# raw job.status precisely because effective_status was missing here, so it
+# showed the stale pipeline status instead of the real one (job 4111 showed
+# "Applied" from here while Applications correctly showed "Rejected" via
+# effective_application_status over its later stages). Now goes through the
+# same _attach_stage_history both routes share, instead of its own inline
+# derivation, so the two can't diverge like this again.
 @jobs_bp.route("/jobs/<int:job_id>", methods=["GET"])
 def get_job(job_id: int) -> ResponseReturnValue:
+    user_id = current_user_id()
     with get_repos() as repos:
-        job = repos["jobs"].get_by_id(current_user_id(), job_id)
-    if job is None:
-        return jsonify({"error": "Job not found"}), 404
+        job = repos["jobs"].get_by_id(user_id, job_id)
+        if job is None:
+            return jsonify({"error": "Job not found"}), 404
+        _attach_stage_history(repos, user_id, [job])
     return jsonify(job)
 
 

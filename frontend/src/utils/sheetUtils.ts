@@ -65,10 +65,9 @@ export function isAppliedStatus(status?: string | null): boolean {
 // Used to inject the current job into company-history results so it always appears
 // as "this card" even when the job has not yet been added to the application sheet.
 // ai: claude-sonnet-5 | 2026-10-16 — stages is optional and defaults to [] for plain
-// Job objects (e.g. the duplicate-reference lookup in useCompanyHistoryLookup.ts,
-// which fetches a bare GET /jobs/<id>); GET /jobs/by-company now attaches real
-// stage rows directly, so this no longer needs a Google-Sheet row as the only
-// source of stage data (see that route's own comment for why).
+// Job objects lacking it; GET /jobs/by-company now attaches real stage rows
+// directly, so this no longer needs a Google-Sheet row as the only source of
+// stage data (see that route's own comment for why).
 export function jobToHistoryRow(job: Job & { stages?: JobHistoryStage[] }): ApplicationHistoryRow {
   const stages = (job.stages || []).map((s) => ({ id: s.id, status: s.status, date: s.date }));
   // ai: claude-sonnet-5 | 2026-10-19
@@ -84,6 +83,11 @@ export function jobToHistoryRow(job: Job & { stages?: JobHistoryStage[] }): Appl
   // fallback below covers that one remaining case, not as a second source of
   // truth but because stages is already [] there and the formula degrades to
   // job.status either way.
+  // ai: claude-sonnet-5 | 2026-11-30 — effective_status is now attached by every
+  // GET /jobs/... route that returns a full Job (by-company, and the bare
+  // GET /jobs/<id> that useCompanyHistoryLookup.ts's missingIds fallback
+  // uses), so the latestStage/job.status fallbacks below only matter for a
+  // Job-shaped object built client-side with no backend round trip at all.
   const latestStage = stages.length > 0 ? stages[stages.length - 1] : null;
   const status = job.effective_status ?? latestStage?.status ?? job.status;
   return {
