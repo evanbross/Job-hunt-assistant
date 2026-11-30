@@ -205,16 +205,24 @@ async function connectQueueSocket() {
   // ai: claude-sonnet-5 | 2026-09-26
   // Fetching a ticket is async, so without this guard the alarm tick and a
   // pending reconnect timer could each pass the check above and open two sockets.
+  // ai: claude-sonnet-5 | 2026-11-30 -- the guard must be *claimed* here, before
+  // the first await below, not just checked. The previous order checked
+  // _queueSocketConnecting then awaited chrome.storage.session.get() before
+  // setting it true -- two overlapping callers (e.g. the fallback alarm firing
+  // while a pending reconnect timer also resolves) both run their synchronous
+  // prefix, including this check, before either one's await resumes, so both
+  // would see it still false and both proceed to open a socket (2026-11-28
+  // full review, Medium finding).
   if (_queueSocketConnecting) return;
-  // ai: claude-sonnet-5 | 2026-11-27
-  // Cross-restart guard (see _QUEUE_SOCKET_BACKOFF_KEY above): skip if a
-  // still-unexpired backoff was recorded before this worker instance started.
-  const stored = await chrome.storage.session.get(_QUEUE_SOCKET_BACKOFF_KEY);
-  const backoff = stored[_QUEUE_SOCKET_BACKOFF_KEY];
-  if (backoff && Date.now() < backoff.nextAttemptAt) return;
-  if (backoff) _queueSocketReconnectDelayMs = backoff.delayMs;
   _queueSocketConnecting = true;
   try {
+    // ai: claude-sonnet-5 | 2026-11-27
+    // Cross-restart guard (see _QUEUE_SOCKET_BACKOFF_KEY above): skip if a
+    // still-unexpired backoff was recorded before this worker instance started.
+    const stored = await chrome.storage.session.get(_QUEUE_SOCKET_BACKOFF_KEY);
+    const backoff = stored[_QUEUE_SOCKET_BACKOFF_KEY];
+    if (backoff && Date.now() < backoff.nextAttemptAt) return;
+    if (backoff) _queueSocketReconnectDelayMs = backoff.delayMs;
     await openQueueSocket();
   } finally {
     _queueSocketConnecting = false;
