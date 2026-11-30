@@ -15,10 +15,12 @@ import logging
 from collections import Counter
 from typing import Any
 
+import psycopg2
+
 from backend.email.notification_recipient import notification_recipient
 from backend.email.smtp_sender import send_email
 from backend.settings_service import get_setting_bool
-from backend.utils.utils import get_repos
+from backend.utils.utils import DatabaseUnavailableError, get_repos
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +131,20 @@ def send_career_scan_digest(user_id: int, state: dict[str, Any]) -> None:
         subject=f"Job-board scan report — {report_date}",
         body_text=format_career_scan_digest(state),
     )  # may raise -- leave undelivered, let the next tick retry
-    _mark_delivered(user_id, report_date)
+    # ai: claude-sonnet-5 | 2026-11-29 -- see the matching comment in
+    # backend/leads/follow_up_digest.py: send_email() already succeeded, so a
+    # failure here is not an ordinary one -- the next tick will retry and
+    # duplicate mail that already went out. Log that distinctly before
+    # letting it propagate.
+    try:
+        _mark_delivered(user_id, report_date)
+    except (psycopg2.Error, DatabaseUnavailableError):
+        logger.critical(
+            "Career scan digest was already sent to %s for user %s on %s, but marking it"
+            " delivered failed -- the next tick will retry and duplicate it",
+            recipient, user_id, report_date, exc_info=True,
+        )
+        raise
     logger.info("Sent career scan digest for user %s to %s", user_id, recipient)
 
 

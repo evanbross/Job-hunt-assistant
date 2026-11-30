@@ -14,9 +14,11 @@ follow-up email -- end to end against the real schema."""
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import psycopg2
 import pytest
 from flask import Flask
 
@@ -304,6 +306,34 @@ def test_a_failed_send_does_not_claim_the_day_and_is_retried_once_stale(
     )
     assert send_lead_follow_up_digest(user_id, _NOW) is False
     assert len(sent) == 1
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+# 2026-11-28 full review, Medium finding: send_email() had already returned by
+# the time mark_delivered() ran, so a failure writing that marker is not an
+# ordinary one -- the next tick's claim() will retry and duplicate mail that
+# already went out. This must be logged distinctly, not indistinguishably from
+# any other failure.
+def test_a_failed_delivery_marker_write_is_logged_distinctly_and_still_raises(
+    client_and_user: tuple[Any, int], pg_dsn: str, sent: list[dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, user_id = client_and_user
+    _lead(client, "Due Co", follow_up="2026-11-18")
+    _set(pg_dsn, user_id, "lead_follow_up_digest_enabled", "true")
+
+    def raise_db_error(*_args: object, **_kwargs: object) -> None:
+        raise psycopg2.OperationalError("connection lost")
+
+    monkeypatch.setattr(follow_up_digest, "_mark_delivered", raise_db_error)
+
+    with caplog.at_level(logging.CRITICAL):
+        with pytest.raises(psycopg2.OperationalError):
+            send_lead_follow_up_digest(user_id, _NOW)
+
+    assert len(sent) == 1  # the email really did go out before the write failed
+    assert "already sent" in caplog.text
+    assert "duplicate" in caplog.text
 
 
 def test_digest_text_separates_due_from_gone_quiet() -> None:

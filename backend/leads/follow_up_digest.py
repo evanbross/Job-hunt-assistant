@@ -29,6 +29,8 @@ from datetime import UTC, date, datetime
 from datetime import time as time_of_day
 from typing import Any
 
+import psycopg2
+
 import config
 from backend.celery_app import celery_app
 from backend.email.notification_recipient import notification_recipient
@@ -37,7 +39,7 @@ from backend.leads.lead_service import LeadService, attention_rules, local_now
 from backend.public_urls import public_base_url
 from backend.scanning.schedulers import for_each_active_account
 from backend.settings_service import get_setting, get_setting_bool
-from backend.utils.utils import get_repos
+from backend.utils.utils import DatabaseUnavailableError, get_repos
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +153,21 @@ def send_lead_follow_up_digest(user_id: int, now: datetime) -> bool:
         return False
     subject, body = format_follow_up_digest(leads, rules.today, rules.stale_after_days, stage_labels, app_url)
     send_email(to=recipient, subject=subject, body_text=body)  # may raise -- leave undelivered, let the next tick retry
-    _mark_delivered(user_id, digest_date)
+    # ai: claude-sonnet-5 | 2026-11-29 -- send_email() above already returned: the
+    # relay accepted the mail, so it went out. If mark_delivered() itself now
+    # fails, that's not an ordinary failure -- claim()'s retry will treat today
+    # as undelivered and send a duplicate on the next tick. Log that distinctly
+    # before letting it propagate, so it isn't buried under for_each_active_account's
+    # generic per-account failure log.
+    try:
+        _mark_delivered(user_id, digest_date)
+    except (psycopg2.Error, DatabaseUnavailableError):
+        logger.critical(
+            "Lead follow-up email was already sent to %s for user %s on %s, but marking it"
+            " delivered failed -- the next tick will retry and duplicate it",
+            recipient, user_id, digest_date, exc_info=True,
+        )
+        raise
     logger.info("Sent lead follow-up email for user %s (%d leads)", user_id, len(leads))
     return True
 

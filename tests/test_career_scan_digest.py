@@ -9,9 +9,11 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import contextmanager
 from typing import Any
 
+import psycopg2
 import pytest
 
 import config
@@ -180,6 +182,52 @@ class FakeDigestLogRepository:
 
     def mark_delivered(self, user_id: int, report_date: str) -> None:
         self.delivered.add((user_id, report_date))
+
+
+# ai: claude-sonnet-5 | 2026-11-29
+# 2026-11-28 full review, Medium finding: send_email() below has already
+# succeeded by the time mark_delivered() runs, so a failure writing that
+# marker is not an ordinary failure -- the next tick's claim() will retry and
+# duplicate mail that already went out. This must be logged distinctly, not
+# indistinguishably from any other failure.
+def test_a_failed_delivery_marker_write_is_logged_distinctly_and_still_raises(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    sent: list[dict[str, str]] = []
+    digest_log = FakeDigestLogRepository()
+
+    def raise_db_error(*_args: object, **_kwargs: object) -> None:
+        raise psycopg2.OperationalError("connection lost")
+
+    monkeypatch.setattr(digest_log, "mark_delivered", raise_db_error)
+
+    @contextmanager
+    def fake_get_repos(user_id: int):
+        yield {
+            "user_accounts": FakeAccountsRepository(),
+            "career_scan_digest_log": digest_log,
+            "conn": FakeConnection(),
+        }
+
+    monkeypatch.setattr(career_scan_digest, "get_repos", fake_get_repos)
+    monkeypatch.setattr(notification_recipient, "get_setting", lambda *a, **k: "")
+    monkeypatch.setattr(career_scan_digest, "get_setting_bool", lambda *a, **k: True)
+    monkeypatch.setattr(career_scan_digest, "send_email", lambda **kwargs: sent.append(kwargs))
+
+    state = {
+        "last_run_at": "2026-11-29T03:15:00+00:00",
+        "jobs_found": 0,
+        "listings_filtered": 0,
+        "site_reports": [],
+    }
+
+    with caplog.at_level(logging.CRITICAL):
+        with pytest.raises(psycopg2.OperationalError):
+            career_scan_digest.send_career_scan_digest(7, state)
+
+    assert len(sent) == 1  # the email really did go out before the write failed
+    assert "already sent" in caplog.text
+    assert "duplicate" in caplog.text
 
 
 # ai: claude-sonnet-5 | 2026-10-05
