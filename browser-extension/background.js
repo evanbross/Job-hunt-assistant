@@ -435,20 +435,47 @@ function _registeredDomain(hostname) {
   return parts.slice(-2).join('.');
 }
 
+// ai: claude-sonnet-5 | 2026-11-30
+// Whether *url* itself -- hostname or path -- names a login/SSO/verification
+// page, rather than inferring one purely from having redirected somewhere
+// else. No leading-slash requirement (unlike an earlier version of this
+// check): a real SSO provider's hostname as often carries the tell (e.g.
+// accounts.example-sso.com, login.microsoftonline.com, sso.okta.com) as its
+// path does (/login, /authwall). Shared by the onUpdated redirect check above
+// and looksLikeLoginWall below so both read "login wall" the same way.
+function _looksLikeLoginUrl(url) {
+  return /\b(login|signin|sign-in|authwall|checkpoint|sso|saml|oauth|authorize|mfa)\b/i.test(url || '');
+}
+
 // ai: claude-sonnet-4-6 | 2026-06-19
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (!_queueTabs.has(tabId) || changeInfo.status !== 'complete') return;
 
-  // If the page redirected to a foreign domain (e.g. a login wall), keep the tab open
-  // so the user can authenticate. Compare registered domains, not exact hostnames, so
-  // subdomain redirects within the same site (e.g. app.wttj.com → www.wttj.com) are
-  // allowed through rather than being blocked as login walls.
+  // If the page redirected to a foreign domain AND the landed URL actually looks
+  // like a login/SSO page, keep the tab open so the user can authenticate.
+  // Compare registered domains, not exact hostnames, so subdomain redirects
+  // within the same site (e.g. app.wttj.com → www.wttj.com) are allowed through
+  // rather than being blocked as login walls.
+  // ai: claude-sonnet-5 | 2026-11-30 -- a cross-domain redirect used to be
+  // treated as login-wall evidence BY ITSELF, with no check on where it
+  // actually landed. Plenty of legitimate redirects cross domains too: an
+  // email's tracking/redirect link, or an ATS's vanity "apply" domain
+  // forwarding to its real careers site -- both land on a fully-loaded job
+  // page with nothing to sign into. Confirmed live: a batch of email-imported
+  // jobs left dozens of tabs open forever (the no-source_id branch below just
+  // stops and never revisits them), while an automatic_browser capture hitting
+  // the same kind of redirect got immediately reported as "needs login" and
+  // its tab closed -- in both cases despite the page having loaded real job
+  // content. Requiring the landed URL to also look like a login/SSO page
+  // (_looksLikeLoginUrl) is the signal that actually distinguishes the two.
   const info = _queueTabs.get(tabId);
   let expectedHost = '', actualHost = '';
   try { expectedHost = new URL(info.url).hostname; } catch { /* skip */ }
   try { actualHost = new URL(tab.url || '').hostname; } catch { /* skip */ }
+  const crossedToForeignDomain =
+    expectedHost && actualHost && _registeredDomain(expectedHost) !== _registeredDomain(actualHost);
   // ai: claude-sonnet-4-6 | 2026-06-21
-  if (expectedHost && actualHost && _registeredDomain(expectedHost) !== _registeredDomain(actualHost)) {
+  if (crossedToForeignDomain && _looksLikeLoginUrl(tab.url || '')) {
     // ai: claude-sonnet-5 | 2026-11-27 -- an automatic_browser career-site capture
     // (source_id set) is fully unattended -- a background tab nobody is watching
     // (see pollQueue's isBackground). Leaving it open hoping the user notices and
@@ -588,20 +615,15 @@ async function reportCaptureFailure(queueId, attempt, reason, needsLogin) {
 
 // ai: claude-sonnet-5 | 2026-11-27
 // Whether giving up on originalUrl, having last seen currentUrl, looks like a
-// login/verification wall rather than some other stall. Registered-domain
-// comparison matches the redirect check above it; the path check catches a
-// same-domain sign-in page (e.g. linkedin.com/login) that a foreign-domain
-// check alone would miss.
+// login/verification wall rather than some other stall.
+// ai: claude-sonnet-5 | 2026-11-30 -- used to treat landing on a different
+// registered domain as sufficient by itself, the same over-broad assumption
+// the onUpdated redirect check above made (see its comment) -- a plain
+// cross-domain redirect to a real job page would get reported as "needs
+// login" here too. Delegates to the same _looksLikeLoginUrl check instead.
 function looksLikeLoginWall(originalUrl, currentUrl) {
   if (!currentUrl || currentUrl === originalUrl) return false;
-  try {
-    const originalHost = _registeredDomain(new URL(originalUrl).hostname);
-    const currentHost = _registeredDomain(new URL(currentUrl).hostname);
-    if (originalHost !== currentHost) return true;
-  } catch {
-    /* fall through to the path-based check */
-  }
-  return /\/(login|signin|sign-in|authwall|checkpoint)\b/i.test(currentUrl);
+  return _looksLikeLoginUrl(currentUrl);
 }
 
 // Shared cleanup for a queue-capture tab that is being given up on, whether

@@ -73,6 +73,51 @@ describe("reporting a redirect to a foreign domain", () => {
     expect(captureFailedCall(env.fetchMock)).toBeFalsy();
     expect(ctx.chrome.tabs.remove).not.toHaveBeenCalled();
   });
+
+  // ai: claude-sonnet-5 | 2026-11-30
+  // 2026-11-30 bug report: an email-imported job's queue tab left open
+  // forever even though it had fully loaded a real posting, nothing to sign
+  // into -- a batch of these piled up across one email scan. The queued URL
+  // was a redirect/tracking link whose landed URL was on a different domain
+  // (a normal thing for an ATS's "apply" vanity domain or an email click
+  // tracker), which this check used to treat as a login wall all on its own.
+  it("still captures normally when a redirect crosses domains but doesn't land on anything login-shaped", async () => {
+    const env = new MockChromeEnvironment();
+    const ctx = await env.loadBackgroundScript();
+    await openQueuedTab(env, ctx, {
+      id: 905,
+      url: "https://click.email-tracker.example/r/abc123",
+      purpose: "import",
+      source_id: null,
+      retry_count: 0,
+    });
+
+    ctx.fireTabsUpdated(TAB_ID, { status: "complete" }, { url: "https://careers.realcompany.example/postings/42" });
+    await flushAsync();
+
+    expect(captureFailedCall(env.fetchMock)).toBeFalsy();
+    expect(ctx.chrome.tabs.remove).not.toHaveBeenCalled();
+    // Capture was actually attempted instead of the tab just being abandoned.
+    expect(ctx.chrome.scripting.executeScript).toHaveBeenCalled();
+  });
+
+  it("still attempts an automatic_browser capture when a redirect crosses domains but doesn't land on anything login-shaped", async () => {
+    const env = new MockChromeEnvironment();
+    const ctx = await env.loadBackgroundScript();
+    await openQueuedTab(env, ctx, {
+      id: 906,
+      url: "https://click.email-tracker.example/r/def456",
+      purpose: "import",
+      source_id: 12,
+      retry_count: 0,
+    });
+
+    ctx.fireTabsUpdated(TAB_ID, { status: "complete" }, { url: "https://careers.realcompany.example/postings/43" });
+    await flushAsync();
+
+    expect(captureFailedCall(env.fetchMock)).toBeFalsy();
+    expect(ctx.chrome.scripting.executeScript).toHaveBeenCalled();
+  });
 });
 
 describe("reporting a capture that never answers", () => {
