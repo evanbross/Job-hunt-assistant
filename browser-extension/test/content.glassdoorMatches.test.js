@@ -50,11 +50,11 @@ const MATCHES = [
   },
 ];
 
-function matchHtml(index) {
-  const m = MATCHES[index - 1];
+function matchHtml(matches, index) {
+  const m = matches[index - 1];
   return `
     <span data-testid="match-navigation-previous">&lt;</span>
-    <span data-testid="match-navigation-progress">${index} of ${MATCHES.length}</span>
+    <span data-testid="match-navigation-progress">${index} of ${matches.length}</span>
     <button type="button" data-testid="match-navigation-next">&gt;</button>
     <h1 data-testid="super-match-job-title">${m.title}</h1>
     <div data-testid="super-match-employer-name">${m.company}</div>
@@ -68,18 +68,22 @@ function matchHtml(index) {
   `;
 }
 
-function loadGlassdoorPage() {
-  const page = loadContentScript({ url: URL, html: matchHtml(1) });
+// ai: claude-sonnet-5 | 2026-11-30 -- startAt models a capture begun after the
+// user has already paged ahead manually; reachableUpTo models Next becoming
+// disabled before the page's own counter reaches its total (a layout change,
+// a glitch) -- both from the 2026-11-28 full review's Medium finding.
+function loadGlassdoorPage({ matches = MATCHES, startAt = 1, reachableUpTo = matches.length } = {}) {
+  const page = loadContentScript({ url: URL, html: matchHtml(matches, startAt) });
   const { document } = page.window;
-  let current = 1;
+  let current = startAt;
 
   function render() {
-    document.body.innerHTML = matchHtml(current);
+    document.body.innerHTML = matchHtml(matches, current);
     wireNext();
   }
   function wireNext() {
     const next = document.querySelector('[data-testid="match-navigation-next"]');
-    if (current >= MATCHES.length) {
+    if (current >= matches.length || current >= reachableUpTo) {
       next.disabled = true;
       return;
     }
@@ -142,5 +146,52 @@ describe("Glassdoor Recruiter matches (one match at a time, no per-job URL)", ()
     expect(payload.jobs).toHaveLength(1);
     expect(payload.jobs[0].job_title).toBe("Senior Software Engineer");
     expect(payload.jobs[0].company).toBe("GitHub");
+  });
+
+  // ai: claude-sonnet-5 | 2026-11-30
+  // 2026-11-28 full review, Medium finding: the old readiness check waited for
+  // the title to change, which never happens between two adjacent matches that
+  // share a title -- the capture timed out and silently stopped right there.
+  it("does not stall when two adjacent matches share the same title", async () => {
+    const adjacentSameTitle = [
+      { title: "Senior Software Engineer", company: "GitHub", location: "Remote", salary: "$1", posted: "p", description: "d1" },
+      { title: "Senior Software Engineer", company: "Lockheed Martin", location: "Remote", salary: "$2", posted: "p", description: "d2" },
+      { title: "Staff Software Engineer", company: "ASG", location: "Remote", salary: "$3", posted: "p", description: "d3" },
+    ];
+    const page = loadGlassdoorPage({ matches: adjacentSameTitle });
+
+    const { payload, warning } = await page.build({ captureMode: "list" });
+
+    expect(payload.jobs.map((j) => j.company)).toEqual(["GitHub", "Lockheed Martin", "ASG"]);
+    expect(new Set(payload.jobs.map((j) => j.url)).size).toBe(3);
+    expect(warning).toBeNull();
+  });
+
+  // 2026-11-28 full review, Medium finding: the list loop used to assign a
+  // synthetic index starting at 1 regardless of where the page's own counter
+  // actually started, so a capture begun after paging ahead manually keyed its
+  // jobs differently than a detail-mode capture of those same real matches.
+  it("keys a capture started from a later match the same way detail mode would", async () => {
+    const listPage = loadGlassdoorPage({ startAt: 2 });
+    const detailPage = loadGlassdoorPage({ startAt: 2 });
+
+    const { payload: listPayload } = await listPage.build({ captureMode: "list" });
+    const { payload: detailPayload } = await detailPage.build({ captureMode: "detail" });
+
+    expect(listPayload.jobs.map((j) => j.job_title)).toEqual(["Staff Software Engineer", "Senior Software Engineer"]);
+    expect(listPayload.jobs[0].url).toBe(detailPayload.jobs[0].url);
+  });
+
+  // 2026-11-28 full review, Medium finding: a same-shaped but incomplete
+  // payload, with no signal it was cut short, used to look exactly like a
+  // genuinely complete capture of a 2-match page.
+  it("reports a partial result when navigation stops before the total", async () => {
+    const page = loadGlassdoorPage({ reachableUpTo: 2 });
+
+    const { payload, warning } = await page.build({ captureMode: "list" });
+
+    expect(payload.jobs).toHaveLength(2);
+    expect(payload.jobs.map((j) => j.company)).toEqual(["GitHub", "ASG"]);
+    expect(warning).toMatch(/Captured 2 of the 3 matches/);
   });
 });

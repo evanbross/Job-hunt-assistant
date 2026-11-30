@@ -2523,14 +2523,24 @@
     });
   }
 
-  async function waitForGlassdoorMatchChange(prevTitle, timeoutMs = 6000) {
+  // ai: claude-sonnet-5 | 2026-11-30 -- comparing titles (the previous readiness
+  // check) never advances when two adjacent matches share a title, which has
+  // been observed for real (see glassdoorMatchSyntheticUrl's index tie-break
+  // above); the capture then times out and silently stops there. The visible
+  // "N of TOTAL" counter always advances on a successful Next even when the
+  // title doesn't, so it's the readiness signal; requiring the title DOM to be
+  // populated too guards against reading the pane mid-transition. Returns the
+  // new progress (so the caller always drives off the page's own counter) or
+  // null on timeout (2026-11-28 full review, Medium finding).
+  async function waitForGlassdoorMatchChange(prevCurrent, timeoutMs = 6000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const title = document.querySelector('[data-testid="super-match-job-title"]')?.textContent.trim();
-      if (title && title !== prevTitle) return true;
+      const progress = glassdoorMatchProgress();
+      const titleReady = !!document.querySelector('[data-testid="super-match-job-title"]')?.textContent.trim();
+      if (progress && progress.current !== prevCurrent && titleReady) return progress;
       await sleep(150);
     }
-    return false;
+    return null;
   }
 
   // ai: claude-sonnet-5 | 2026-11-28
@@ -2538,16 +2548,24 @@
   // Pass/Apply/Save, which are consequential actions on the user's real
   // recruiter queue, not navigation -- until the counter reaches its total
   // or Next becomes disabled, capturing each job's full detail as it's shown.
+  // ai: claude-sonnet-5 | 2026-11-30 -- drives off the page's own counter
+  // (progress.current) instead of a local index that always started at 1, so
+  // a capture started from a later match assigns each job the same synthetic
+  // URL a single-detail capture of that match would -- and reports a warning
+  // when navigation stops before the total, instead of returning a
+  // same-shaped but incomplete payload with no signal that it's short
+  // (2026-11-28 full review, Medium finding).
   async function buildGlassdoorMatchListPayload() {
-    const progress = glassdoorMatchProgress();
-    if (!progress) return buildHtmlPayload();
+    let progress = glassdoorMatchProgress();
+    if (!progress) return { payload: buildHtmlPayload(), warning: null };
 
     const jobs = [];
-    const total = progress.total;
-    for (let i = 1; i <= total; i++) {
+    const { total } = progress;
+    while (progress && progress.current <= total) {
+      const current = progress.current;
       const detail = extractGlassdoorMatchDetail();
-      const url = glassdoorMatchSyntheticUrl(i, detail.title, detail.company);
-      sendProgress(`Capturing match ${i} of ${total}…`, i / total);
+      const url = glassdoorMatchSyntheticUrl(current, detail.title, detail.company);
+      sendProgress(`Capturing match ${current} of ${total}…`, current / total);
       jobs.push({
         url,
         job_title: detail.title,
@@ -2555,17 +2573,20 @@
         listing_text: glassdoorMatchListingLines({ ...detail, url }),
       });
 
-      if (i >= total) break;
+      if (current >= total) break;
       const nextBtn = document.querySelector('[data-testid="match-navigation-next"]');
       if (!nextBtn || nextBtn.disabled) break;
-      const prevTitle = detail.title;
       nextBtn.click();
-      if (!(await waitForGlassdoorMatchChange(prevTitle))) break;
+      progress = await waitForGlassdoorMatchChange(current);
     }
 
-    return jobs.length
-      ? JSON.stringify({ jobs, source: { url: location.href } })
-      : buildHtmlPayload();
+    const warning = jobs.length < total
+      ? `Captured ${jobs.length} of the ${total} matches — navigation stopped early. Reload this page and try again.`
+      : null;
+    return {
+      payload: jobs.length ? JSON.stringify({ jobs, source: { url: location.href } }) : buildHtmlPayload(),
+      warning,
+    };
   }
 
   // ─── Kforce (kforce.com) ────────────────────────────────────────────────────
@@ -4447,8 +4468,7 @@
         if (options.captureMode === 'detail') {
           payload = buildGlassdoorMatchDetailPayload();
         } else {
-          payload = await buildGlassdoorMatchListPayload();
-          warning = listCaptureWarning(payload, glassdoorMatchProgress()?.total);
+          ({ payload, warning } = await buildGlassdoorMatchListPayload());
         }
         break;
       case 'kforceJob':        payload = buildKforceJobPayload(); break;
