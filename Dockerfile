@@ -112,8 +112,14 @@ RUN python -m compileall -q -j 0 /app
 # release (backend/error_tracking.py), so neither is set by hand.
 ARG APP_RELEASE=""
 ARG APP_REVISION=""
+# ai: claude-sonnet-5 | 2026-11-30 -- which shared-infra commit zt-common came from
+# (scripts/release.py build resolves this from ZT_COMMON_REVISION, the pin CI checks
+# out too), so a built image records exactly what it shipped, not just the app's own
+# commit (2026-11-28 full review, Medium finding).
+ARG ZT_COMMON_REVISION=""
 LABEL org.opencontainers.image.version="${APP_RELEASE}" \
-      org.opencontainers.image.revision="${APP_REVISION}"
+      org.opencontainers.image.revision="${APP_REVISION}" \
+      biz.zombietech.zt-common-revision="${ZT_COMMON_REVISION}"
 ENV SENTRY_RELEASE="${APP_RELEASE}"
 
 USER 10001:10001

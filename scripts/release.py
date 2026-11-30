@@ -40,7 +40,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +59,10 @@ NODE_PROJECTS: tuple[str, ...] = ("frontend", "browser-extension")
 # ai: claude-opus-5-5 | 2026-11-19
 # The shared package outside the checkout; the Dockerfile reads it from a build context of this name.
 SHARED_PACKAGE = "zt-common"
+# ai: claude-sonnet-5 | 2026-11-30
+# Which shared-infra commit a release must build against -- see pinned_shared_package_revision().
+ZT_COMMON_REVISION_FILE = "ZT_COMMON_REVISION"
+SHARED_PACKAGE_REVISION_LABEL = "biz.zombietech.zt-common-revision"
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 # registry/path/name: lower-case path components, no tag or digest (the version is the tag).
@@ -167,13 +172,18 @@ class Docker:
             return False
         raise ReleaseError(f"can't tell whether {image} is already in the registry: {error}")
 
-    def build(self, context: Path, image: str, commit: Commit) -> None:
+    # ai: claude-sonnet-5 | 2026-11-30 -- shared_package_path/_revision come from the
+    # caller (Builder.build, via resolve_shared_package()) instead of this method
+    # resolving them from *context* itself: a release must build the exact commit
+    # ZT_COMMON_REVISION pins, not whatever the local ../infra checkout currently has.
+    def build(self, context: Path, image: str, commit: Commit, shared_package_path: Path, shared_package_revision: str) -> None:
         run(
             [
                 "docker", "build", "--pull",
                 "--build-arg", f"APP_RELEASE={commit.version}",
                 "--build-arg", f"APP_REVISION={commit.sha}",
-                "--build-context", f"{SHARED_PACKAGE}={shared_package_dir(context)}",  # ai: claude-opus-5-5 | 2026-11-19
+                "--build-arg", f"ZT_COMMON_REVISION={shared_package_revision}",
+                "--build-context", f"{SHARED_PACKAGE}={shared_package_path}",
                 "-t", image, str(context),
             ]
         )
@@ -209,6 +219,63 @@ def shared_package_dir(context: Path) -> Path:
     return package_dir
 
 
+# ai: claude-sonnet-5 | 2026-11-30
+# 2026-11-28 full review, Medium finding: CI cloned shared-infra's default branch while
+# this script built against whatever the local ../infra checkout happened to hold, so
+# the same app commit could test and ship different zt-common code. ZT_COMMON_REVISION
+# (checked out the same way by the pytest/pip-audit CI jobs) is the one pin both read.
+def pinned_shared_package_revision(worktree: Path) -> str:
+    """The shared-infra commit *worktree* (an exact app commit) must be built against.
+    Read from the worktree, not the working directory, so a later commit's pin never
+    silently applies to an earlier one being released."""
+    path = worktree / ZT_COMMON_REVISION_FILE
+    if not path.is_file():
+        raise ReleaseError(f"{ZT_COMMON_REVISION_FILE} is missing from {worktree}")
+    revision = path.read_text(encoding="utf-8").strip()
+    if not _SHA.fullmatch(revision):
+        raise ReleaseError(f"{ZT_COMMON_REVISION_FILE} must hold one full 40-character commit SHA, not {revision!r}")
+    return revision
+
+
+class SharedInfraRepository:
+    """The zt-common sibling checkout (../infra). worktree_at() gets a fresh detached
+    worktree of a pinned revision the same way Builder worktrees the app's own commit,
+    so a release never builds with whatever that long-lived local checkout currently
+    happens to hold -- only ever the exact commit ZT_COMMON_REVISION names."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def _git(self, *args: str) -> str:
+        return run(["git", *args], cwd=self.root, capture=True)
+
+    def worktree_at(self, revision: str) -> Path:
+        try:
+            self._git("cat-file", "-e", f"{revision}^{{commit}}")
+        except ReleaseError:
+            self._git("fetch", "--quiet", "origin", revision)
+        worktree = self.root.parent / f"zt-common-release-{revision[:12]}"
+        run(["git", "worktree", "add", "--detach", str(worktree), revision], cwd=self.root)
+        return worktree
+
+    def remove_worktree(self, worktree: Path) -> None:
+        run(["git", "worktree", "remove", "--force", str(worktree)], cwd=self.root)
+
+
+@contextmanager
+def resolve_shared_package(worktree: Path) -> Iterator[tuple[Path, str]]:
+    """The (directory, revision) to build zt-common from for *worktree* (an app
+    commit's own worktree): a fresh worktree of exactly the shared-infra commit
+    ZT_COMMON_REVISION pins there, removed on exit."""
+    revision = pinned_shared_package_revision(worktree)
+    shared_infra = SharedInfraRepository(shared_package_dir(worktree).parent)
+    shared_worktree = shared_infra.worktree_at(revision)
+    try:
+        yield shared_worktree / "zt-common", revision
+    finally:
+        shared_infra.remove_worktree(shared_worktree)
+
+
 def run_every_check(worktree: Path, env_file: Path = REPO_ROOT / ".env") -> None:
     """The full gate, in a fresh checkout. It needs the test settings (the local test
     database) from .env, which is git-ignored so the checkout lacks it; the image's
@@ -225,10 +292,17 @@ def run_every_check(worktree: Path, env_file: Path = REPO_ROOT / ".env") -> None
 class Builder:
     """`build`: test and build one commit in its own worktree, then publish it."""
 
-    def __init__(self, repo: Repository, docker: Docker, checks: Callable[[Path], None] = run_every_check) -> None:
+    def __init__(
+        self,
+        repo: Repository,
+        docker: Docker,
+        checks: Callable[[Path], None] = run_every_check,
+        shared_package: Callable[[Path], AbstractContextManager[tuple[Path, str]]] = resolve_shared_package,
+    ) -> None:
         self.repo = repo
         self.docker = docker
         self.checks = checks
+        self.shared_package = shared_package
 
     def build(self, ref: str, repository: str) -> str:
         self.repo.fetch()
@@ -243,8 +317,9 @@ class Builder:
         run(["git", "worktree", "add", "--detach", str(worktree), commit.sha], cwd=self.repo.root)
         try:
             self.checks(worktree)
-            print("==> build")
-            self.docker.build(worktree, image, commit)
+            with self.shared_package(worktree) as (shared_package_path, shared_package_revision):
+                print("==> build")
+                self.docker.build(worktree, image, commit, shared_package_path, shared_package_revision)
         finally:
             run(["git", "worktree", "remove", "--force", str(worktree)], cwd=self.repo.root)
         print("==> push")

@@ -23,6 +23,8 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -163,15 +165,17 @@ class FakeDocker:
     def __init__(self, *, in_registry: bool = False, revision: str = "") -> None:
         self.in_registry = in_registry
         self.revision_label = revision
-        self.built: list[tuple[Path, str, Any, str]] = []
+        self.built: list[tuple[Path, str, Any, str, Path, str]] = []
         self.pushed: list[str] = []
 
     def exists_in_registry(self, image: str) -> bool:
         return self.in_registry
 
-    def build(self, context: Path, image: str, commit: Any) -> None:
+    def build(self, context: Path, image: str, commit: Any, shared_package_path: Path, shared_package_revision: str) -> None:
         # What a real `docker build` would read: the checkout as it is at build time.
-        self.built.append((context, image, commit, _git(context, "rev-parse", "HEAD")))
+        self.built.append(
+            (context, image, commit, _git(context, "rev-parse", "HEAD"), shared_package_path, shared_package_revision)
+        )
 
     def push(self, image: str) -> str:
         self.pushed.append(image)
@@ -179,6 +183,13 @@ class FakeDocker:
 
     def revision(self, image: str) -> str:
         return self.revision_label
+
+
+@contextmanager
+def _fake_shared_package(_worktree: Path) -> Iterator[tuple[Path, str]]:
+    """Stands in for resolve_shared_package() in tests that exercise Builder's own
+    worktree/checks/push orchestration and don't need a real shared-infra checkout."""
+    yield Path("/fake/zt-common"), "f" * 40
 
 
 def test_build_tests_and_builds_the_same_checkout_of_the_commit_then_removes_it(
@@ -194,10 +205,13 @@ def test_build_tests_and_builds_the_same_checkout_of_the_commit_then_removes_it(
         tested.append(worktree)
 
     docker = FakeDocker()
-    image = release.Builder(release.Repository(clone), docker, checks).build("origin/main", "registry.example.com/jha")
+    image = release.Builder(release.Repository(clone), docker, checks, _fake_shared_package).build(
+        "origin/main", "registry.example.com/jha"
+    )
 
-    (context, built_image, commit, built_sha) = docker.built[0]
+    (context, built_image, commit, built_sha, shared_path, shared_revision) = docker.built[0]
     assert tested == [context] and built_sha == sha and commit.sha == sha
+    assert (shared_path, shared_revision) == (Path("/fake/zt-common"), "f" * 40)
     assert built_image == image == docker.pushed[0]
     assert not context.exists()
     assert sha not in _git(clone, "worktree", "list")
@@ -210,6 +224,27 @@ def test_a_failing_check_builds_and_pushes_nothing(release: ModuleType, clone: P
     docker = FakeDocker()
     with pytest.raises(release.ReleaseError, match="pytest failed"):
         release.Builder(release.Repository(clone), docker, checks).build("origin/main", "registry.example.com/jha")
+
+    assert docker.built == [] and docker.pushed == []
+    assert len(_git(clone, "worktree", "list").splitlines()) == 1
+
+
+# ai: claude-sonnet-5 | 2026-11-30
+# 2026-11-28 full review, Medium finding: a release must not build with whatever the
+# shared-infra pin resolves to encountering trouble (a missing/invalid pin, a fetch
+# failure) -- that must abort the release before docker.build/push, the same way a
+# failing check already does, and still clean up the app's own worktree.
+def test_a_failing_shared_package_resolution_builds_and_pushes_nothing(release: ModuleType, clone: Path) -> None:
+    @contextmanager
+    def failing_shared_package(_worktree: Path) -> Iterator[tuple[Path, str]]:
+        raise release.ReleaseError("ZT_COMMON_REVISION is missing")
+        yield  # pragma: no cover - unreachable, satisfies the generator contract
+
+    docker = FakeDocker()
+    with pytest.raises(release.ReleaseError, match="ZT_COMMON_REVISION is missing"):
+        release.Builder(release.Repository(clone), docker, lambda _worktree: None, failing_shared_package).build(
+            "origin/main", "registry.example.com/jha"
+        )
 
     assert docker.built == [] and docker.pushed == []
     assert len(_git(clone, "worktree", "list").splitlines()) == 1
@@ -231,29 +266,37 @@ def test_the_image_carries_the_commit_deploy_looks_up(release: ModuleType, monke
     calls: list[list[str]] = []
     monkeypatch.setattr(release, "run", lambda argv, **_: calls.append(argv) or "")
 
-    release.Docker().build(REPO_ROOT, IMAGE, release.Commit(sha="a" * 40, version="v1.4.0"))
+    release.Docker().build(
+        REPO_ROOT, IMAGE, release.Commit(sha="a" * 40, version="v1.4.0"), Path("/fake/zt-common"), "b" * 40
+    )
 
     assert "APP_RELEASE=v1.4.0" in calls[0] and f"APP_REVISION={'a' * 40}" in calls[0]
+    assert f"ZT_COMMON_REVISION={'b' * 40}" in calls[0]
     dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert f'{release.REVISION_LABEL}="${{APP_REVISION}}"' in dockerfile
+    assert f'{release.SHARED_PACKAGE_REVISION_LABEL}="${{ZT_COMMON_REVISION}}"' in dockerfile
     assert 'ENV SENTRY_RELEASE="${APP_RELEASE}"' in dockerfile
 
 
 # ai: claude-opus-5-5 | 2026-11-19
-def test_the_build_gets_zt_common_from_where_pyproject_points(
+def test_the_build_gets_zt_common_from_the_path_its_caller_resolved(
     release: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The real pyproject.toml and ../infra: the named context the build passes is the
-    package uv installs locally, under the stage name the Dockerfile copies from."""
+    """Docker.build() no longer resolves zt-common's path itself (Builder.build(), via
+    resolve_shared_package(), does -- see the pinning tests below): it just passes
+    through whatever directory it's given, under the stage name the Dockerfile copies
+    from."""
     calls: list[list[str]] = []
     monkeypatch.setattr(release, "run", lambda argv, **_: calls.append(argv) or "")
+    real_zt_common = release.shared_package_dir(REPO_ROOT)
 
-    release.Docker().build(REPO_ROOT, IMAGE, release.Commit(sha="a" * 40, version="v1.4.0"))
+    release.Docker().build(REPO_ROOT, IMAGE, release.Commit(sha="a" * 40, version="v1.4.0"), real_zt_common, "b" * 40)
 
     argv = calls[0]
     context_arg = argv[argv.index("--build-context") + 1]
     name, _, path = context_arg.partition("=")
     assert name == release.SHARED_PACKAGE
+    assert Path(path) == real_zt_common
     assert (Path(path) / "src" / "zt_common" / "__init__.py").is_file()
     dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert f"AS {release.SHARED_PACKAGE}\n" in dockerfile
@@ -267,6 +310,96 @@ def test_a_missing_infra_checkout_is_named(release: ModuleType, tmp_path: Path) 
     )
     with pytest.raises(release.ReleaseError, match="check out the infra repo"):
         release.shared_package_dir(tmp_path)
+
+
+# ── pinning zt-common to ZT_COMMON_REVISION ─────────────────────────────────────
+
+
+def test_pinned_revision_is_read_from_the_worktree_not_the_working_directory(
+    release: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / release.ZT_COMMON_REVISION_FILE).write_text(f"{'c' * 40}\n", encoding="utf-8")
+    assert release.pinned_shared_package_revision(tmp_path) == "c" * 40
+
+
+def test_a_missing_pin_file_is_named(release: ModuleType, tmp_path: Path) -> None:
+    with pytest.raises(release.ReleaseError, match=release.ZT_COMMON_REVISION_FILE):
+        release.pinned_shared_package_revision(tmp_path)
+
+
+@pytest.mark.parametrize("content", ["not-a-sha\n", "abc123\n", f"{'g' * 40}\n", f"{'c' * 39}\n"])
+def test_a_malformed_pin_file_is_refused(release: ModuleType, tmp_path: Path, content: str) -> None:
+    (tmp_path / release.ZT_COMMON_REVISION_FILE).write_text(content, encoding="utf-8")
+    with pytest.raises(release.ReleaseError, match="40-character commit SHA"):
+        release.pinned_shared_package_revision(tmp_path)
+
+
+@pytest.fixture
+def shared_infra_clone(tmp_path: Path, git_env: None) -> Path:
+    """A clone of a bare shared-infra-shaped origin, with a zt-common/ subdirectory --
+    mirrors the `clone` fixture above, for SharedInfraRepository/resolve_shared_package."""
+    origin = tmp_path / "shared-infra-origin.git"
+    _git(tmp_path, "init", "--bare", "--initial-branch=main", str(origin))
+    work = tmp_path / "infra"
+    _git(tmp_path, "clone", str(origin), str(work))
+    (work / "zt-common").mkdir()
+    (work / "zt-common" / "pyproject.toml").write_text("[project]\nname = \"zt-common\"\n", encoding="utf-8")
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "first")
+    _git(work, "push", "origin", "HEAD:main")
+    return work
+
+
+def _app_worktree_pointing_at(release: ModuleType, tmp_path: Path, infra: Path, revision: str) -> Path:
+    """A standalone directory shaped like an app worktree: a pyproject.toml pointing
+    at *infra*/zt-common (as release.py's real one does) and the pin."""
+    worktree = tmp_path / "app-worktree"
+    worktree.mkdir()
+    (worktree / "pyproject.toml").write_text(
+        f'[tool.uv.sources]\nzt-common = {{ path = "{(infra / "zt-common").as_posix()}", editable = true }}\n',
+        encoding="utf-8",
+    )
+    (worktree / release.ZT_COMMON_REVISION_FILE).write_text(f"{revision}\n", encoding="utf-8")
+    return worktree
+
+
+def test_resolve_shared_package_worktrees_the_pinned_commit_and_cleans_up(
+    release: ModuleType, tmp_path: Path, shared_infra_clone: Path
+) -> None:
+    pinned_sha = _git(shared_infra_clone, "rev-parse", "HEAD")
+    (shared_infra_clone / "zt-common" / "later.txt").write_text("later\n", encoding="utf-8")
+    _git(shared_infra_clone, "add", ".")
+    _git(shared_infra_clone, "commit", "-m", "later, unpinned")
+    worktree = _app_worktree_pointing_at(release, tmp_path, shared_infra_clone, pinned_sha)
+
+    with release.resolve_shared_package(worktree) as (zt_common_dir, revision):
+        assert revision == pinned_sha
+        assert zt_common_dir.is_dir()
+        assert not (zt_common_dir / "later.txt").exists()  # the pin, not the checkout's later tip
+
+    assert not zt_common_dir.exists()
+    assert pinned_sha not in _git(shared_infra_clone, "worktree", "list")
+
+
+def test_resolve_shared_package_fetches_a_revision_not_yet_present_locally(
+    release: ModuleType, tmp_path: Path, shared_infra_clone: Path, git_env: None
+) -> None:
+    """A commit pushed by someone else, never fetched into this checkout yet, must
+    still resolve -- the same gap a plain `git worktree add` on an un-fetched SHA
+    would hit."""
+    origin_url = _git(shared_infra_clone, "remote", "get-url", "origin")
+    other_clone = tmp_path / "other-clone"
+    _git(tmp_path, "clone", origin_url, str(other_clone))
+    (other_clone / "zt-common" / "feature.txt").write_text("feature\n", encoding="utf-8")
+    _git(other_clone, "add", ".")
+    _git(other_clone, "commit", "-m", "pushed from elsewhere")
+    pushed_sha = _git(other_clone, "rev-parse", "HEAD")
+    _git(other_clone, "push", "origin", "HEAD:main")
+    worktree = _app_worktree_pointing_at(release, tmp_path, shared_infra_clone, pushed_sha)
+
+    with release.resolve_shared_package(worktree) as (zt_common_dir, revision):
+        assert revision == pushed_sha
+        assert (zt_common_dir / "feature.txt").is_file()
 
 
 # ── host-deploy.sh, run for real with a stand-in docker ───────────────────────

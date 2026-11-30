@@ -128,6 +128,12 @@ its own. Clone it next to this repo first:
 git clone https://gitlab.com/EvanRoss/shared-infra.git ../infra
 ```
 
+For local dev, whatever commit that checkout is on is what you run against. A release
+build pins it instead: `ZT_COMMON_REVISION` at the repo root names the exact shared-infra
+commit `scripts/release.py build` checks out and ships (CI's pytest/pip-audit jobs check
+out the same commit), so the same app commit is always tested and released against the
+same zt-common code. Bump it when shared-infra changes something this app depends on.
+
 ```bash
 cd job-hunt-assistant
 

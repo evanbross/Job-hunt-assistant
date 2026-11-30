@@ -47,6 +47,7 @@ workflow:
   - "pyrightconfig.json"
   - "uv.lock"
   - ".python-version"
+  - "ZT_COMMON_REVISION"
   - "frontend/src/utils/triagePanelUtils.ts"
   - ".gitlab-ci.yml"
 
@@ -154,7 +155,13 @@ pytest:
     # ai: claude-opus-5-5 | 2026-11-19
     # zt-common is a path dependency on ../infra/zt-common (the shared-infra repo). Fetching it
     # with the job token needs this project on shared-infra's CI/CD job token allowlist.
-    - git clone --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/EvanRoss/shared-infra.git" ../infra
+    # ai: claude-sonnet-5 | 2026-11-30 -- a plain clone of the default branch tracks whatever
+    # shared-infra's main currently is, which can drift from the commit scripts/release.py
+    # builds the shipped image against (2026-11-28 full review, Medium finding: CI and the
+    # release pipeline could test and ship different zt-common code for the same app commit).
+    # ZT_COMMON_REVISION is the one pin both read.
+    - git clone --quiet "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/EvanRoss/shared-infra.git" ../infra
+    - git -C ../infra checkout --quiet "$(cat ZT_COMMON_REVISION)"
     - uv sync --frozen
     - uv run --frozen python scripts/provision_ci_test_role.py
         postgresql://postgres:ci-only-password@postgres:5432/postgres ci-only-app-password
@@ -182,26 +189,46 @@ pip-audit:
     # base job's, so without this clone zt-common's editable path dependency doesn't
     # exist on this runner and `uv export` can't resolve it (2026-11-26 full review,
     # Medium finding: this job silently audited a registry-only subset of the lock).
-    - git clone --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/EvanRoss/shared-infra.git" ../infra
+    # ai: claude-sonnet-5 | 2026-11-30 -- pinned to ZT_COMMON_REVISION, same as the
+    # pytest job above: this must audit the exact commit the release pipeline ships.
+    - git clone --quiet "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/EvanRoss/shared-infra.git" ../infra
+    - git -C ../infra checkout --quiet "$(cat ZT_COMMON_REVISION)"
     - uv export --frozen --no-default-groups --no-emit-project -o requirements-audit.txt
     - uvx pip-audit -r requirements-audit.txt --no-deps --disable-pip
 
-npm-audit:
+# ai: claude-sonnet-5 | 2026-11-30 -- previously one npm-audit job ran both scans as
+# consecutive script lines. GitLab stops a job's script at its first nonzero exit
+# (see the linked doc), so a finding in frontend's audit meant the extension's never
+# even ran -- silently, since allow_failure only affects the pipeline's result, not
+# whether the script kept going. Each project's scan is its own job now: one's
+# result can never hide or prevent the other's, and each is independently reported
+# and independently rules-gated by only its own lockfile (2026-11-28 full review,
+# Low finding). https://docs.gitlab.com/ci/yaml/script/#ignore-non-zero-exit-codes
+npm-audit-frontend:
   stage: audit
   image: node:22-bookworm-slim
   allow_failure: true
   rules:
-    # ai: claude-sonnet-5 | 2026-11-26 -- browser-extension has its own package.json/
-    # package-lock.json, separate from frontend's, and was entirely unaudited (same
-    # review finding as above).
     - changes:
         - "frontend/package.json"
         - "frontend/package-lock.json"
-        - "browser-extension/package.json"
-        - "browser-extension/package-lock.json"
         - ".gitlab-ci.yml"
   script:
     - cd frontend
     - npm audit --audit-level=high
-    - cd ../browser-extension
+
+# ai: claude-sonnet-5 | 2026-11-26 -- browser-extension has its own package.json/
+# package-lock.json, separate from frontend's, and was entirely unaudited (2026-11-26
+# full review, Medium finding).
+npm-audit-extension:
+  stage: audit
+  image: node:22-bookworm-slim
+  allow_failure: true
+  rules:
+    - changes:
+        - "browser-extension/package.json"
+        - "browser-extension/package-lock.json"
+        - ".gitlab-ci.yml"
+  script:
+    - cd browser-extension
     - npm audit --audit-level=high

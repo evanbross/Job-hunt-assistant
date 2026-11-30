@@ -52,7 +52,7 @@ def test_every_gate_command_is_in_its_ci_jobs_script(gate_module: ModuleType, ci
 
 def test_every_ci_job_with_a_script_is_mirrored_by_the_gate(gate_module: ModuleType, ci: object) -> None:
     """A new CI quality job needs a gate check too -- or an explicit exemption here."""
-    not_run_locally = {"pip-audit", "npm-audit"}  # need network; advisory-only in CI anyway
+    not_run_locally = {"pip-audit", "npm-audit-frontend", "npm-audit-extension"}  # need network; advisory-only in CI anyway
     gate_jobs = {check.ci_job for check in gate_module.CHECKS}
     assert ci.job_names() - not_run_locally == gate_jobs
 
