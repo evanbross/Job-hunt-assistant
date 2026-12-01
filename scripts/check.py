@@ -64,7 +64,17 @@ class Check:
 # npm ci is deliberately not run -- that's CI's clean install; locally the
 # installed node_modules is what's being tested.
 CHECKS: tuple[Check, ...] = (
-    Check("ruff", REPO_ROOT, (("ruff", "check", "."),), runner=_UV_RUN),
+    # ai: claude-sonnet-5 | 2026-11-30 -- uv lock --check added so the local gate (and the
+    # CI job it mirrors) catches a uv.lock that no longer matches pyproject.toml; --frozen
+    # below never did (2026-11-28 full review follow-up).
+    Check(
+        "ruff",
+        REPO_ROOT,
+        (
+            ("uv", "lock", "--check"),
+            ("uv", "run", "--frozen", "--no-sync", "ruff", "check", "."),
+        ),
+    ),
     Check(
         "frontend",
         REPO_ROOT / "frontend",

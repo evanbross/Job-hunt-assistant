@@ -85,9 +85,14 @@ ruff:
   rules:
     - changes: *python_changes
   script:
-    # ai: claude-sonnet-5 | 2026-11-30 -- --frozen installs uv.lock as-is; it does NOT
-    # fail on a stale lockfile (that's --locked). See Dev-Standards/INFRASTRUCTURE_STANDARDS.md
-    # "Lockfile Freshness Is Not the Same as a Frozen Install" (2026-11-28 full review, Medium finding).
+    # ai: claude-sonnet-5 | 2026-11-30 -- correcting the comment below (--frozen does
+    # NOT fail on a stale lockfile, --locked does) surfaced that nothing in this
+    # pipeline actually checked uv.lock against pyproject.toml. --check fails fast
+    # if resolving would change the lockfile, before --frozen below installs it as-is.
+    # See Dev-Standards/INFRASTRUCTURE_STANDARDS.md "Lockfile Freshness Is Not the
+    # Same as a Frozen Install" (2026-11-28 full review, Medium finding).
+    - uv lock --check
+    # --frozen installs uv.lock as-is; freshness was just checked above.
     - uv sync --frozen --only-group dev
     - uv run --frozen --no-sync ruff check .
 
