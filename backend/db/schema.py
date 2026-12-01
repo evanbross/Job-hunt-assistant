@@ -31,29 +31,25 @@ split per-table like the repositories."""
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 import os
 import re
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from psycopg2 import sql
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import config
 from backend.contacts.contact_emails import EMAIL_TYPES
 from backend.crypto import (
-    SettingsEncryptionKeyMissingError,
-    encrypt_bytes,
     encrypt_secret,
 )
 from backend.db.job_columns import JobColumns
 from backend.db.lead_message_ref_rekey import rekey_linkedin_message_refs
 from backend.db.lead_suggestion_person_merge import merge_lead_suggestions_by_person
-from backend.db.repositories.career_site_sources import CAREER_SITE_SOURCES_URL_UNIQUE_INDEX
+from backend.db.repositories.career_site_sources import (
+    CAREER_SITE_SOURCES_URL_UNIQUE_INDEX,
+)
 from backend.db.repositories.contact_emails import ONE_LINKEDIN_INDEX
 from backend.db.repositories.email_sources import EMAIL_SOURCES_MATCH_UNIQUE_INDEX
 from backend.db.repositories.jobs import JOBS_URL_UNIQUE_INDEX

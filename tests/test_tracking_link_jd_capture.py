@@ -26,8 +26,8 @@ from typing import Any
 import pytest
 from flask import Flask
 
-import config
 import backend.scoring.jd_enrichment as jd_enrichment
+import config
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
 from routes import emails
