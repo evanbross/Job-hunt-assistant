@@ -48,5 +48,11 @@ export interface SystemHealthResponse {
 // ai: claude-opus-5-5 | 2026-11-20 -- one list; the type derives from it
 /** The named events GET /api/events pushes -- backend/user_events.py's
  * UserEventTopic values. Each means "re-read that topic's endpoint". */
-export const SERVER_EVENT_TOPICS = ["import", "candidate-profile-file", "lead-suggestions", "jobs"] as const;
+export const SERVER_EVENT_TOPICS = [
+  "import",
+  "candidate-profile-file",
+  "lead-suggestions",
+  "jobs",
+  "contacts-outreach",
+] as const;
 export type ServerEventTopic = (typeof SERVER_EVENT_TOPICS)[number];

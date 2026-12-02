@@ -33,8 +33,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 import config
+from backend.ai_provider import AIProviderError
 from backend.application_answer_suggestions import suggest_application_answers
-from backend.contacts.outreach_drafts import claim_draft_for_page
+from backend.contacts.outreach_batches import (
+    AdvanceOutcome,
+    outreach_batch_outcome,
+    stage_next_in_batch,
+)
+from backend.contacts.outreach_drafts import OutreachDraftWriter, claim_draft_for_page
 from backend.db import (
     BROWSER_QUEUE_CLAIM_BATCH_SIZE,
     DuplicateCareerSiteUrlError,
@@ -166,7 +172,39 @@ def _claim_linkedin_outreach_draft(user_id: int, page_url: str) -> dict | None:
         "contact_id": claimed.contact_id,
         "full_name": claimed.full_name,
         "message": claimed.message,
+        "batch": claimed.batch,
     }
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+def _advance_linkedin_outreach_batch(user_id: int, contact_id: int, outcome: str) -> dict[str, Any]:
+    """Called when the extension reports that the user sent or cancelled the
+    current batch contact's message. Two DB connections, same as
+    build_outreach_draft's route: the AI personalization call (if the batch
+    uses it) for the next contact happens with neither held open (see
+    backend/contacts/outreach_batches.py)."""
+    now = datetime.now(UTC)
+    with get_repos(user_id) as repos:
+        step = outreach_batch_outcome(user_id, contact_id, outcome, repos, now)
+        repos["conn"].commit()
+    if not step.accepted or step.done or step.next_contact is None:
+        get_user_events().publish(user_id, UserEventTopic.CONTACTS_OUTREACH)
+        return asdict(AdvanceOutcome(accepted=step.accepted, done=step.done))
+
+    draft = step.template_draft or ""
+    if step.use_ai:
+        try:
+            draft = OutreachDraftWriter(user_id).write(step.next_contact, draft, step.candidate_profile)
+        except AIProviderError as exc:
+            logger.warning("AI personalization failed for a batch contact; using the template as-is: %s", exc)
+
+    with get_repos(user_id) as repos:
+        result = stage_next_in_batch(
+            user_id, contact_id, step.next_contact, draft, step.remaining_contact_ids or [], repos, now
+        )
+        repos["conn"].commit()
+    get_user_events().publish(user_id, UserEventTopic.CONTACTS_OUTREACH)
+    return asdict(result)
 
 
 # ai: claude-opus-5-5 | 2026-11-18
@@ -294,6 +332,7 @@ def start_extension_servers(
         suggest_answers=suggest_application_answers,
         record_answer_use=record_application_answer_use,
         claim_outreach_draft=_claim_linkedin_outreach_draft,
+        advance_outreach_batch=_advance_linkedin_outreach_batch,
         capture_conversation=_capture_linkedin_conversation,
         add_career_site=_add_career_site_for_listener,
         report_capture_failed=_report_capture_failed,

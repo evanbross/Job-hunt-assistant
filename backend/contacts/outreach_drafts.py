@@ -62,14 +62,20 @@ def render_outreach_template(template: str, contact: dict[str, Any]) -> str:
 
 
 # ai: claude-opus-5-5 | 2026-10-14
+# ai: claude-sonnet-5 | 2026-12-01 -- batch: True tells the extension this
+# paste is a step in an auto-send batch (backend/contacts/outreach_batches.py),
+# so it should watch for a send/cancel outcome instead of leaving the user to
+# click "I sent it" in the app.
 @dataclass(frozen=True)
 class ClaimedDraft:
     contact_id: int
     full_name: str
     message: str
+    batch: bool = False
 
 
 # ai: claude-opus-5-5 | 2026-10-14
+# ai: claude-sonnet-5 | 2026-12-01 -- batch flag added
 def claim_draft_for_page(
     user_id: int, page_url: str, repos: dict[str, Any], now: datetime
 ) -> ClaimedDraft | None:
@@ -88,9 +94,43 @@ def claim_draft_for_page(
         return None
     if not repos["contacts"].claim_staged_outreach_draft(user_id, staged["id"]):
         return None  # a concurrent claim (same profile in another tab) won
+    # Manual one-off staging is refused while a batch is active (see
+    # routes/contacts.py's stage_outreach_draft guard), and a batch's own
+    # re-staging always targets its current_contact_id -- so the only
+    # contact ever staged during an active batch is that batch's current one.
+    active_batch = repos["outreach_batches"].get_active(user_id)
     return ClaimedDraft(
-        contact_id=staged["id"], full_name=staged["full_name"], message=staged["outreach_draft"]
+        contact_id=staged["id"],
+        full_name=staged["full_name"],
+        message=staged["outreach_draft"],
+        batch=active_batch is not None,
     )
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+def log_outreach_and_clear_draft(
+    user_id: int, contact_id: int, channel: str, sent_at: str, repos: dict[str, Any], now_iso: str
+) -> dict[str, Any] | None:
+    """Logs one outbound message and un-stages that contact's draft, in the
+    caller's transaction. Returns None (and changes nothing) if the contact
+    doesn't exist or belongs to another user. Shared by routes/contacts.py's
+    "I sent it" route and the auto-send batch's "sent" outcome, so there is
+    only one place that writes this record."""
+    created = repos["interactions"].add(
+        user_id,
+        {
+            "contact_id": contact_id,
+            "occurred_at": sent_at,
+            "channel": channel,
+            "direction": "outbound",
+            "kind": "message",
+        },
+        now_iso,
+    )
+    if created is None:
+        return None
+    repos["contacts"].clear_outreach_draft(user_id, contact_id)
+    return created
 
 
 # ai: claude-opus-5-5 | 2026-10-14

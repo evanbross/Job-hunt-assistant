@@ -10,6 +10,7 @@
 // ai: claude-opus-5-5 | 2026-10-14
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
+import { useServerEvent } from "../hooks/useServerEvents.ts";
 import {
   MAX_OUTREACH_MESSAGE_LENGTH,
   rememberTemplateId,
@@ -21,6 +22,7 @@ import {
 import { formatLocalDate } from "../utils/dateTimeUtils.ts";
 import type {
   Contact,
+  OutreachBatchStatus,
   OutreachDraftResponse,
   OutreachTemplate,
   OutreachTemplateListResponse,
@@ -82,6 +84,16 @@ export default function OutreachQueue({
   // follow-up), so only this set can advance past them.
   const [sentIds, setSentIds] = useState<Set<number>>(() => new Set());
 
+  // ai: claude-sonnet-5 | 2026-12-01
+  // The auto-send batch's live status (null when none is running). Loaded on
+  // mount and refreshed whenever the extension advances it, which can happen
+  // while this tab isn't focused -- see backend/user_events.py's
+  // CONTACTS_OUTREACH topic, published only from web/extension_listener.py.
+  const [batch, setBatch] = useState<OutreachBatchStatus["active"]>(null);
+  const [startingBatch, setStartingBatch] = useState(false);
+  const [stoppingBatch, setStoppingBatch] = useState(false);
+  const [useAiForBatch, setUseAiForBatch] = useState(false);
+
   // ai: claude-opus-5-5 | 2026-10-21 -- picked contacts keep the table order
   // the user saw when picking them; the default queue sorts by priority.
   const pending = useMemo(() => {
@@ -124,6 +136,18 @@ export default function OutreachQueue({
       cancelled = true;
     };
   }, []);
+
+  // ai: claude-sonnet-5 | 2026-12-01
+  const loadBatchStatus = async () => {
+    const res = await fetch("/api/contacts/outreach-batch");
+    if (!res.ok) return; // the fallback timer / next signal will retry
+    const data: OutreachBatchStatus = await res.json();
+    setBatch(data.active);
+  };
+  useEffect(() => {
+    loadBatchStatus();
+  }, []);
+  useServerEvent("contacts-outreach", loadBatchStatus);
 
   // ai: claude-opus-5-5 | 2026-10-21 -- takes the template to draft from
   const requestDraft = async (contactId: number, fromTemplateId: number, useAi: boolean): Promise<string> => {
@@ -238,6 +262,56 @@ export default function OutreachQueue({
     }
   };
 
+  // ai: claude-sonnet-5 | 2026-12-01
+  // Starts an auto-send batch for the whole current queue: stages the first
+  // contact's draft (same call openInLinkedIn makes) and records the rest of
+  // the queue server-side, then opens the first contact's LinkedIn tab the
+  // same way. From there the extension walks the rest of the queue on its
+  // own -- see backend/contacts/outreach_batches.py.
+  const startAutoSend = async () => {
+    if (!current || !profileUrl || templateId === null) return;
+    const message = draft.trim();
+    if (!message) {
+      window.alert("Write a message first.");
+      return;
+    }
+    setStartingBatch(true);
+    try {
+      const res = await sendJson("/api/contacts/outreach-batch/start", "POST", {
+        contact_ids: queue.map((c) => c.id),
+        template_id: templateId,
+        use_ai: useAiForBatch,
+        draft: message,
+      });
+      if (!res.ok) throw new Error(await responseErrorText(res));
+      window.open(profileUrl, "_blank", "noopener,noreferrer");
+      await loadBatchStatus();
+      setStatus(
+        `Auto-send started for ${queue.length.toLocaleString()} contact${queue.length === 1 ? "" : "s"}. ` +
+          "Press Send on LinkedIn for each one -- the rest happens on its own.",
+      );
+    } catch (e) {
+      window.alert(`Could not start auto-send: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setStartingBatch(false);
+    }
+  };
+
+  // ai: claude-sonnet-5 | 2026-12-01
+  const stopAutoSend = async () => {
+    setStoppingBatch(true);
+    try {
+      const res = await sendJson("/api/contacts/outreach-batch/stop", "POST", {});
+      if (!res.ok) throw new Error(await responseErrorText(res));
+      await loadBatchStatus();
+      setStatus("Auto-send stopped. The contact already open in LinkedIn still needs a Send or Cancel.");
+    } catch (e) {
+      window.alert(`Could not stop auto-send: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setStoppingBatch(false);
+    }
+  };
+
   const markSent = async () => {
     if (!current) return;
     setBusy(true);
@@ -302,7 +376,25 @@ export default function OutreachQueue({
         )}
       </div>
 
-      {current && (
+      {/* ai: claude-sonnet-5 | 2026-12-01 -- replaces the per-contact editor while a batch owns the staging slot */}
+      {batch && (
+        <div style={{ marginTop: "14px" }}>
+          <div style={{ fontWeight: 700 }}>
+            Auto-send in progress: {batch.completed_count.toLocaleString()} of {batch.total_count.toLocaleString()}
+          </div>
+          <div style={mutedText}>
+            {batch.current_contact_id !== null &&
+              (contacts.find((c) => c.id === batch.current_contact_id)?.full_name ??
+                `Contact #${batch.current_contact_id}`)}{" "}
+            is open in LinkedIn now -- press Send (or Cancel on the page) to continue.
+          </div>
+          <button className="btn-secondary btn-sm" style={{ marginTop: "8px" }} disabled={stoppingBatch} onClick={stopAutoSend}>
+            Stop auto-send
+          </button>
+        </div>
+      )}
+
+      {!batch && current && (
         <div style={{ marginTop: "14px" }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
             <span style={{ fontSize: "16px", fontWeight: 700 }}>{current.full_name}</span>
@@ -408,6 +500,30 @@ export default function OutreachQueue({
               I sent it
             </button>
           </div>
+
+          {/* ai: claude-sonnet-5 | 2026-12-01 -- auto-sends the rest of the queue; contacts after
+              this one skip the textarea review, so the LinkedIn-tab Cancel button is their safety net */}
+          {queue.length > 1 && (
+            <div style={{ ...actionRow, marginTop: "4px" }}>
+              <label style={{ ...mutedText, display: "flex", alignItems: "center", gap: "6px" }}>
+                <input
+                  type="checkbox"
+                  checked={useAiForBatch}
+                  disabled={startingBatch}
+                  onChange={(e) => setUseAiForBatch(e.target.checked)}
+                />
+                Personalize each message with AI
+              </label>
+              <span style={{ flex: 1 }} />
+              <button
+                className="btn-primary btn-sm"
+                disabled={startingBatch || draftLoading || !draft.trim() || templateId === null}
+                onClick={startAutoSend}
+              >
+                Start auto-send ({queue.length.toLocaleString()})
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -125,6 +125,12 @@ export interface OutreachDraftResponse {
   draft: string;
 }
 
+// ai: claude-sonnet-5 | 2026-12-01
+/** Response body of GET /api/contacts/outreach-batch. */
+export interface OutreachBatchStatus {
+  active: { total_count: number; completed_count: number; current_contact_id: number | null } | null;
+}
+
 /** Response body of GET /api/contacts (routes/contacts.py's list_contacts). */
 export interface ContactsListResponse {
   contacts: Contact[];

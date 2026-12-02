@@ -17,6 +17,7 @@ import AddContactModal from "./leads/AddContactModal.tsx";
 import OutreachQueue from "./OutreachQueue.tsx";
 import OutreachTemplateManager from "./OutreachTemplateManager.tsx";
 import TitlesReport from "./TitlesReport.tsx";
+import { useServerEvent } from "../hooks/useServerEvents.ts";
 import {
   DISCARD_TEMPLATE_CHANGES_PROMPT,
   contactsMatchKey,
@@ -401,6 +402,10 @@ export default function ContactsPanel({ onUnsavedChangesChange }: ContactsPanelP
   useEffect(() => {
     loadContacts();
   }, []);
+  // ai: claude-sonnet-5 | 2026-12-01 -- an auto-send batch can log an
+  // outreach (or finish) from the extension listener process while this tab
+  // isn't focused; see backend/user_events.py's CONTACTS_OUTREACH topic.
+  useServerEvent("contacts-outreach", loadContacts);
 
   // ai: claude-sonnet-5 | 2026-10-14 -- source list for the company filter
   // below; user-maintained in the Application Profile tab.

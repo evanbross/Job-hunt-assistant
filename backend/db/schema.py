@@ -2722,6 +2722,28 @@ def create_tables(conn: Any) -> None:
             CONSTRAINT outreach_templates_user_id_title_key UNIQUE (user_id, title)
         )
         """,
+        # ai: claude-sonnet-5 | 2026-12-01
+        # One in-progress "auto-send" outreach run per user (Contacts tab's
+        # outreach queue): current_contact_id is whichever contact's draft is
+        # staged and whose LinkedIn tab is open right now -- advance_batch()
+        # only acts on a reported outcome if it still matches, so a
+        # stale/duplicate report from the extension is a safe no-op.
+        # remaining_contact_ids is the rest of the queue, in order, after the
+        # current one; see backend/contacts/outreach_batches.py.
+        """
+        CREATE TABLE IF NOT EXISTS outreach_batches (
+            id                    SERIAL PRIMARY KEY,
+            user_id               INTEGER NOT NULL UNIQUE REFERENCES user_accounts(id) ON DELETE CASCADE,
+            template_id           INTEGER NOT NULL REFERENCES outreach_templates(id) ON DELETE CASCADE,
+            use_ai                BOOLEAN NOT NULL DEFAULT FALSE,
+            current_contact_id    INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+            remaining_contact_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+            total_count           INTEGER NOT NULL,
+            completed_count       INTEGER NOT NULL DEFAULT 0,
+            started_at            TEXT NOT NULL,
+            updated_at            TEXT NOT NULL
+        )
+        """,
         # ai: claude-sonnet-5 | 2026-09-28
         # Per-user company attributes (recruiter-classification plan, build-order
         # item 2) -- a company only gets a row here once the user actually flags

@@ -54,6 +54,11 @@ class UserEventTopic(StrEnum):
     LEAD_SUGGESTIONS = "lead-suggestions"
     # GET /api/jobs/queue and its counts/companies  # ai: claude-opus-5-5 | 2026-11-20
     JOBS = "jobs"
+    # GET /api/contacts and /api/contacts/outreach-batch -- published only by
+    # the extension listener (not the Flask routes), since that's the only
+    # process that can change this data while the Contacts page isn't the one
+    # making the request.  # ai: claude-sonnet-5 | 2026-12-01
+    CONTACTS_OUTREACH = "contacts-outreach"
 
 
 # What listen() returns: a generator, so a caller can close() it to unsubscribe.

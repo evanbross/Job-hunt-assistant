@@ -1301,6 +1301,30 @@ const _LINKEDIN_PROFILE_RE = /^https:\/\/([a-z0-9-]+\.)?linkedin\.com\/in\/[^/?#
 const _LINKEDIN_MESSAGING_RE = /^https:\/\/([a-z0-9-]+\.)?linkedin\.com\/messaging\//i;
 const _OUTREACH_PENDING_PREFIX = 'jhaOutreach:';
 const _OUTREACH_PENDING_TTL_MS = 2 * 60 * 1000;
+// ai: claude-sonnet-5 | 2026-12-01
+// A batch step's contact, kept (no TTL -- see reportLinkedInOutreachOutcome)
+// from the moment its draft is claimed until the user sends or cancels, which
+// can be much longer than _OUTREACH_PENDING_TTL_MS covers for the paste
+// itself. Cleared on whichever of report-outcome/tab-closed happens first.
+const _OUTREACH_BATCH_PREFIX = 'jhaOutreachBatch:';
+// Paced, not instant, so an auto-send batch doesn't fire off 15-20 tab opens
+// back-to-back; every one of them is still a real contact the user reviews
+// and sends themselves -- see linkedin-outreach.js's "it never clicks Send".
+const _BATCH_TAB_DELAY_MIN_MS = 8_000;
+const _BATCH_TAB_DELAY_MAX_MS = 25_000;
+
+function _nextBatchDelayMs() {
+  return _BATCH_TAB_DELAY_MIN_MS + Math.floor(Math.random() * (_BATCH_TAB_DELAY_MAX_MS - _BATCH_TAB_DELAY_MIN_MS));
+}
+
+// ai: claude-sonnet-5 | 2026-12-02 -- claimed synchronously, before
+// reportLinkedInOutreachOutcome's first await, so two near-simultaneous
+// triggers for the same tab (the content script's onMessage report and
+// onRemoved firing moments apart) can't both read chrome.storage.session as
+// still-pending before either one clears it. See
+// JAVASCRIPT_TYPESCRIPT_STANDARDS.md "Claim a Shared Guard Before the First
+// await, Not After".
+const _reportingBatchTabs = new Set();
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'complete' || !tab.url) return;
@@ -1313,6 +1337,17 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.session.remove(`${_OUTREACH_PENDING_PREFIX}${tabId}`).catch(() => {});
+  // A no-op if an outcome was already reported for this tab; otherwise the
+  // user closed it without sending or clicking Cancel, which this treats as
+  // abandoning that contact so the rest of the batch isn't stuck forever.
+  reportLinkedInOutreachOutcome(tabId, 'cancelled').catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (message.action !== 'linkedInOutreachOutcome') return false;
+  const tabId = sender.tab?.id;
+  if (tabId !== undefined) reportLinkedInOutreachOutcome(tabId, message.outcome).catch(() => {});
+  return false; // fire-and-forget; the content script doesn't await a response
 });
 
 async function sendToLinkedInOutreachScript(tabId, message) {
@@ -1338,6 +1373,17 @@ async function startLinkedInOutreach(tabId, pageUrl) {
   }
   if (!draft) return;
 
+  // ai: claude-sonnet-5 | 2026-12-01 -- written before the attempt below, not
+  // after it succeeds, so a known failure (no Message button, an exception)
+  // can report 'cancelled' and let the batch skip past this contact instead
+  // of silently stalling on it -- there's no ambiguity about whether a send
+  // happened in either of those cases, unlike leaving a pasted tab untouched.
+  if (draft.batch === true) {
+    await chrome.storage.session.set({
+      [`${_OUTREACH_BATCH_PREFIX}${tabId}`]: { contactId: draft.contact_id, fullName: draft.full_name },
+    });
+  }
+
   try {
     const found = await sendToLinkedInOutreachScript(tabId, { action: 'findLinkedInComposeUrl' });
     if (!found?.ok) {
@@ -1346,12 +1392,14 @@ async function startLinkedInOutreach(tabId, pageUrl) {
           'Your message is on the clipboard.',
         false
       );
+      if (draft.batch === true) await reportLinkedInOutreachOutcome(tabId, 'cancelled');
       return;
     }
     await chrome.storage.session.set({
       [`${_OUTREACH_PENDING_PREFIX}${tabId}`]: {
         message: draft.message,
         fullName: draft.full_name,
+        batch: draft.batch === true,
         expiresAt: Date.now() + _OUTREACH_PENDING_TTL_MS,
       },
     });
@@ -1359,6 +1407,7 @@ async function startLinkedInOutreach(tabId, pageUrl) {
   } catch (err) {
     console.error('[JHA] LinkedIn outreach (profile step) failed:', err?.message || err);
     showNotification(`Could not open the message box for ${draft.full_name}. Your message is on the clipboard.`, false);
+    if (draft.batch === true) await reportLinkedInOutreachOutcome(tabId, 'cancelled');
   }
 }
 
@@ -1373,6 +1422,7 @@ async function fillPendingLinkedInMessage(tabId) {
     const result = await sendToLinkedInOutreachScript(tabId, {
       action: 'insertLinkedInOutreachDraft',
       message: pending.message,
+      batch: pending.batch === true,
     });
     if (!result?.ok) {
       showNotification(
@@ -1380,9 +1430,57 @@ async function fillPendingLinkedInMessage(tabId) {
           "It's on the clipboard -- paste it into the message box.",
         false
       );
+      if (pending.batch === true) await reportLinkedInOutreachOutcome(tabId, 'cancelled');
     }
   } catch (err) {
     console.error('[JHA] LinkedIn outreach (messaging step) failed:', err?.message || err);
     showNotification(`Couldn't paste your message to ${pending.fullName}. It's on the clipboard.`, false);
+    if (pending.batch === true) await reportLinkedInOutreachOutcome(tabId, 'cancelled');
+  }
+}
+
+// ai: claude-sonnet-5 | 2026-12-01
+// Called when linkedin-outreach.js reports that the user sent or cancelled
+// the current batch step's message (chrome.runtime.onMessage above), or when
+// that tab closes with neither having been reported yet (chrome.tabs.onRemoved
+// above, outcome forced to 'cancelled'). A no-op if tabId was never a batch
+// tab, or if an outcome for it was already reported.
+async function reportLinkedInOutreachOutcome(tabId, outcome) {
+  // ai: claude-sonnet-5 | 2026-12-02 -- claimed before the first await (see
+  // _reportingBatchTabs above); a second overlapping call for the same tabId
+  // returns here instead of also reading chrome.storage.session as pending.
+  if (_reportingBatchTabs.has(tabId)) return;
+  _reportingBatchTabs.add(tabId);
+  try {
+    const key = `${_OUTREACH_BATCH_PREFIX}${tabId}`;
+    const { [key]: pending } = await chrome.storage.session.get(key);
+    if (!pending) return;
+    await chrome.storage.session.remove(key);
+
+    const settings = await loadSettings();
+    if (!settings.token) return;
+    let result;
+    try {
+      const res = await fetch(`${settings.listenerUrl}/linkedin-outreach/batch/advance`, {
+        method: 'POST',
+        headers: jhaAuthHeaders(settings.token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ contact_id: pending.contactId, outcome }),
+      });
+      jhaReportAuth(res);
+      result = res.ok ? await res.json() : null;
+    } catch {
+      result = null; // app not running -- the batch just stops advancing
+    }
+    await chrome.tabs.remove(tabId).catch(() => {}); // may already be gone (onRemoved's own call)
+
+    if (!result?.accepted) return; // stale/duplicate report, or Stop won a race
+    if (result.done) {
+      showNotification('Auto-send finished.', true);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, _nextBatchDelayMs()));
+    await chrome.tabs.create({ url: result.next_profile_url });
+  } finally {
+    _reportingBatchTabs.delete(tabId);
   }
 }

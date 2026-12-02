@@ -48,7 +48,7 @@ from datetime import UTC, datetime
 from email.message import Message
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlparse
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -91,6 +91,9 @@ RecordAnswerUse = Callable[[int, list[int]], int]
 # ai: claude-opus-5-5 | 2026-10-14 -- (user_id, page_url) -> staged LinkedIn
 # outreach draft for that profile page, or None.
 ClaimOutreachDraft = Callable[[int, str], dict[str, Any] | None]
+# ai: claude-sonnet-5 | 2026-12-01 -- (user_id, contact_id, outcome) -> the
+# batch's new state (AdvanceOutcome, as a dict) after recording that outcome.
+AdvanceOutreachBatch = Callable[[int, int, str], dict[str, Any]]
 # ai: claude-opus-5-5 | 2026-11-18 -- (user_id, conversation) -> what was stored
 # (lead_suggestions.CaptureOutcome as a dict): "Capture this conversation".
 CaptureConversation = Callable[[int, CapturedConversation], dict[str, Any]]
@@ -119,6 +122,15 @@ class CapturedMessageIn(BaseModel):
     sender_name: str = Field(default="", max_length=300)
     subject: str = Field(default="", max_length=1000)
     text: str = Field(default="", max_length=100_000)
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+class LinkedInOutreachBatchAdvanceRequest(BaseModel):
+    """POST /linkedin-outreach/batch/advance body: whether the user sent or
+    cancelled the current batch contact's message."""
+
+    contact_id: int = Field(gt=0)
+    outcome: Literal["sent", "cancelled"]
 
 
 # ai: claude-opus-5-5 | 2026-11-18
@@ -514,6 +526,7 @@ class JobImportListener:
         suggest_answers: SuggestAnswers | None = None,
         record_answer_use: RecordAnswerUse | None = None,
         claim_outreach_draft: ClaimOutreachDraft | None = None,
+        advance_outreach_batch: AdvanceOutreachBatch | None = None,
         capture_conversation: CaptureConversation | None = None,
         add_career_site: AddCareerSite | None = None,
         report_capture_failed: ReportCaptureFailed | None = None,
@@ -537,6 +550,7 @@ class JobImportListener:
         self._suggest_answers = suggest_answers
         self._record_answer_use = record_answer_use
         self._claim_outreach_draft = claim_outreach_draft
+        self._advance_outreach_batch = advance_outreach_batch
         self._capture_conversation = capture_conversation
         self._add_career_site = add_career_site
         self._report_capture_failed = report_capture_failed
@@ -566,6 +580,7 @@ class JobImportListener:
         suggest_answers = self._suggest_answers
         record_answer_use = self._record_answer_use
         claim_outreach_draft = self._claim_outreach_draft
+        advance_outreach_batch = self._advance_outreach_batch
         capture_conversation = self._capture_conversation
         add_career_site = self._add_career_site
         report_capture_failed = self._report_capture_failed
@@ -873,6 +888,42 @@ class JobImportListener:
                         logger.warning("LinkedIn outreach draft claim failed: %s", exc)
                         self._send_json(
                             {"error": "Outreach draft unavailable."},
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                        )
+                    return
+
+                # ai: claude-sonnet-5 | 2026-12-01
+                # Called by background.js once the user has sent or cancelled
+                # the current auto-send batch contact's message (see
+                # linkedin-outreach.js and backend/contacts/outreach_batches.py).
+                if path == "/linkedin-outreach/batch/advance":
+                    payload = self._read_json_object()
+                    if payload is None:
+                        return
+                    try:
+                        advance_request = LinkedInOutreachBatchAdvanceRequest.model_validate(payload)
+                    except ValidationError:
+                        self._send_json(
+                            {"error": "contact_id and outcome ('sent' or 'cancelled') are required."},
+                            HTTPStatus.BAD_REQUEST,
+                        )
+                        return
+                    if advance_outreach_batch is None:
+                        self._send_json(
+                            {"error": "Auto-send batches are unavailable."},
+                            HTTPStatus.SERVICE_UNAVAILABLE,
+                        )
+                        return
+                    try:
+                        self._send_json(
+                            advance_outreach_batch(
+                                user_id, advance_request.contact_id, advance_request.outcome
+                            )
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("Advancing a LinkedIn outreach batch failed: %s", exc)
+                        self._send_json(
+                            {"error": "Could not advance the batch."},
                             HTTPStatus.INTERNAL_SERVER_ERROR,
                         )
                     return
@@ -1210,6 +1261,7 @@ def start_job_import_listener(
     suggest_answers: SuggestAnswers | None = None,
     record_answer_use: RecordAnswerUse | None = None,
     claim_outreach_draft: ClaimOutreachDraft | None = None,
+    advance_outreach_batch: AdvanceOutreachBatch | None = None,
     capture_conversation: CaptureConversation | None = None,
     add_career_site: AddCareerSite | None = None,
     report_capture_failed: ReportCaptureFailed | None = None,
@@ -1251,6 +1303,7 @@ def start_job_import_listener(
             suggest_answers=suggest_answers,
             record_answer_use=record_answer_use,
             claim_outreach_draft=claim_outreach_draft,
+            advance_outreach_batch=advance_outreach_batch,
             capture_conversation=capture_conversation,
             add_career_site=add_career_site,
             report_capture_failed=report_capture_failed,

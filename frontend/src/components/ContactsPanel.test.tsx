@@ -35,6 +35,7 @@ describe("ContactsPanel Templates tab", () => {
         if (url === "/api/contacts") return Promise.resolve(jsonResponse({ contacts: [] }));
         if (url === "/api/application-profile") return Promise.resolve(jsonResponse({ previous_employers: [] }));
         if (url === "/api/outreach-templates") return Promise.resolve(jsonResponse({ templates: [TEMPLATE] }));
+        if (url === "/api/contacts/outreach-batch") return Promise.resolve(jsonResponse({ active: null }));
         return Promise.reject(new Error(`unexpected fetch ${url}`));
       }),
     );
@@ -104,6 +105,7 @@ describe("ContactsPanel Outreach queue tab", () => {
         if (url === "/api/contacts") return Promise.resolve(jsonResponse({ contacts: CONTACTS }));
         if (url === "/api/application-profile") return Promise.resolve(jsonResponse({ previous_employers: [] }));
         if (url === "/api/outreach-templates") return Promise.resolve(jsonResponse({ templates: [TEMPLATE] }));
+        if (url === "/api/contacts/outreach-batch") return Promise.resolve(jsonResponse({ active: null }));
         if (url.endsWith("/outreach-draft/7")) return Promise.resolve(jsonResponse({ draft: "Hi there" }));
         return Promise.reject(new Error(`unexpected fetch ${url}`));
       }),

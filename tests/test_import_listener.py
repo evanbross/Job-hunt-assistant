@@ -224,6 +224,7 @@ class _Recorder:
         self.captured: list[tuple[int, dict[str, Any]]] = []
         self.claimed_for: list[int] = []
         self.outreach_claims: list[tuple[int, str]] = []
+        self.advance_calls: list[tuple[int, int, str]] = []  # ai: claude-sonnet-5 | 2026-12-01
         self.conversations: list[tuple[int, CapturedConversation]] = []  # ai: claude-opus-5-5 | 2026-11-18
         self.added_career_sites: list[tuple[int, str, str]] = []  # ai: claude-sonnet-5 | 2026-11-27
         self.capture_failures: list[tuple[int, str, str, bool]] = []  # ai: claude-sonnet-5 | 2026-11-27
@@ -275,6 +276,17 @@ def running_listener() -> Iterator[tuple[JobImportListener, _Recorder, WebSocket
             return None
         return {"contact_id": 5, "full_name": "Jane", "message": f"Hi from user {user_id}"}
 
+    # ai: claude-sonnet-5 | 2026-12-01
+    def fake_advance_outreach_batch(user_id: int, contact_id: int, outcome: str) -> dict[str, Any]:
+        recorder.advance_calls.append((user_id, contact_id, outcome))
+        if outcome == "sent" and contact_id == 5:
+            return {
+                "accepted": True, "done": False,
+                "next_contact_id": 6, "next_full_name": "Next Person",
+                "next_profile_url": f"https://www.linkedin.com/in/next-for-user-{user_id}",
+            }
+        return {"accepted": True, "done": True, "next_contact_id": None, "next_full_name": None, "next_profile_url": None}
+
     # ai: claude-opus-5-5 | 2026-11-18
     def fake_capture_conversation(user_id: int, conversation: CapturedConversation) -> dict[str, Any]:
         recorder.conversations.append((user_id, conversation))
@@ -324,6 +336,7 @@ def running_listener() -> Iterator[tuple[JobImportListener, _Recorder, WebSocket
         suggest_answers=fake_suggest_answers,
         record_answer_use=lambda user_id, ids: recorder.answer_uses.append((user_id, ids)) or len(ids),
         claim_outreach_draft=fake_claim_outreach_draft,
+        advance_outreach_batch=fake_advance_outreach_batch,
         capture_conversation=fake_capture_conversation,
         add_career_site=fake_add_career_site,
         report_capture_failed=fake_report_capture_failed,
@@ -416,6 +429,7 @@ _PROTECTED_REQUESTS = [
     ("POST", "/application-answers/suggest"),
     ("POST", "/ws-ticket"),
     ("POST", "/linkedin-outreach/claim"),
+    ("POST", "/linkedin-outreach/batch/advance"),  # ai: claude-sonnet-5 | 2026-12-01
     ("POST", "/linkedin-messages/capture"),  # ai: claude-opus-5-5 | 2026-11-18
     ("POST", "/career-sites"),  # ai: claude-sonnet-5 | 2026-11-27
     ("POST", "/capture-failed"),  # ai: claude-sonnet-5 | 2026-11-27
@@ -436,6 +450,7 @@ def test_every_protected_route_rejects_a_missing_token(
     assert headers["WWW-Authenticate"] == "Bearer"
     assert recorder.captured == [] and recorder.learned == [] and recorder.claimed_for == []
     assert recorder.outreach_claims == []
+    assert recorder.advance_calls == []
     assert recorder.added_career_sites == []
     assert recorder.capture_failures == []
     assert recorder.added_email_sources == []
@@ -669,6 +684,62 @@ def test_linkedin_outreach_claim_rejects_bad_bodies(running_listener: Any, paylo
     )
     assert status == HTTPStatus.BAD_REQUEST
     assert recorder.outreach_claims == []
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+def test_linkedin_outreach_batch_advance_is_for_the_caller(running_listener: Any) -> None:
+    listener, recorder, _ = running_listener
+
+    status, body, _ = _post_json(
+        listener, "/linkedin-outreach/batch/advance", {"contact_id": 5, "outcome": "sent"}, token=USER_B_TOKEN
+    )
+    assert status == HTTPStatus.OK
+    assert json.loads(body) == {
+        "accepted": True, "done": False,
+        "next_contact_id": 6, "next_full_name": "Next Person",
+        "next_profile_url": f"https://www.linkedin.com/in/next-for-user-{USER_B}",
+    }
+
+    status, body, _ = _post_json(
+        listener, "/linkedin-outreach/batch/advance", {"contact_id": 5, "outcome": "cancelled"}
+    )
+    assert status == HTTPStatus.OK
+    assert json.loads(body)["done"] is True
+    assert recorder.advance_calls == [(USER_B, 5, "sent"), (USER_A, 5, "cancelled")]
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+@pytest.mark.parametrize(
+    "payload", [b"{}", b'{"contact_id": 5}', b'{"contact_id": 5, "outcome": "maybe"}', b"not json"]
+)
+def test_linkedin_outreach_batch_advance_rejects_bad_bodies(running_listener: Any, payload: bytes) -> None:
+    listener, recorder, _ = running_listener
+    status, _, _ = _request(
+        listener,
+        "/linkedin-outreach/batch/advance",
+        method="POST",
+        headers={"Content-Type": "application/json"},
+        body=payload,
+    )
+    assert status == HTTPStatus.BAD_REQUEST
+    assert recorder.advance_calls == []
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+def test_linkedin_outreach_batch_advance_unavailable_without_a_callback() -> None:
+    listener = JobImportListener(
+        host="127.0.0.1",
+        port=0,
+        max_bytes=1_000_000,
+        authenticate=lambda token: _TOKENS.get(token),
+        submit_capture=lambda user_id, body: ({"received": body}, 200),
+    )
+    listener.start()
+    try:
+        status, _, _ = _post_json(listener, "/linkedin-outreach/batch/advance", {"contact_id": 5, "outcome": "sent"})
+        assert status == HTTPStatus.SERVICE_UNAVAILABLE
+    finally:
+        listener.stop()
 
 
 # ai: claude-opus-5-5 | 2026-11-18

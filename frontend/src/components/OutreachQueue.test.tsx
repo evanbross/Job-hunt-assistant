@@ -54,6 +54,7 @@ describe("OutreachQueue picked contacts", () => {
       vi.fn((url: string) => {
         // ai: claude-opus-5-5 | 2026-10-21 -- named templates
         if (url === "/api/outreach-templates") return Promise.resolve(jsonResponse({ templates: [TEMPLATE] }));
+        if (url === "/api/contacts/outreach-batch") return Promise.resolve(jsonResponse({ active: null }));
         if (url.endsWith("/outreach-draft/7")) return Promise.resolve(jsonResponse({ draft: "Hi there" }));
         if (url.endsWith("/outreach")) return Promise.resolve(jsonResponse({ id: 99, sent_at: "2026-10-21T00:00:00Z", channel: "linkedin" }));
         return Promise.reject(new Error(`unexpected fetch ${url}`));
@@ -138,6 +139,7 @@ describe("OutreachQueue up next list", () => {
       "fetch",
       vi.fn((url: string) => {
         if (url === "/api/outreach-templates") return Promise.resolve(jsonResponse({ templates: [TEMPLATE] }));
+        if (url === "/api/contacts/outreach-batch") return Promise.resolve(jsonResponse({ active: null }));
         if (url.endsWith("/outreach-draft/7")) return Promise.resolve(jsonResponse({ draft: "Hi there" }));
         return Promise.reject(new Error(`unexpected fetch ${url}`));
       }),
@@ -210,6 +212,7 @@ describe("OutreachQueue named templates", () => {
           return Promise.resolve({ ...jsonResponse(created), status: 201 });
         }
         if (url === "/api/outreach-templates") return Promise.resolve(jsonResponse({ templates }));
+        if (url === "/api/contacts/outreach-batch") return Promise.resolve(jsonResponse({ active: null }));
         const draftMatch = /\/outreach-draft\/(\d+)$/.exec(url);
         if (draftMatch) return Promise.resolve(jsonResponse({ draft: `draft from ${draftMatch[1]}` }));
         return Promise.reject(new Error(`unexpected fetch ${url}`));
@@ -261,5 +264,69 @@ describe("OutreachQueue named templates", () => {
     expect(onManageTemplates).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Message to Dee Undecided")).toHaveValue("");
     expect(screen.queryByLabelText("Template name")).not.toBeInTheDocument();
+  });
+});
+
+// ai: claude-sonnet-5 | 2026-12-01
+describe("OutreachQueue auto-send batch", () => {
+  const QUEUED: Contact[] = [
+    contact({ id: 21, full_name: "Fay First", interested: true, outreach_score: 9 }),
+    contact({ id: 22, full_name: "Gus Second", interested: true, outreach_score: 5 }),
+  ];
+  let batchActive: { total_count: number; completed_count: number; current_contact_id: number | null } | null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    batchActive = null;
+    vi.stubGlobal("open", vi.fn());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url === "/api/outreach-templates") return Promise.resolve(jsonResponse({ templates: [TEMPLATE] }));
+        if (url === "/api/contacts/outreach-batch") return Promise.resolve(jsonResponse({ active: batchActive }));
+        if (url === "/api/contacts/outreach-batch/start" && init?.method === "POST") {
+          batchActive = { total_count: 2, completed_count: 0, current_contact_id: 21 };
+          return Promise.resolve(jsonResponse({ total_count: 2 }));
+        }
+        if (url === "/api/contacts/outreach-batch/stop" && init?.method === "POST") {
+          batchActive = null;
+          return Promise.resolve(jsonResponse({ stopped: true }));
+        }
+        if (url.endsWith("/outreach-draft/7")) return Promise.resolve(jsonResponse({ draft: "Hi there" }));
+        return Promise.reject(new Error(`unexpected fetch ${url}`));
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("starts a batch for the whole queue, opens the first contact, and shows progress until stopped", async () => {
+    render(
+      <OutreachQueue contacts={QUEUED} targetIds={null} onClearTarget={() => {}} onOutreachLogged={() => Promise.resolve()} onManageTemplates={() => {}} />,
+    );
+
+    const draft = await screen.findByLabelText("Message to Fay First");
+    await waitFor(() => expect(draft).toHaveValue("Hi there"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Start auto-send (2)" }));
+
+    await waitFor(() => expect(screen.getByText("Auto-send in progress: 0 of 2")).toBeInTheDocument());
+    expect(window.open).toHaveBeenCalledWith(QUEUED[0].profile_url, "_blank", "noopener,noreferrer");
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/contacts/outreach-batch/start",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ contact_ids: [21, 22], template_id: 7, use_ai: false, draft: "Hi there" }),
+      }),
+    );
+    expect(screen.getByText(/Fay First is open in LinkedIn now/)).toBeInTheDocument();
+    // The per-contact editor is hidden while the batch owns the staging slot.
+    expect(screen.queryByLabelText("Message to Fay First")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop auto-send" }));
+    await waitFor(() => expect(screen.queryByText(/Auto-send in progress/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Message to Fay First")).toBeInTheDocument();
   });
 });

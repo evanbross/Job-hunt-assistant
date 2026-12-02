@@ -54,9 +54,15 @@ from backend.ai_provider import AIProviderError
 from backend.contacts.contact_emails import ContactEmailInput, ContactEmailList
 from backend.contacts.contact_identity import contact_identity_columns
 from backend.contacts.contacts_import_service import ContactImportService
+from backend.contacts.outreach_batches import (
+    DuplicateOutreachBatchError,
+    start_batch,
+    stop_batch,
+)
 from backend.contacts.outreach_drafts import (
     MAX_OUTREACH_MESSAGE_LENGTH,
     OutreachDraftWriter,
+    log_outreach_and_clear_draft,
     render_outreach_template,
 )
 from backend.contacts.outreach_scoring import score_contact
@@ -297,6 +303,25 @@ class OutreachDraftRequest(BaseModel):
 class OutreachDraftStage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    draft: OutreachMessage
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+_MAX_OUTREACH_BATCH_CONTACTS = 2000
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+class OutreachBatchStart(BaseModel):
+    """POST /contacts/outreach-batch/start body: contact_ids is the queue
+    order OutreachQueue.tsx already computed -- never recomputed server-side.
+    draft is contact_ids[0]'s already-prepared message, staged the same way a
+    one-off "Open in LinkedIn" click stages it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    contact_ids: list[StrictInt] = Field(min_length=1, max_length=_MAX_OUTREACH_BATCH_CONTACTS)
+    template_id: int
+    use_ai: StrictBool = False
     draft: OutreachMessage
 
 
@@ -601,20 +626,9 @@ def log_contact_outreach(contact_id: int) -> ResponseReturnValue:
     sent_at = body.sent_at or now_iso
     user_id = current_user_id()
     with get_repos() as repos:
-        created = repos["interactions"].add(
-            user_id,
-            {
-                "contact_id": contact_id,
-                "occurred_at": sent_at,
-                "channel": body.channel,
-                "direction": "outbound",
-                "kind": "message",
-            },
-            now_iso,
-        )
+        created = log_outreach_and_clear_draft(user_id, contact_id, body.channel, sent_at, repos, now_iso)
         if created is None:
             return jsonify({"error": "Contact not found"}), 404
-        repos["contacts"].clear_outreach_draft(user_id, contact_id)
         repos["conn"].commit()
     # The Contacts tab's outreach entry shape (PostgresContactRepository.list_with_outreach).
     return (
@@ -945,10 +959,70 @@ def stage_outreach_draft(contact_id: int) -> ResponseReturnValue:
         return invalid_request_response(exc)
 
     staged_at = datetime.now(UTC).isoformat(timespec="seconds")
+    user_id = current_user_id()
     with get_repos() as repos:
-        if not repos["contacts"].stage_outreach_draft(
-            current_user_id(), contact_id, body.draft, staged_at
-        ):
+        # ai: claude-sonnet-5 | 2026-12-01 -- the single staging slot belongs
+        # to the batch while one is running; a one-off "Message" click would
+        # otherwise clobber whatever the batch just staged for its own
+        # current contact.
+        if repos["outreach_batches"].get_active(user_id) is not None:
+            return jsonify({"error": "An auto-send batch is in progress. Stop it first."}), 409
+        if not repos["contacts"].stage_outreach_draft(user_id, contact_id, body.draft, staged_at):
             return jsonify({"error": "Contact not found"}), 404
         repos["conn"].commit()
     return jsonify({"staged_at": staged_at})
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+# Starts an auto-send batch: stages contact_ids[0]'s draft exactly like the
+# route above, then records the rest of the queue server-side so the browser
+# extension (via web/extension_listener.py's /linkedin-outreach/batch/advance)
+# can walk through it without the app needing to stay in the loop. The
+# frontend still opens contact_ids[0]'s LinkedIn tab itself, same as "Open in
+# LinkedIn" -- see backend/contacts/outreach_batches.py.
+@contacts_bp.route("/contacts/outreach-batch/start", methods=["POST"])
+def start_outreach_batch() -> ResponseReturnValue:
+    try:
+        body = OutreachBatchStart.model_validate(request.get_json(silent=True) or {})
+    except ValidationError as exc:
+        return invalid_request_response(exc)
+
+    now = datetime.now(UTC)
+    staged_at = now.isoformat(timespec="seconds")
+    user_id = current_user_id()
+    with get_repos() as repos:
+        if not repos["contacts"].stage_outreach_draft(user_id, body.contact_ids[0], body.draft, staged_at):
+            return jsonify({"error": "Contact not found"}), 404
+        try:
+            started = start_batch(user_id, body.contact_ids, body.template_id, body.use_ai, repos, now)
+        except DuplicateOutreachBatchError:
+            return jsonify({"error": "An auto-send batch is already in progress."}), 409
+        repos["conn"].commit()
+    return jsonify({"total_count": started.total_count})
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+@contacts_bp.route("/contacts/outreach-batch/stop", methods=["POST"])
+def stop_outreach_batch() -> ResponseReturnValue:
+    user_id = current_user_id()
+    with get_repos() as repos:
+        stopped = stop_batch(user_id, repos, datetime.now(UTC))
+        repos["conn"].commit()
+    return jsonify({"stopped": stopped})
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+@contacts_bp.route("/contacts/outreach-batch")
+def get_outreach_batch() -> ResponseReturnValue:
+    with get_repos() as repos:
+        batch = repos["outreach_batches"].get_active(current_user_id())
+    active = (
+        None
+        if batch is None
+        else {
+            "total_count": batch["total_count"],
+            "completed_count": batch["completed_count"],
+            "current_contact_id": batch["current_contact_id"],
+        }
+    )
+    return jsonify({"active": active})

@@ -632,6 +632,32 @@ class IContactEmploymentHistoryRepository(Protocol):
     def delete(self, user_id: int, entry_id: int) -> bool: ...
 
 
+# ai: claude-sonnet-5 | 2026-12-01
+@runtime_checkable
+class IOutreachBatchRepository(Protocol):
+    def start(
+        self,
+        user_id: int,
+        template_id: int,
+        use_ai: bool,
+        current_contact_id: int,
+        remaining_contact_ids: list[int],
+        total_count: int,
+        now: str,
+    ) -> dict[str, Any]: ...
+    def get_active(self, user_id: int) -> dict[str, Any] | None: ...
+    def set_current(
+        self,
+        user_id: int,
+        expected_current_contact_id: int,
+        next_contact_id: int,
+        remaining_contact_ids: list[int],
+        now: str,
+    ) -> bool: ...
+    def delete(self, user_id: int) -> bool: ...
+    def truncate_remaining_or_delete(self, user_id: int, now: str) -> bool: ...
+
+
 # ai: claude-opus-5-5 | 2026-10-21
 @runtime_checkable
 class IOutreachTemplateRepository(Protocol):

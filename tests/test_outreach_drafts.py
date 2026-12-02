@@ -21,6 +21,8 @@ from backend.contacts.outreach_drafts import (
 )
 from backend.db import (
     PostgresContactRepository,
+    PostgresOutreachBatchRepository,
+    PostgresOutreachTemplateRepository,
     PostgresUserAccountRepository,
     get_connection,
 )
@@ -108,7 +110,10 @@ def _setup_contacts(pg_dsn: str) -> tuple[object, int, dict[str, int]]:
 def test_claim_draft_for_page_pastes_once_for_the_matching_profile(pg_dsn: str) -> None:
     conn, user_id, ids = _setup_contacts(pg_dsn)
     try:
-        repos = {"contacts": PostgresContactRepository(conn)}
+        repos = {
+            "contacts": PostgresContactRepository(conn),
+            "outreach_batches": PostgresOutreachBatchRepository(conn),
+        }
         staged_at = (_NOW - timedelta(minutes=1)).isoformat(timespec="seconds")
         assert repos["contacts"].stage_outreach_draft(user_id, ids["Jane Doe"], "Hi Jane", staged_at)
 
@@ -120,10 +125,11 @@ def test_claim_draft_for_page_pastes_once_for_the_matching_profile(pg_dsn: str) 
             user_id, "https://www.linkedin.com/in/Jane-Doe/?trk=x", repos, _NOW
         )
         assert claimed is not None
-        assert (claimed.contact_id, claimed.full_name, claimed.message) == (
+        assert (claimed.contact_id, claimed.full_name, claimed.message, claimed.batch) == (
             ids["Jane Doe"],
             "Jane Doe",
             "Hi Jane",
+            False,
         )
         # Reloading the profile doesn't paste it again.
         assert claim_draft_for_page(user_id, "https://www.linkedin.com/in/jane-doe", repos, _NOW) is None
@@ -134,10 +140,40 @@ def test_claim_draft_for_page_pastes_once_for_the_matching_profile(pg_dsn: str) 
 def test_claim_draft_for_page_ignores_a_stale_stage(pg_dsn: str) -> None:
     conn, user_id, ids = _setup_contacts(pg_dsn)
     try:
-        repos = {"contacts": PostgresContactRepository(conn)}
+        repos = {
+            "contacts": PostgresContactRepository(conn),
+            "outreach_batches": PostgresOutreachBatchRepository(conn),
+        }
         stale = (_NOW - STAGED_DRAFT_TTL - timedelta(seconds=1)).isoformat(timespec="seconds")
         assert repos["contacts"].stage_outreach_draft(user_id, ids["Jane Doe"], "Hi Jane", stale)
 
         assert claim_draft_for_page(user_id, "https://www.linkedin.com/in/jane-doe", repos, _NOW) is None
+    finally:
+        conn.close()
+
+
+# ai: claude-sonnet-5 | 2026-12-01
+def test_claim_draft_for_page_marks_batch_steps(pg_dsn: str) -> None:
+    conn, user_id, ids = _setup_contacts(pg_dsn)
+    try:
+        repos = {
+            "contacts": PostgresContactRepository(conn),
+            "outreach_batches": PostgresOutreachBatchRepository(conn),
+            "outreach_templates": PostgresOutreachTemplateRepository(conn),
+        }
+        template = repos["outreach_templates"].insert(user_id, "General", "Hi {first_name}", _NOW.isoformat())
+        conn.commit()
+        staged_at = (_NOW - timedelta(minutes=1)).isoformat(timespec="seconds")
+        assert repos["contacts"].stage_outreach_draft(user_id, ids["Jane Doe"], "Hi Jane", staged_at)
+        repos["outreach_batches"].start(
+            user_id, template["id"], False,
+            current_contact_id=ids["Jane Doe"], remaining_contact_ids=[ids["Bob Roe"]],
+            total_count=2, now=staged_at,
+        )
+        conn.commit()
+
+        claimed = claim_draft_for_page(user_id, "https://www.linkedin.com/in/jane-doe", repos, _NOW)
+        assert claimed is not None
+        assert claimed.batch is True
     finally:
         conn.close()

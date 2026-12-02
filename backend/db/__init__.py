@@ -86,6 +86,7 @@ from .interfaces import (
     IJobRepository,
     IJobStatusHistoryRepository,
     ILeadRepository,
+    IOutreachBatchRepository,
     IOutreachTemplateRepository,
     IPenaltyRuleRepository,
     IRegistrationInviteRepository,
@@ -157,6 +158,10 @@ from .repositories.lead_follow_up_digest_log import (  # ai: claude-opus-5-5 | 2
 )
 from .repositories.lead_suggestions import PostgresLeadSuggestionRepository
 from .repositories.leads import PostgresLeadRepository
+from .repositories.outreach_batches import (
+    DuplicateOutreachBatchError,
+    PostgresOutreachBatchRepository,
+)
 from .repositories.outreach_templates import (
     DuplicateOutreachTemplateTitleError,
     PostgresOutreachTemplateRepository,
@@ -213,6 +218,7 @@ __all__ = [
     "IJdHealthCheckTargetRepository",
     "IJobRepository",
     "IJobStatusHistoryRepository",
+    "IOutreachBatchRepository",
     "IOutreachTemplateRepository",
     "IPenaltyRuleRepository",
     "IRelevanceFeedbackRepository",
@@ -262,6 +268,8 @@ __all__ = [
     "PostgresJdHealthCheckTargetRepository",
     "PostgresJobRepository",
     "PostgresJobStatusHistoryRepository",
+    "DuplicateOutreachBatchError",
+    "PostgresOutreachBatchRepository",
     "PostgresOutreachTemplateRepository",
     "PostgresPenaltyRuleRepository",
     "PostgresRelevanceFeedbackRepository",
@@ -481,6 +489,7 @@ def open_repositories(dsn: str) -> dict[str, Any]:
         "job_sightings": PostgresJobSightingRepository(conn),  # ai: claude-opus-5-5 | 2026-11-15
         "contact_employment_history": PostgresContactEmploymentHistoryRepository(conn),
         "contact_emails": PostgresContactEmailRepository(conn),  # ai: claude-opus-5-5 | 2026-11-22
+        "outreach_batches": PostgresOutreachBatchRepository(conn),
         "outreach_templates": PostgresOutreachTemplateRepository(conn),
         "extension_tokens": PostgresExtensionTokenRepository(conn),
         "registration_invites": PostgresRegistrationInviteRepository(conn),  # ai: claude-opus-5-5 | 2026-11-07
