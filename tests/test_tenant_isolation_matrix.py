@@ -92,6 +92,9 @@ CASES: list[Case] = [
     _c("PUT", "/api/applications/<int:job_id>", {"company": "x", "job_title": "y"}, job_id="job"),
     _c("POST", "/api/applications/<int:job_id>/stages", job_id="job"),
     _c("DELETE", "/api/browser-capture-queue/<int:item_id>", item_id="queue_item"),
+    # ai: claude-sonnet-5 | 2026-12-02 -- retry() only touches status='failed' rows, so it
+    # needs its own fixture row rather than the shared "queue_item" (which seeds 'pending').
+    _c("POST", "/api/browser-capture-queue/<int:item_id>/retry", item_id="failed_queue_item"),
     _c("DELETE", "/api/career-rejection-rules/<int:rule_id>", rule_id="career_rule"),
     _c("PUT", "/api/career-rejection-rules/<int:rule_id>", {"rule_text": "x"}, rule_id="career_rule"),
     _c("POST", "/api/career-scan/results/<int:row_id>/reject", {"reason": "not a fit"}, row_id="scan_result"),
@@ -350,6 +353,10 @@ class Tenants:
                 "stage": ins(cur, "application_stages", job_id=job_id, status=stage_status, date="2026-09-26"),
                 "history": ins(cur, "job_status_history", job_id=job_id, from_status="pending_review", to_status="applied", changed_at=_TS, trigger="test"),
                 "queue_item": ins(cur, "browser_capture_queue", url=f"https://example.com/{_MARKER}-{next(_SEQUENCE)}", created_at=_TS, updated_at=_TS),
+                "failed_queue_item": ins(
+                    cur, "browser_capture_queue", url=f"https://example.com/{_MARKER}-{next(_SEQUENCE)}",
+                    status="failed", created_at=_TS, updated_at=_TS,
+                ),
                 "career_rule": ins(cur, "career_rejection_rules", rule_text=_MARKER, created_at=_TS),
                 "scan_result": ins(cur, "career_scan_results", site_name=_MARKER, site_url="https://example.com", job_title=_MARKER, job_url=f"https://example.com/j-{next(_SEQUENCE)}", scanned_at=_TS),
                 "career_site": ins(cur, "career_site_sources", name=_MARKER, url=f"https://example.com/careers-{next(_SEQUENCE)}"),
