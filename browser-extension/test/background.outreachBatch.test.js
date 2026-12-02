@@ -118,6 +118,40 @@ describe("reportLinkedInOutreachOutcome", () => {
     expect(background.chrome.tabs.create).not.toHaveBeenCalled();
   });
 
+  // ai: claude-sonnet-5 | 2026-12-02 -- unlike a stale/duplicate report (above), the app never
+  // saw this outcome at all, so the batch is stuck server-side -- the user needs to be told.
+  it("notifies the user when the app can't be reached to continue the batch", async () => {
+    const env = new MockChromeEnvironment();
+    withToken(env);
+    const background = await env.loadBackgroundScript();
+    await withBatchStash(env, background, 7, 42, "Rita Recruiter");
+    env.fetchMock.mockRejectedValue(new Error("network down"));
+
+    background.dispatchMessage({ action: "linkedInOutreachOutcome", outcome: "sent" }, { tab: { id: 7 } });
+    await settle();
+
+    expect(background.chrome.tabs.remove).toHaveBeenCalledWith(7);
+    expect(background.chrome.tabs.create).not.toHaveBeenCalled();
+    expect(
+      env.notifications.some((n) => n.message.includes("Could not reach Job Hunt Assistant") && n.message.includes("Rita Recruiter")),
+    ).toBe(true);
+  });
+
+  it("notifies the user when the app answers with an error status", async () => {
+    const env = new MockChromeEnvironment();
+    withToken(env);
+    const background = await env.loadBackgroundScript();
+    await withBatchStash(env, background, 7, 42, "Rita Recruiter");
+    env.fetchMock.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+
+    background.dispatchMessage({ action: "linkedInOutreachOutcome", outcome: "sent" }, { tab: { id: 7 } });
+    await settle();
+
+    expect(background.chrome.tabs.remove).toHaveBeenCalledWith(7);
+    expect(background.chrome.tabs.create).not.toHaveBeenCalled();
+    expect(env.notifications.some((n) => n.message.includes("Could not reach Job Hunt Assistant"))).toBe(true);
+  });
+
   it("treats a tab closed with no reported outcome as cancelled", async () => {
     const env = new MockChromeEnvironment();
     withToken(env);

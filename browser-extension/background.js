@@ -1459,7 +1459,14 @@ async function reportLinkedInOutreachOutcome(tabId, outcome) {
 
     const settings = await loadSettings();
     if (!settings.token) return;
-    let result;
+    // ai: claude-sonnet-5 | 2026-12-02 -- reached distinguishes "the app
+    // answered" from "accepted: false" (a legitimate stale/duplicate report
+    // or a Stop that won the race, both silent no-ops): unlike those, a
+    // network error or non-2xx means the app never saw this outcome at all,
+    // so the batch is stuck server-side with no way for the user to notice
+    // unless something here says so.
+    let result = null;
+    let reached = true;
     try {
       const res = await fetch(`${settings.listenerUrl}/linkedin-outreach/batch/advance`, {
         method: 'POST',
@@ -1467,12 +1474,24 @@ async function reportLinkedInOutreachOutcome(tabId, outcome) {
         body: JSON.stringify({ contact_id: pending.contactId, outcome }),
       });
       jhaReportAuth(res);
-      result = res.ok ? await res.json() : null;
+      if (res.ok) {
+        result = await res.json();
+      } else {
+        reached = false;
+      }
     } catch {
-      result = null; // app not running -- the batch just stops advancing
+      reached = false; // app not running, or a network error
     }
     await chrome.tabs.remove(tabId).catch(() => {}); // may already be gone (onRemoved's own call)
 
+    if (!reached) {
+      showNotification(
+        `Could not reach Job Hunt Assistant to continue auto-send. ${pending.fullName}'s tab was closed -- ` +
+          'reopen the app and resume from the Contacts tab.',
+        false
+      );
+      return;
+    }
     if (!result?.accepted) return; // stale/duplicate report, or Stop won a race
     if (result.done) {
       showNotification('Auto-send finished.', true);
