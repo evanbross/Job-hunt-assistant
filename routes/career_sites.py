@@ -56,7 +56,7 @@ from backend.db import (
 )
 from backend.db.job_columns import JobColumns
 from backend.scanning.career_scan_digest import send_career_scan_digest
-from backend.scanning.career_site_scanner import CareerSiteScanner
+from backend.scanning.career_site_scanner import CareerSiteScanner, validate_board_scan
 from backend.scanning.platform_detection import (
     linkedin_search_url_with_offset,
     platform_for_site_url,
@@ -95,6 +95,32 @@ logger = logging.getLogger(__name__)
 career_sites_bp = Blueprint("career_sites", __name__)
 
 _CAREER_SITE_COLLECTION_MODES = frozenset({"automatic", "automatic_browser", "manual"})
+
+# Sites that bot-block automated scanning entirely — no headless or
+# server-side fetch gets past them. These are routed to a real browser
+# capture instead of a direct fetch (see WELLFOUND capture support in
+# browser-extension/content.js; Workday pages are covered by the extension's
+# generic ATS job-link harvester, content.js:2277).
+# ai: claude-sonnet-5 | 2026-08-30
+# ai: claude-sonnet-5 | 2026-10-05 -- shipt.wd1.myworkdayjobs.com added.
+# Confirmed by direct testing: this tenant's Cloudflare-fronted Workday CXS
+# "/jobs" search endpoint returns a generic HTTP_400 for every request from
+# Python's urllib (urllib.request + certifi-backed ssl context), including
+# the exact session-cookie/payload shape a real browser sends and that curl
+# successfully replays -- a TLS/HTTP client fingerprint block, not a missing
+# cookie or wrong payload, so there is no header/cookie fix available from
+# pure-Python code here.
+# ai: claude-sonnet-5 | 2026-10-06 -- kept as a defensive fallback alongside
+# the explicit collection_mode == "automatic_browser" check, for a source
+# that targets one of these hosts but hasn't been switched to that mode yet.
+# ai: claude-sonnet-5 | 2026-12-03 -- hoisted from a local inside
+# run_career_site_scan_task to module level so test_career_site_url can
+# share this exact set instead of a second hardcoded copy (see
+# COMMON_CODING_STANDARDS.md's Single Source of Truth) -- it needs the same
+# "can't be reached by a direct server fetch" answer the real scan task uses.
+_MANUAL_CAPTURE_ONLY_HOSTS = frozenset(
+    {"wellfound.com", "www.wellfound.com", "shipt.wd1.myworkdayjobs.com"}
+)
 
 
 # ai: claude-opus-5-5 | 2026-11-06
@@ -148,7 +174,12 @@ def _tracking_status_for_career_job(
     sheet_status, tracking_source, _duplicate_hint, _duplicate_of_id, _match_scores = (
         db_match_for_job(
             job_title=str(job.get("job_title") or ""),
-            company=str(job.get("site_name") or ""),
+            # ai: claude-sonnet-5 | 2026-12-03 -- the real employer when the
+            # scanner found one, not the board/firm name (see career_scan_results'
+            # company column migration note) -- matching by "Insight Partners"
+            # instead of "Conga" would never fuzzy-match a VC-portfolio-board
+            # job already tracked under its real employer's name.
+            company=str(job.get("company") or job.get("site_name") or ""),
             job_url=str(job.get("job_url") or ""),
             known_jobs=known_jobs,
             dedup_checker=dedup_checker,
@@ -266,7 +297,10 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
             try:
                 result = scorer.score(
                     job_title=str(row.get("job_title") or ""),
-                    company=str(row.get("site_name") or ""),
+                    # ai: claude-sonnet-5 | 2026-12-03 -- score against the real
+                    # employer, not the VC/staffing firm presenting the listing
+                    # (see career_scan_results' company column migration note).
+                    company=str(row.get("company") or row.get("site_name") or ""),
                     email_body=str(row.get("job_text") or ""),
                     resume_text=inputs.resume_text,
                     penalty_rules=inputs.penalty_rules,
@@ -496,28 +530,6 @@ def run_career_site_scan_task(
         listings_filtered_total = 0
         listings_evaluated_total = 0
         source_count = len(target_sources)
-
-        # Sites that bot-block automated scanning entirely — no headless or
-        # server-side fetch gets past them. These are routed to a real browser
-        # capture instead of a direct fetch below (see WELLFOUND capture
-        # support in browser-extension/content.js; Workday pages are covered
-        # by the extension's generic ATS job-link harvester, content.js:2277).
-        # ai: claude-sonnet-5 | 2026-08-30
-        # ai: claude-sonnet-5 | 2026-10-05 -- shipt.wd1.myworkdayjobs.com added.
-        # Confirmed by direct testing: this tenant's Cloudflare-fronted Workday
-        # CXS "/jobs" search endpoint returns a generic HTTP_400 for every
-        # request from Python's urllib (urllib.request + certifi-backed ssl
-        # context), including the exact session-cookie/payload shape a real
-        # browser sends and that curl successfully replays -- a TLS/HTTP
-        # client fingerprint block, not a missing cookie or wrong payload, so
-        # there is no header/cookie fix available from pure-Python code here.
-        # ai: claude-sonnet-5 | 2026-10-06 -- kept as a defensive fallback
-        # alongside the explicit collection_mode == "automatic_browser" check
-        # below, for a source that targets one of these hosts but hasn't been
-        # switched to that mode yet.
-        _MANUAL_CAPTURE_ONLY_HOSTS = frozenset(
-            {"wellfound.com", "www.wellfound.com", "shipt.wd1.myworkdayjobs.com"}
-        )
 
         for idx, source in enumerate(target_sources):
             current_source_id = source["id"]
@@ -794,7 +806,10 @@ def run_career_site_scan_task(
                 # db_match_for_job that only knew Ashby job IDs.
                 sheet_status, tracking_source, _hint, _dup_id, _scores = db_match_for_job(
                     job_title=str(job.get("job_title") or ""),
-                    company=str(job.get("site_name") or ""),
+                    # ai: claude-sonnet-5 | 2026-12-03 -- the real employer when
+                    # the scanner found one, not the board/firm name (see
+                    # career_scan_results' company column migration note).
+                    company=str(job.get("company") or job.get("site_name") or ""),
                     job_url=current_job_url,
                     known_jobs=known_jobs,
                     dedup_checker=dedup_checker,
@@ -892,7 +907,11 @@ def run_career_site_scan_task(
                     try:
                         score_result = scorer.score(
                             job_title=job["job_title"],
-                            company=job["site_name"],
+                            # ai: claude-sonnet-5 | 2026-12-03 -- score against the
+                            # real employer, not the VC/staffing firm presenting
+                            # the listing (see career_scan_results' company
+                            # column migration note).
+                            company=job.get("company") or job["site_name"],
                             email_body=job["job_text"],
                             resume_text=inputs.resume_text,
                             penalty_rules=inputs.penalty_rules,
@@ -918,6 +937,11 @@ def run_career_site_scan_task(
                     "job_title": job["job_title"],
                     "job_url": job["job_url"],
                     "job_text": job["job_text"],
+                    # ai: claude-sonnet-5 | 2026-12-03 -- the real employer, when the
+                    # scanner found one on the posting itself; None (not site_name)
+                    # when it didn't, so callers can tell "no real employer found"
+                    # apart from "the real employer happens to equal the firm's name."
+                    "company": job.get("company"),
                     "confidence_level": job["confidence_level"],
                     "confidence_score": job["confidence_score"],
                     "match_score": match_score,
@@ -950,7 +974,16 @@ def run_career_site_scan_task(
                     )
                     promote_job_dict = {
                         JobColumns.DEDUP_KEY: f"career-site:{current_source_id}:{secrets.token_hex(8)}",
-                        "company": str(job.get("site_name") or ""),
+                        # ai: claude-sonnet-5 | 2026-12-03 -- job.get("company") is the
+                        # real employer the scanner read off the posting itself (e.g.
+                        # JobPosting JSON-LD's hiringOrganization.name via
+                        # _job_from_job_posting_ld) -- essential on VC-portfolio/
+                        # staffing-firm boards like jobs.insightpartners.com, where
+                        # "source" (site_name) is the firm presenting the listing, not
+                        # the company hiring (job 9021: source "Insight Partners",
+                        # real employer "Conga"). Falls back to site_name only when the
+                        # scanner found no per-job company, matching the prior behavior.
+                        "company": str(job.get("company") or job.get("site_name") or ""),
                         "job_title": str(job.get("job_title") or ""),
                         "url": str(job.get("job_url") or ""),
                         "source": source_name,
@@ -1284,6 +1317,116 @@ class CareerSiteUpdate(BaseModel):
     @classmethod
     def _parse_recapture_interval(cls, value: object) -> int:
         return parse_positive_int(value, default=7, field_name="recapture_interval_days")
+
+
+# ai: claude-sonnet-5 | 2026-12-03
+class TestCareerSiteUrlRequest(BaseModel):
+    """POST /career-sites/test-url body -- lets the Add/Edit Career Site form
+    verify a URL (without saving it) before the scanner's own cadence would
+    otherwise be the first time anyone finds out it's broken or blocked."""
+
+    model_config = ConfigDict(extra="forbid", validate_default=True)
+
+    name: str = ""
+    url: str = ""
+    collection_mode: str = "automatic"
+
+    @field_validator("name", "url", mode="before")
+    @classmethod
+    def _strip(cls, value: object) -> str:
+        return str(value or "").strip()
+
+    @model_validator(mode="after")
+    def _require_url(self) -> "TestCareerSiteUrlRequest":
+        if not self.url:
+            raise ValueError("url is required")
+        return self
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url_safety(cls, value: str) -> str:
+        if not value:
+            return value
+        try:
+            validate_outbound_url(value)
+        except UnsafeUrlError as exc:
+            raise ValueError(f"url rejected: {exc}") from exc
+        return value
+
+    @field_validator("collection_mode", mode="before")
+    @classmethod
+    def _validate_collection_mode(cls, value: object) -> str:
+        return _parse_collection_mode(value)
+
+
+@career_sites_bp.route("/career-sites/test-url", methods=["POST"])
+def test_career_site_url() -> ResponseReturnValue:
+    """Fetches and parses *url* the same way a real scan would -- no DB
+    writes, no AI scoring -- so the Add/Edit Career Site form can catch a
+    broken, bot-blocked, or sign-in-walled URL immediately instead of
+    waiting for the next scheduled scan to quietly find nothing."""
+    try:
+        body = TestCareerSiteUrlRequest.model_validate(
+            request.get_json(silent=True) or {}
+        )
+    except ValidationError as exc:
+        return invalid_request_response(exc)
+
+    # ai: claude-sonnet-5 | 2026-12-03 -- the real scan task never calls
+    # scan_site directly for these (see run_career_site_scan_task's
+    # collection_mode == "automatic_browser" / _MANUAL_CAPTURE_ONLY_HOSTS
+    # routing to the browser extension instead); a direct fetch here would
+    # just reproduce the same bot-block/rate-limit response (e.g. LinkedIn's
+    # 429) that mode exists to avoid, and mislead the user into thinking the
+    # URL itself is broken.
+    try:
+        test_host = urlparse(body.url).hostname or ""
+    except Exception:
+        test_host = ""
+    if body.collection_mode == "automatic_browser" or test_host in _MANUAL_CAPTURE_ONLY_HOSTS:
+        return jsonify(
+            {
+                "ok": None,
+                "skipped": True,
+                "message": (
+                    "This site collects via the browser extension, not a direct server "
+                    "request -- LinkedIn and some other sites block or rate-limit direct "
+                    "fetches, which is why this mode exists. Save the site, then use "
+                    '"Scan this site" and check the Browser Capture Queue to verify a '
+                    "real capture."
+                ),
+            }
+        )
+
+    scanner = CareerSiteScanner()
+    try:
+        outcome = scanner.scan_site(site_name=body.name or "Test", site_url=body.url)
+    except Exception as exc:
+        # ai: claude-sonnet-5 | 2026-12-03 -- outermost boundary of this request
+        # handler; scan_site can raise network errors (URLError/socket/ssl),
+        # JSON/parse errors, or a deliberate ValueError for an unsupported URL
+        # shape (e.g. a MyGreenhouse sign-in search URL) -- all of them mean
+        # "this URL doesn't work," which is exactly what the test is checking.
+        logger.info("Career site URL test failed for %s: %s", body.url, exc)
+        return jsonify({"ok": False, "message": f"{exc.__class__.__name__}: {exc}"})
+
+    check = validate_board_scan(outcome)
+    jobs_found = len(outcome["jobs"])
+    if check["ok"]:
+        message = (
+            f"Found {jobs_found} job listing(s) via the "
+            f"{outcome['detected_platform']} parser."
+        )
+    else:
+        message = f"Reached the page but couldn't extract job listings ({check['reason']})."
+    return jsonify(
+        {
+            "ok": check["ok"],
+            "message": message,
+            "platform": outcome["detected_platform"],
+            "jobs_found": jobs_found,
+        }
+    )
 
 
 @career_sites_bp.route("/career-sites", methods=["POST"])

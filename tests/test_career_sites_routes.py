@@ -269,6 +269,178 @@ def test_update_career_site_404_for_unknown_id(monkeypatch: pytest.MonkeyPatch) 
     assert response.status_code == 404
 
 
+# ─── test_career_site_url ──────────────────────────────────────────────────
+# ai: claude-sonnet-5 | 2026-12-03
+
+
+class _FakeScanner:
+    """Stands in for CareerSiteScanner in test_career_site_url -- the route
+    only needs scan_site's return/raise shape, not a real network fetch."""
+
+    def __init__(self, outcome: dict[str, Any] | None = None, exc: Exception | None = None) -> None:
+        self._outcome = outcome
+        self._exc = exc
+
+    def scan_site(self, site_name: str, site_url: str, **kwargs: Any) -> dict[str, Any]:
+        if self._exc is not None:
+            raise self._exc
+        assert self._outcome is not None
+        return self._outcome
+
+
+def test_test_career_site_url_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_app(monkeypatch, {})
+    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    outcome = {
+        "jobs": [{"job_title": "Senior Engineer", "confidence_level": "high"}],
+        "detected_platform": "greenhouse",
+        "next_scan_offset": 0,
+    }
+    monkeypatch.setattr(
+        "routes.career_sites.CareerSiteScanner", lambda: _FakeScanner(outcome=outcome)
+    )
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites/test-url",
+        json={"name": "Acme", "url": "https://acme.example/jobs"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ok"] is True
+    assert data["jobs_found"] == 1
+    assert data["platform"] == "greenhouse"
+    assert "greenhouse" in data["message"]
+
+
+def test_test_career_site_url_reports_no_jobs_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page that fetches fine but yields no parseable listings (e.g. a
+    sign-in wall or an unsupported layout) is still a 200 -- ok=False with a
+    reason, not an HTTP error."""
+    app = _make_app(monkeypatch, {})
+    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    outcome = {"jobs": [], "detected_platform": "generic", "next_scan_offset": 0}
+    monkeypatch.setattr(
+        "routes.career_sites.CareerSiteScanner", lambda: _FakeScanner(outcome=outcome)
+    )
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites/test-url",
+        json={"name": "Acme", "url": "https://acme.example/careers"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ok"] is False
+    assert "no jobs found" in data["message"]
+
+
+def test_test_career_site_url_reports_fetch_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_app(monkeypatch, {})
+    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr(
+        "routes.career_sites.CareerSiteScanner",
+        lambda: _FakeScanner(exc=ValueError("not a public job board")),
+    )
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites/test-url",
+        json={"name": "Acme", "url": "https://acme.example/careers"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ok"] is False
+    assert "not a public job board" in data["message"]
+
+
+def test_test_career_site_url_rejects_missing_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_app(monkeypatch, {})
+    client = app.test_client()
+
+    response = client.post("/api/career-sites/test-url", json={"name": "Acme"})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "url is required"
+
+
+def test_test_career_site_url_rejects_unsafe_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_app(monkeypatch, {})
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites/test-url",
+        json={"name": "Internal", "url": "http://169.254.169.254/latest/meta-data/"},
+    )
+
+    assert response.status_code == 400
+    assert "url rejected" in response.get_json()["error"]
+
+
+# ai: claude-sonnet-5 | 2026-12-03 -- a LinkedIn career site is configured
+# with collection_mode="automatic_browser" because LinkedIn rate-limits/
+# blocks a direct server fetch (confirmed live: 429 Too Many Requests); the
+# test endpoint must skip the direct fetch for that mode instead of
+# reproducing the same block and telling the user their URL is broken.
+def test_test_career_site_url_skips_direct_fetch_for_automatic_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _make_app(monkeypatch, {})
+    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+
+    def _must_not_be_called() -> _FakeScanner:
+        raise AssertionError(
+            "direct scan_site() must not be attempted for an automatic_browser URL"
+        )
+
+    monkeypatch.setattr("routes.career_sites.CareerSiteScanner", _must_not_be_called)
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites/test-url",
+        json={
+            "name": "LinkedIn 1",
+            "url": "https://www.linkedin.com/jobs/search/?f_C=12345",
+            "collection_mode": "automatic_browser",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ok"] is None
+    assert data["skipped"] is True
+    assert "browser extension" in data["message"]
+
+
+def test_test_career_site_url_skips_direct_fetch_for_bot_blocked_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same skip applies via the defensive host fallback even when the
+    form still says collection_mode="automatic" -- matches
+    run_career_site_scan_task's own _MANUAL_CAPTURE_ONLY_HOSTS check."""
+    app = _make_app(monkeypatch, {})
+    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+
+    def _must_not_be_called() -> _FakeScanner:
+        raise AssertionError("direct scan_site() must not be attempted for a bot-blocked host")
+
+    monkeypatch.setattr("routes.career_sites.CareerSiteScanner", _must_not_be_called)
+    client = app.test_client()
+
+    response = client.post(
+        "/api/career-sites/test-url",
+        json={"name": "Wellfound", "url": "https://wellfound.com/jobs"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ok"] is None
+    assert data["skipped"] is True
+
+
 # ─── career rejection rules ────────────────────────────────────────────────
 
 

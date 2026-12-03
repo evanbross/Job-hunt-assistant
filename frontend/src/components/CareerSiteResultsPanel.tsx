@@ -636,6 +636,15 @@ export default function CareerSiteResultsPanel() {
                               <div style={{ fontSize: "13px", fontWeight: 600, marginBottom: "4px" }}>
                                 {row.job_title || "—"}
                               </div>
+                              {/* ai: claude-sonnet-5 | 2026-12-03 -- the real employer
+                                  the scanner read off the posting, when this board
+                                  (the group heading above) aggregates several
+                                  employers' listings under one firm's name. */}
+                              {row.company && (
+                                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                                  at {row.company}
+                                </div>
+                              )}
                               <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
                                 {row.tracking_status || "New"}
                                 {row.scanned_at ? ` · ${row.scanned_at.slice(0, 10)}` : ""}
@@ -698,10 +707,20 @@ export default function CareerSiteResultsPanel() {
           </p>
         ) : (
           <div style={{ padding: "12px" }}>
-            <div style={{ fontSize: "15px", fontWeight: 600, marginBottom: "8px" }}>
-              {selectedJob.job_title
-                ? `${selectedJob.job_title} at ${selectedJob.site_name || selectedJob.site_url || "—"}`
-                : selectedJob.site_name || selectedJob.site_url || "—"}
+            <div style={{ marginBottom: "8px" }}>
+              <div style={{ fontSize: "15px", fontWeight: 600 }}>
+                {selectedJob.job_title
+                  ? `${selectedJob.job_title} at ${employerLabel(selectedJob)}`
+                  : employerLabel(selectedJob)}
+              </div>
+              {/* ai: claude-sonnet-5 | 2026-12-03 -- names the board/firm presenting
+                  the listing when it's genuinely different from the real employer
+                  above (e.g. a VC-portfolio board or staffing agency). */}
+              {viaSiteLabel(selectedJob) && (
+                <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
+                  via {viaSiteLabel(selectedJob)}
+                </div>
+              )}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px", marginBottom: "10px" }}>
               <DetailCell label="Tracking" value={selectedJob.tracking_status || "New"} />
@@ -1088,6 +1107,28 @@ function groupRowsBySiteAndMatch(rows: CareerScanResult[]): SiteGroup[] {
       .map((key) => siteGroup.matchGroups[key])
       .filter((group) => group.jobs.length > 0),
   }));
+}
+
+// ai: claude-sonnet-5 | 2026-12-03 -- row.company is the real employer the
+// scanner read off the posting itself; row.site_name is the board/firm
+// presenting it. See career_scan_results' company column migration note
+// (backend/db/schema.py) for why these can genuinely differ.
+function employerLabel(row: Pick<CareerScanResult, "company" | "site_name" | "site_url">): string {
+  return row.company || row.site_name || row.site_url || "—";
+}
+
+function viaSiteLabel(row: Pick<CareerScanResult, "company" | "site_name">): string | null {
+  const company = String(row.company || "").trim();
+  const siteName = String(row.site_name || "").trim();
+  if (!company || !siteName) return null;
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizedCompany = normalize(company);
+  const normalizedSite = normalize(siteName);
+  if (!normalizedCompany || !normalizedSite) return null;
+  if (normalizedCompany.includes(normalizedSite) || normalizedSite.includes(normalizedCompany)) {
+    return null;
+  }
+  return siteName;
 }
 
 function isWellfoundSite(site?: CareerSite | null): boolean {

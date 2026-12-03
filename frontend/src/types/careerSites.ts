@@ -77,6 +77,12 @@ export interface CareerScanResult {
   site_source_id: number | null;
   site_name: string;
   site_url: string;
+  /** The real employer the scanner read off the posting itself, when it
+   * found one -- distinct from site_name, which is the board/firm presenting
+   * the listing (e.g. site_name "Insight Partners", company "Conga" for a
+   * VC-portfolio-board posting). Null when the scanner found no per-job
+   * company, in which case site_name is the best available label. */
+  company?: string | null;
   job_title: string;
   job_url: string;
   job_text?: string | null;
@@ -127,4 +133,17 @@ export interface CareerScanReEvaluateSummary {
   failed: number;
   db_matches: number;
   rejected_by_rule: number;
+}
+
+/** Response body of POST /api/career-sites/test-url (routes/career_sites.py's
+ * test_career_site_url). ok is null (with skipped: true) when collection_mode
+ * is automatic_browser or the URL's host is bot-blocked -- those are never
+ * fetched directly by the real scanner either, so there is nothing to test
+ * server-side; verify with "Scan this site" + the Browser Capture Queue instead. */
+export interface CareerSiteUrlTestResult {
+  ok: boolean | null;
+  message: string;
+  platform?: string;
+  jobs_found?: number;
+  skipped?: boolean;
 }

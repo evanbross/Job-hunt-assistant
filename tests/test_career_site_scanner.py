@@ -763,6 +763,17 @@ def test_is_job_link_rejects_a_bare_listing_search_nav_link() -> None:
     assert _is_job_link("https://jobs.insightpartners.com/jobs", "Search jobs") is False
 
 
+# ai: claude-sonnet-5 | 2026-12-03
+def test_is_job_link_rejects_the_boards_platform_branding_footer_link() -> None:
+    """job 8544: jobs.insightpartners.com's Getro-powered listing page footer
+    links to Getro's own marketing site ("Powered by Getro.com" / "Powered by
+    Getro") -- platform branding chrome, not a posting. The link's own path
+    segment "getro-jobs" contains the hint word "jobs" only as part of a
+    compound word, which a whole-segment match correctly treats as a miss."""
+    assert _is_job_link("https://www.getro.com/getro-jobs", "Powered by Getro.com") is False
+    assert _is_job_link("https://www.getro.com/getro-jobs", "Powered by Getro") is False
+
+
 def test_is_job_link_rejects_a_bare_careers_nav_link() -> None:
     """job 1084: vanta.com/company/careers#open-roles is the site's own
     top-level "Careers" nav link -- "careers" is the trailing path segment

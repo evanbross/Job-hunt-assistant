@@ -55,6 +55,10 @@ class PostgresCareerScanResultRepository(_BaseRepo):
             "rejection_source",
             "scanned_at",
             "posted_at",
+            # ai: claude-sonnet-5 | 2026-12-03 -- the real employer read off the
+            # posting itself, distinct from site_name (the board/firm presenting
+            # it) -- see backend/db/schema.py's career_scan_results migration.
+            "company",
         }
     )
 

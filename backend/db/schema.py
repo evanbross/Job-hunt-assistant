@@ -1765,6 +1765,18 @@ def migrate_schema(conn: Any) -> None:
     # Kept apart from date_found, which is always "when we added it," never the
     # posting's own date.
     cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS date_posted TEXT")
+    # ai: claude-sonnet-5 | 2026-12-03 -- the real employer a career-site scan
+    # read off the posting itself (CareerSiteJob's optional "company" field in
+    # backend/scanning/career_site_scanner.py, e.g. JobPosting JSON-LD's
+    # hiringOrganization.name), separate from site_name (the board/firm
+    # presenting the listing). Essential on VC-portfolio/staffing-firm boards
+    # like jobs.insightpartners.com, where every listing reachable from one
+    # site_name belongs to a different real employer (job 9021: site_name
+    # "Insight Partners", real employer "Conga") -- without this column,
+    # fit-scoring, dedup matching, and the promoted job's company field all
+    # had no choice but to fall back to the firm's own name. NULL when the
+    # scanner found no per-job company; callers fall back to site_name.
+    cur.execute("ALTER TABLE career_scan_results ADD COLUMN IF NOT EXISTS company TEXT")
     conn.commit()
     _install_jobs_detail_revision_trigger(conn)  # ai: claude-opus-5-5 | 2026-11-19
     # ai: claude-opus-5-5 | 2026-11-16 -- one suggested lead per person, not per conversation

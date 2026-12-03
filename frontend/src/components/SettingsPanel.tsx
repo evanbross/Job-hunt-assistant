@@ -47,7 +47,7 @@ import SetupWizardPanel from "./SetupWizardPanel.tsx";
 import type { ApiErrorBody } from "../types/common.ts";
 import type { AccountInfo, AuthStatusResponse } from "../types/auth.ts";
 import { requestGoogleAuthUrl } from "../utils/googleAuth.ts";
-import type { CareerSite } from "../types/careerSites.ts";
+import type { CareerSite, CareerSiteUrlTestResult } from "../types/careerSites.ts";
 import type { CandidateProfileResponse } from "../types/setupWizard.ts";
 import type {
   AppConfigResponse,
@@ -1222,6 +1222,8 @@ function CareerSitesSection() {
   const [form, setForm] = useState<CareerSiteForm>(EMPTY_CAREER_SITE_FORM);
   const [editId, setEditId] = useState<number | null>(null);
   const [siteSort, setSiteSort] = useState<SortConfig>({ key: "name", direction: "asc" });
+  const [urlTest, setUrlTest] = useState<CareerSiteUrlTestResult | null>(null);
+  const [testingUrl, setTestingUrl] = useState(false);
 
   useEffect(() => { fetchSites(); }, []);
 
@@ -1268,6 +1270,7 @@ function CareerSitesSection() {
       collection_mode: site.collection_mode || "automatic",
       recapture_interval_days: String(site.recapture_interval_days || 4),
     });
+    setUrlTest(null);
     setShowForm(true);
   };
 
@@ -1318,11 +1321,32 @@ function CareerSitesSection() {
     fetchSites();
   };
 
-  const closeForm = () => { setShowForm(false); setEditId(null); };
+  const closeForm = () => { setShowForm(false); setEditId(null); setUrlTest(null); };
+
+  const testUrl = async () => {
+    if (!form.url.trim()) {
+      window.alert("Enter a URL to test.");
+      return;
+    }
+    setTestingUrl(true);
+    setUrlTest(null);
+    const res = await fetch("/api/career-sites/test-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: form.name, url: form.url, collection_mode: form.collection_mode }),
+    });
+    const data: CareerSiteUrlTestResult & ApiErrorBody = await res.json();
+    setTestingUrl(false);
+    if (!res.ok) {
+      setUrlTest({ ok: false, message: data.error || `Test failed (${res.status})` });
+      return;
+    }
+    setUrlTest(data);
+  };
 
   return (
     <div>
-      <SectionHeader title="Career Site URLs" action={{ label: "Add Site", onClick: () => { setEditId(null); setForm(EMPTY_CAREER_SITE_FORM); setShowForm(true); } }} />
+      <SectionHeader title="Career Site URLs" action={{ label: "Add Site", onClick: () => { setEditId(null); setForm(EMPTY_CAREER_SITE_FORM); setUrlTest(null); setShowForm(true); } }} />
       <p style={{ color: "var(--text-muted)", fontSize: "12px", marginBottom: "14px" }}>
         Add each company job/careers page URL here. The background scanner checks these while the app is running.
       </p>
@@ -1345,13 +1369,40 @@ function CareerSitesSection() {
               <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Acme Careers" autoFocus />
             </label>
             <label style={labelStyle}>URL
-              <input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://company.com/careers" />
+              <input
+                value={form.url}
+                onChange={(e) => { setForm({ ...form, url: e.target.value }); setUrlTest(null); }}
+                placeholder="https://company.com/careers"
+              />
             </label>
+            <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: "10px" }}>
+              <button className="btn-secondary" style={{ padding: "3px 10px", fontSize: "12px" }} onClick={testUrl} disabled={testingUrl}>
+                {testingUrl ? "Testing…" : "Test URL"}
+              </button>
+              {urlTest && (
+                <span
+                  style={{
+                    fontSize: "12px",
+                    color:
+                      urlTest.ok === false
+                        ? "var(--red)"
+                        : urlTest.ok === true
+                          ? "var(--green)"
+                          : "var(--text-muted)",
+                  }}
+                >
+                  {urlTest.message}
+                </span>
+              )}
+            </div>
             <label style={labelStyle}>Reminder Interval Days
               <input type="number" min="1" value={form.recapture_interval_days} onChange={(e) => setForm({ ...form, recapture_interval_days: e.target.value })} placeholder="4" />
             </label>
             <label style={labelStyle}>Collection
-              <select value={form.collection_mode} onChange={(e) => setForm({ ...form, collection_mode: e.target.value })}>
+              <select
+                value={form.collection_mode}
+                onChange={(e) => { setForm({ ...form, collection_mode: e.target.value }); setUrlTest(null); }}
+              >
                 <option value="automatic">App fetches the URL directly</option>
                 <option value="automatic_browser">App captures via browser extension</option>
                 <option value="manual">I collect manually</option>

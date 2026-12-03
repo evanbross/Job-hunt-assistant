@@ -171,6 +171,13 @@ function JobCard({
 
   const score = job.fit_score;
   const sourceSummary = sourceSummaryForJob(job);
+  // ai: claude-sonnet-5 | 2026-12-03 -- career-site boards that aggregate many
+  // employers' postings under one firm's name (VC-portfolio boards, staffing
+  // agencies) set job.source to the firm presenting the listing and
+  // job.company to the real employer the scanner read off the posting itself
+  // (job 9021: source "Insight Partners", company "Conga"). Without this, the
+  // card's "at Company" and the small source badge never visibly connected.
+  const postedVia = postedViaLabel(job);
   // ai: claude-sonnet-5 | 2026-10-17 — GET /jobs omits fit_reasoning/
   // job_description (see useLazyJobDetail); fall back to the lazily-fetched
   // detail once it's loaded, or to the job prop directly for a caller (e.g.
@@ -799,6 +806,9 @@ function JobCard({
               </span>
             )}
           </div>
+          {postedVia && (
+            <div style={sourceSummaryStyle}>via {postedVia}</div>
+          )}
           {/* ai: claude-sonnet-5 | 2026-11-26 -- a short "what the company actually
               does" phrase extracted by the fit scorer, for a quick-glance one-liner. */}
           {job.industry_summary && (
@@ -1688,6 +1698,29 @@ function isManualJob(job: Pick<Job, "capture_label" | "dedup_key" | "source">): 
 function shouldShowEmailOrigin(job: Pick<Job, "sender_email" | "capture_label" | "dedup_key" | "source">): boolean {
   if (!job.sender_email && !job.capture_label) return false;
   return !isManualJob(job);
+}
+
+// ai: claude-sonnet-5 | 2026-12-03 -- the source badge already shows job.source
+// on its own, but it's easy to miss that it names a different company than
+// the one in the title -- most jobs' source IS basically their own company
+// (e.g. site_name "Acme Careers" for company "Acme"), so this only returns a
+// label when source names something genuinely different (a VC-portfolio
+// board, a staffing agency, an aggregator), which is exactly when the
+// distinction is worth calling out. Manual/browser-extension sources already
+// get their own dedicated display (see shouldShowEmailOrigin) instead.
+function postedViaLabel(job: Pick<Job, "company" | "source" | "capture_label" | "dedup_key">): string | null {
+  const source = String(job.source || "").trim();
+  if (!source || isManualJob(job)) return null;
+  const company = String(job.company || "").trim();
+  if (!company) return null;
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizedSource = normalize(source);
+  const normalizedCompany = normalize(company);
+  if (!normalizedSource || !normalizedCompany) return null;
+  if (normalizedCompany.includes(normalizedSource) || normalizedSource.includes(normalizedCompany)) {
+    return null;
+  }
+  return source;
 }
 
 function titleCaseKnownSource(source: string): string {
