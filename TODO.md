@@ -48,6 +48,34 @@ or reprioritized.
       its workforce dropdown is set to anything other than "Unknown."
       Tested end-to-end in the browser against the real Contacts/Companies
       data.
+- [x] **LinkedIn auto-send outreach batches** — done 2026-12-02. Walks a
+      pre-ordered contact queue one profile at a time, staging each contact's
+      draft the same way a one-off "Open in LinkedIn" click does, so the
+      existing extension claim/paste pipeline needed no batch-specific logic
+      of its own. The extension still never clicks LinkedIn's own Send
+      button — it only observes whether the user sent or cancelled the
+      message and reports that back via `/linkedin-outreach/batch/advance`,
+      which personalizes (optionally with AI) and stages the next contact.
+      Closed a pre-await race in `reportLinkedInOutreachOutcome` (the content
+      script's send/cancel report and the tab closing could both read
+      `chrome.storage.session` as still-pending before either cleared it) with
+      an in-memory Set claimed before the first `await`. Follow-up same day:
+      when the advance call can't reach the app at all (network error or a
+      non-2xx reply), notify the user to reopen the app and resume from the
+      Contacts tab, instead of silently stranding the batch server-side
+      (extension bumped to 1.43.1).
+- [x] **Career-site URL testing + real-employer attribution fix** — done
+      2026-12-03. A "Test URL" button on the career-site Add/Edit form
+      validates a site's URL without a full scan (skips the direct-fetch test
+      for `automatic_browser` sources and known bot-blocked hosts like
+      LinkedIn, matching what the real scanner already does to avoid 429s).
+      Also fixed VC-portfolio/staffing-firm aggregator boards (e.g. Insight
+      Partners) silently overwriting the real employer with the board's own
+      name: promotion, AI fit-scoring, and dedup matching now prefer the
+      per-job employer the scanner already extracts via JSON-LD;
+      `career_scan_results` gained its own `company` column so the
+      pre-promotion panel shows the same distinction, and job cards now show
+      "via &lt;board&gt;" when the board differs from the real employer.
 
 ## Configuration — eliminate `.env`
 
