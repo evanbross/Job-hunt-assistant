@@ -8,11 +8,12 @@
  */
 
 // ai: claude-opus-5-5 | 2026-11-11
-// The Leads tab's "Suggested from LinkedIn" inbox (recruiter lead tracking, phase 2):
-// conversations from an imported messages.csv that look like a recruiter reaching
-// out, for the user to accept or dismiss. Nothing becomes a contact or lead until
-// accepted. Re-reads on the "lead-suggestions" server event, which the AI check
-// publishes after every batch, so suggestions appear while it runs.
+// The Leads tab's suggested-leads inbox: conversations from an imported LinkedIn
+// messages.csv (recruiter lead tracking, phase 2) or a scanned Gmail label (phase
+// 3, ai: claude-sonnet-5 | 2026-12-04) that look like a recruiter reaching out, for
+// the user to accept or dismiss. Nothing becomes a contact or lead until accepted.
+// Re-reads on the "lead-suggestions" server event, which the AI check publishes
+// after every batch, so suggestions appear while it runs.
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useServerEvent } from "../../hooks/useServerEvents.ts";
 import type { AcceptSuggestionResponse, LeadSuggestion, LeadSuggestionsResponse, LeadSummary, SuggestionTab } from "../../types/leads.ts";
@@ -23,6 +24,7 @@ import { getJson } from "./leadsShared.ts";
 
 const AcceptSuggestionModal = lazy(() => import("./AcceptSuggestionModal.tsx"));
 const ImportMessagesModal = lazy(() => import("./ImportMessagesModal.tsx"));
+const GmailRecruiterScanModal = lazy(() => import("./GmailRecruiterScanModal.tsx"));
 
 const DETECTION_LABELS: Record<NonNullable<LeadSuggestion["detection"]>, string> = {
   contact: "Contacts",
@@ -41,6 +43,7 @@ export default function SuggestedLeads({ leads, onAccepted }: SuggestedLeadsProp
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [importing, setImporting] = useState(false);
+  const [scanningGmail, setScanningGmail] = useState(false);
   const [accepting, setAccepting] = useState<LeadSuggestion | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -88,9 +91,9 @@ export default function SuggestedLeads({ leads, onAccepted }: SuggestedLeadsProp
   const nothingImported = counts !== undefined && Object.values(counts).every((n) => n === 0);
 
   return (
-    <section aria-label="Suggested from LinkedIn">
+    <section aria-label="Suggested leads">
       <div className="panel-toolbar">
-        <h3 className="leads-section-title" style={{ margin: 0 }}>Suggested from LinkedIn</h3>
+        <h3 className="leads-section-title" style={{ margin: 0 }}>Suggested leads</h3>
         <div className="panel-toolbar-actions">
           {counts && counts.unclassified > 0 && !check?.running && (
             <button type="button" className="btn-secondary" disabled={busyId !== null} onClick={() => void post("/api/lead-suggestions/check", null)}>
@@ -99,6 +102,9 @@ export default function SuggestedLeads({ leads, onAccepted }: SuggestedLeadsProp
           )}
           <button type="button" className="btn-secondary" onClick={() => setImporting(true)}>
             Import LinkedIn messages
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => setScanningGmail(true)}>
+            Scan Gmail
           </button>
         </div>
       </div>
@@ -112,8 +118,8 @@ export default function SuggestedLeads({ leads, onAccepted }: SuggestedLeadsProp
 
       {nothingImported && (
         <p className="lead-sub">
-          Import your LinkedIn messages to find recruiters who reached out. Nothing is added to Contacts or Leads until you
-          accept it.
+          Import your LinkedIn messages or scan a labeled Gmail inbox to find recruiters who reached out. Nothing is
+          added to Contacts or Leads until you accept it.
         </p>
       )}
       {data && counts && !nothingImported && (
@@ -163,6 +169,9 @@ export default function SuggestedLeads({ leads, onAccepted }: SuggestedLeadsProp
 
       <Suspense fallback={null}>
         {importing && <ImportMessagesModal onImported={() => void load()} onClose={() => setImporting(false)} />}
+        {scanningGmail && (
+          <GmailRecruiterScanModal onImported={() => void load()} onClose={() => setScanningGmail(false)} />
+        )}
         {accepting && (
           <AcceptSuggestionModal
             suggestion={accepting}

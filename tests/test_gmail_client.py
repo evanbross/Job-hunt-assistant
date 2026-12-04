@@ -207,3 +207,44 @@ def test_listing_searches_only_the_configured_senders() -> None:
 
     assert messages == [{"id": "m1", "threadId": "t1"}]
     assert 'from:"jobs@example.com"' in list_call.call_args.kwargs["q"]
+
+
+# ai: claude-sonnet-5 | 2026-12-04
+def test_list_messages_by_label_queries_the_configured_label() -> None:
+    client, service = _client_with_mocked_service()
+    list_call = service.users.return_value.messages.return_value.list
+    list_call.return_value.execute.return_value = {"messages": [{"id": "m1", "threadId": "t1"}]}
+
+    messages = client.list_messages_by_label("Recruiter", 30)
+
+    assert messages == [{"id": "m1", "threadId": "t1"}]
+    assert list_call.call_args.kwargs["q"] == 'label:"Recruiter" newer_than:30d'
+
+
+def test_list_messages_by_label_skips_the_call_when_unconfigured() -> None:
+    client, service = _client_with_mocked_service()
+
+    assert client.list_messages_by_label("  ", 30) == []
+    service.users.return_value.messages.return_value.list.assert_not_called()
+
+
+def test_list_messages_by_label_pages_through_results() -> None:
+    client, service = _client_with_mocked_service()
+    list_call = service.users.return_value.messages.return_value.list
+    list_call.return_value.execute.side_effect = [
+        {"messages": [{"id": "m1", "threadId": "t1"}], "nextPageToken": "p2"},
+        {"messages": [{"id": "m2", "threadId": "t2"}]},
+    ]
+
+    messages = client.list_messages_by_label("Recruiter", 30)
+
+    assert messages == [{"id": "m1", "threadId": "t1"}, {"id": "m2", "threadId": "t2"}]
+
+
+def test_get_profile_email_returns_the_connected_address() -> None:
+    client, service = _client_with_mocked_service()
+    service.users.return_value.getProfile.return_value.execute.return_value = {
+        "emailAddress": "pat@example.com"
+    }
+
+    assert client.get_profile_email() == "pat@example.com"

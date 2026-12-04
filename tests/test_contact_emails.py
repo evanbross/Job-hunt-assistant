@@ -137,6 +137,26 @@ def test_repository_add_replace_delete_and_duplicates(pg_dsn: str) -> None:
         conn.close()
 
 
+# ai: claude-sonnet-5 | 2026-12-04 -- recruiter lead tracking, phase 3: matching a
+# Gmail sender to an existing contact.
+def test_find_contact_id_matches_any_typed_address_ignoring_case(pg_dsn: str) -> None:
+    conn = get_connection(pg_dsn)
+    try:
+        user_id = _new_user(conn, "find-by-email@example.com")
+        contact_id = _contact(conn, user_id, "Rita Recruiter")
+        repo = PostgresContactEmailRepository(conn)
+        repo.add(user_id, contact_id, address="rita@agency.example", email_type="work",
+                 custom_label=None, created_at=_TS)
+        conn.commit()
+
+        assert repo.find_contact_id(user_id, "RITA@agency.example") == contact_id
+        assert repo.find_contact_id(user_id, "nobody@agency.example") is None
+        other = _new_user(conn, "find-by-email-other@example.com")
+        assert repo.find_contact_id(other, "rita@agency.example") is None
+    finally:
+        conn.close()
+
+
 # ai: claude-opus-5-5 | 2026-11-22
 def test_migrate_schema_moves_the_old_email_columns_into_contact_emails(pg_dsn: str) -> None:
     conn = get_connection(pg_dsn)

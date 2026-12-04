@@ -7,28 +7,32 @@ or reprioritized.
 
 ## Features
 
-- [ ] **Recruiter lead tracking, phases 3-4** — Phase 1 (Leads tab, call/message/note
-      log, people on a lead, rich-text notes) and Phase 2 (call-notes import with
-      confirm-first AI extraction; LinkedIn `messages.csv` import into a "Suggested
-      leads" inbox, one suggestion per person) built 2026-11-11, used live
-      2026-11-16. Phase 3 follow-up reminders built 2026-11-18: a "needs attention"
-      badge on the Leads tab (follow-up date reached or gone quiet, judged on the
-      account's own date from Your Timezone) and an opt-in daily email at a chosen
-      local time (Settings > Leads), sent once a day by Celery beat. One-thread
-      capture built 2026-11-18 (extension 1.38.0): on a LinkedIn conversation the
-      popup's "Capture this conversation" sends the messages LinkedIn's page already
-      loaded (MAIN-world recorder, no extra requests) into the Suggested inbox,
-      merging with messages.csv imports either way round (message refs no longer
-      hash the sender's URL; captured people are matched by conversation).
-      Remaining, in order: (3) Gmail "Recruiter" label import; (4) optional live
+- [ ] **Recruiter lead tracking, phase 4 (optional live LinkedIn inbox sync)** —
+      Phase 1 (Leads tab, call/message/note log, people on a lead, rich-text notes)
+      and Phase 2 (call-notes import with confirm-first AI extraction; LinkedIn
+      `messages.csv` import into a "Suggested leads" inbox, one suggestion per
+      person) built 2026-11-11, used live 2026-11-16. Phase 3 follow-up reminders
+      built 2026-11-18: a "needs attention" badge on the Leads tab (follow-up date
+      reached or gone quiet, judged on the account's own date from Your Timezone)
+      and an opt-in daily email at a chosen local time (Settings > Leads), sent once
+      a day by Celery beat. One-thread capture built 2026-11-18 (extension 1.38.0):
+      on a LinkedIn conversation the popup's "Capture this conversation" sends the
+      messages LinkedIn's page already loaded (MAIN-world recorder, no extra
+      requests) into the Suggested inbox, merging with messages.csv imports either
+      way round (message refs no longer hash the sender's URL; captured people are
+      matched by conversation). Gmail "Recruiter" label import built 2026-12-04:
+      a user-applied Gmail label (Settings > Email > "Recruiter Email Label") read
+      alongside LinkedIn's import into the same inbox -- "Scan Gmail" on the Leads
+      tab groups the label's messages by thread, skips threads the user started or
+      with more than one other party, matches senders to Contacts by email address
+      (`contact_emails.find_contact_id`), and logs under channel "email" / source
+      "gmail" instead of "linkedin" / "linkedin_import". Remaining: optional live
       LinkedIn inbox sync. Plan and as-built notes: https://claude.ai/artifact/9nzqbq1K8oiRNx3sHgnoEa
-- [ ] **Typed contact emails (home / work / LinkedIn / other / custom)** — 2026-11-22
-      added `contacts.personal_email` next to `email_address` (the address LinkedIn's
-      Connections.csv carries, refreshed by every import). Next: let each email be
-      flagged with a type, including a custom label, so a contact can hold several.
-      This will probably replace the two fixed columns with a `contact_emails` table;
-      the import should keep writing only the LinkedIn-typed one and never touch
-      the others.
+- [x] **Typed contact emails (home / work / LinkedIn / other / custom)** — done
+      2026-11-22. Replaced `contacts.personal_email` / `email_address` with a
+      `contact_email_addresses` table (migrated existing values, then dropped both
+      columns), so a contact can hold several typed addresses, including a custom
+      label. UI: `ContactEmailsEditor.tsx` / `ContactFields.tsx`.
 - [x] **Generic-site pagination in the browser extension** — done 2026-09-29
       (extension v1.25.0). `buildSmartGenericPayload` now clicks through a
       detected "Next page" control (`rel="next"`, then an aria-label match,

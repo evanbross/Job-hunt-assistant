@@ -168,6 +168,49 @@ class GmailClient:
 
         return messages
 
+    # ai: claude-sonnet-5 | 2026-12-04
+    def list_messages_by_label(self, label_name: str, lookback_days: int) -> list[dict[str, Any]]:
+        """Messages carrying Gmail label *label_name* from the last *lookback_days*
+        days (recruiter lead tracking, phase 3). A label name with no matching
+        Gmail label (not created yet, or misspelled in Settings) simply matches
+        nothing -- Gmail's search doesn't error on an unknown label. Returns list
+        of {id, threadId} dicts, like list_unread_messages."""
+        label_name = label_name.strip()
+        if not label_name:
+            logger.warning("Gmail recruiter-label scan skipped: no label configured")
+            return []
+        query = f'label:"{label_name}" newer_than:{lookback_days}d'
+        logger.info("Gmail query: %s", query)
+
+        messages: list[dict] = []
+        page_token: str | None = None
+        while True:
+            kwargs: dict[str, Any] = {"userId": "me", "q": query, "maxResults": 100}
+            if page_token:
+                kwargs["pageToken"] = page_token
+            try:
+                result = self._service.users().messages().list(**kwargs).execute()
+            except HttpError as exc:
+                logger.error("Gmail list error: %s", exc)
+                raise
+            messages.extend(result.get("messages", []))
+            page_token = result.get("nextPageToken")
+            if not page_token:
+                break
+        return messages
+
+    # ai: claude-sonnet-5 | 2026-12-04
+    def get_profile_email(self) -> str:
+        """The connected account's own Gmail address, to tell the account owner's
+        sent messages apart from a counterpart's in a labeled thread."""
+        try:
+            return (
+                self._service.users().getProfile(userId="me").execute()["emailAddress"]
+            )
+        except HttpError as exc:
+            logger.error("Gmail get profile error: %s", exc)
+            raise
+
     def get_message(self, message_id: str) -> dict[str, Any]:
         """Fetch full message metadata + body."""
         try:

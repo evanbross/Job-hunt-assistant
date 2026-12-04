@@ -109,6 +109,7 @@ _RUNTIME_CONFIG_USER_KEYS: frozenset[str] = frozenset(
         "email_lookback_days",
         "scanned_email_label",
         "move_successfully_processed_emails",
+        "recruiter_email_label",
         "candidate_timezone",
         "citizenship_requirement_bonus_points",  # ai: claude-opus-5-5 | 2026-11-20
         "ai_provider",
@@ -160,6 +161,7 @@ def _read_runtime_config_user_settings(settings: SettingsSnapshot) -> dict[str, 
             "move_successfully_processed_emails",
             config.DEFAULT_MOVE_SUCCESSFULLY_PROCESSED_EMAILS,
         ),
+        "recruiter_email_label": settings.get("recruiter_email_label"),
         "candidate_timezone": settings.get("candidate_timezone"),
         # ai: claude-opus-5-5 | 2026-11-20
         "citizenship_requirement_bonus_points": settings.get_int(
@@ -225,6 +227,7 @@ class ConfigUpdate(BaseModel):
     email_lookback_days: int | None = None
     scanned_email_label: str | None = None
     move_successfully_processed_emails: bool | None = None
+    recruiter_email_label: str | None = None
     ai_provider: str | None = None
     anthropic_model: str | None = None
     openai_model: str | None = None
@@ -251,12 +254,12 @@ class ConfigUpdate(BaseModel):
             raise ValueError("email_lookback_days must be at least 1")
         return value
 
-    @field_validator("scanned_email_label", mode="before")
+    @field_validator("scanned_email_label", "recruiter_email_label", mode="before")
     @classmethod
-    def _validate_scanned_email_label(cls, value: object) -> str:
+    def _validate_email_label(cls, value: object, info: ValidationInfo) -> str:
         value = str(value or "").strip()
         if not value:
-            raise ValueError("scanned_email_label cannot be empty")
+            raise ValueError(f"{info.field_name} cannot be empty")
         return value
 
     @field_validator(
@@ -359,6 +362,8 @@ def update_config() -> ResponseReturnValue:
         updates["email_lookback_days"] = str(fields["email_lookback_days"])
     if "scanned_email_label" in fields:
         updates["scanned_email_label"] = fields["scanned_email_label"]
+    if "recruiter_email_label" in fields:
+        updates["recruiter_email_label"] = fields["recruiter_email_label"]
     if "move_successfully_processed_emails" in fields:
         updates["move_successfully_processed_emails"] = str(
             fields["move_successfully_processed_emails"]

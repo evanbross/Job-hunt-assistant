@@ -63,6 +63,7 @@ export interface AppConfigResponse {
   email_lookback_days?: number;
   scanned_email_label?: string;
   move_successfully_processed_emails?: boolean;
+  recruiter_email_label?: string;
   candidate_timezone?: string;
   citizenship_requirement_bonus_points?: number; // ai: claude-opus-5-5 | 2026-11-20
   ai_provider?: string;

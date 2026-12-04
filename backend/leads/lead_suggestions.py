@@ -7,12 +7,14 @@
 # Licensing inquiries: license@zombietech.biz
 # =============================================================================
 
-"""Suggested leads from a LinkedIn messages.csv (recruiter lead tracking, phase 2).
+"""Suggested leads from a LinkedIn messages.csv (recruiter lead tracking, phase 2),
+and from a labeled Gmail inbox (phase 3).
 
 Three steps, each confirm-first:
 
-1. import_conversations() stores every candidate conversation
-   (backend/leads/linkedin_messages.py picks them) and rules on what Contacts
+1. import_conversations() (LinkedIn) / import_recruiter_emails() (Gmail) stores
+   every candidate conversation (backend/leads/linkedin_messages.py and
+   backend/leads/gmail_recruiter_messages.py pick them) and rules on what Contacts
    already knows -- someone marked as a recruiter, or with a recruiter title, is
    suggested; someone marked "not a recruiter" is ruled out. The rest wait for
    the AI.
@@ -22,12 +24,19 @@ Three steps, each confirm-first:
 3. accept_suggestion() turns a suggestion into a contact with the conversation
    logged on their timeline, optionally attached to a new or existing lead.
 
-capture_conversation() feeds one thread the user captured with the extension into
-the same inbox. A capture knows the person only by member id, an export only by
-vanity name (linkedin_messages.py's docstring), so the two meet through their
-conversation: a capture joins the row already holding its conversation (or the one
-row with the person's name), and an import folds a captured row into the person's
-export row.
+capture_conversation() feeds one LinkedIn thread the user captured with the
+extension into the same inbox. A capture knows the person only by member id, an
+export only by vanity name (linkedin_messages.py's docstring), so the two meet
+through their conversation: a capture joins the row already holding its
+conversation (or the one row with the person's name), and an import folds a
+captured row into the person's export row.
+
+scan_gmail_recruiter_label() fetches and groups a Gmail label's messages with no
+DB connection held, mirroring how the LinkedIn route parses its upload before
+opening one; import_recruiter_emails() then stores the result. Contacts match by
+email address instead of a LinkedIn profile, and messages log under channel
+"email" / source "gmail" (both already valid on the interactions table) instead
+of "linkedin" / "linkedin_import" -- see _CHANNEL_FOR / _LOGGED_SOURCE_FOR.
 
 Nothing here commits; the route or task does, once per step."""
 
@@ -46,6 +55,22 @@ from backend.contacts.contact_identity import (
 )
 from backend.contacts.title_suggestion_rules import classify_title_tier1
 from backend.db.repositories.lead_suggestions import merged_row
+from backend.email.gmail_client import GmailClient
+from backend.leads.gmail_recruiter_messages import CHANNEL as GMAIL_CHANNEL
+from backend.leads.gmail_recruiter_messages import (
+    LOGGED_MESSAGE_SOURCE as GMAIL_LOGGED_MESSAGE_SOURCE,
+)
+from backend.leads.gmail_recruiter_messages import (
+    SUGGESTION_SOURCE as GMAIL_SUGGESTION_SOURCE,
+)
+from backend.leads.gmail_recruiter_messages import (
+    LabelScan,
+    labeled_message_from_gmail,
+    scan_labeled_messages,
+)
+from backend.leads.gmail_recruiter_messages import (
+    address_from_ref as gmail_address_from_ref,
+)
 from backend.leads.lead_service import (
     DEFAULT_LEAD_STAGE,
     LeadService,
@@ -76,6 +101,19 @@ _MAX_SUBJECT_CHARS = 300
 _SPAM_RECRUITER_TYPE = "offshore_spam"
 # Where a lead goes when the hiring company isn't known yet (routes/leads.py's LeadCreate).
 UNDISCLOSED_COMPANY = "Undisclosed"
+
+# ai: claude-sonnet-5 | 2026-12-04 -- lead_suggestions.source -> the interactions.source
+# an accepted suggestion's messages are logged under (both already valid CHECK
+# values on backend/db/schema.py's interactions table).
+_LOGGED_SOURCE_FOR: dict[str, str] = {
+    SUGGESTION_SOURCE: LOGGED_MESSAGE_SOURCE,
+    GMAIL_SUGGESTION_SOURCE: GMAIL_LOGGED_MESSAGE_SOURCE,
+}
+# lead_suggestions.source -> the interactions.channel its messages were sent over.
+_CHANNEL_FOR: dict[str, str] = {
+    SUGGESTION_SOURCE: "linkedin",
+    GMAIL_SUGGESTION_SOURCE: GMAIL_CHANNEL,
+}
 
 
 class SuggestionNotFoundError(LookupError):
@@ -151,32 +189,34 @@ class ImportOutcome:
 
 
 def _message_fields(
-    message: dict[str, Any], contact_id: int, job_id: int | None
+    message: dict[str, Any], contact_id: int, job_id: int | None, *, channel: str, source: str
 ) -> dict[str, Any]:
     return {
         "contact_id": contact_id,
         "job_id": job_id,
         "occurred_at": message["sent_at"],
-        "channel": "linkedin",
+        "channel": channel,
         "direction": "outbound" if message["from_owner"] else "inbound",
         "kind": "message",
         "summary": (message.get("subject") or "")[:_MAX_SUBJECT_CHARS] or None,
         "body_html": sanitize_rich_text(plain_text_to_html(message.get("text") or "")),
-        "source": LOGGED_MESSAGE_SOURCE,
+        "source": source,
         "external_ref": message["external_ref"],
     }
 
 
 def _log_messages(
     repos: dict[str, Any], user_id: int, messages: list[dict[str, Any]],
-    contact_id: int, job_id: int | None, now_iso: str,
+    contact_id: int, job_id: int | None, now_iso: str, *, channel: str, source: str,
 ) -> int:
     """Log a conversation's messages on the contact (and lead); returns how many
     were new -- a message logged by an earlier import is skipped."""
     return sum(
         1
         for message in messages
-        if repos["interactions"].add_imported(user_id, _message_fields(message, contact_id, job_id), now_iso)
+        if repos["interactions"].add_imported(
+            user_id, _message_fields(message, contact_id, job_id, channel=channel, source=source), now_iso
+        )
     )
 
 
@@ -199,7 +239,10 @@ def import_conversations(
     for conversation in scan.candidates:
         _fold_captured_rows(user_id, repos, conversation)  # ai: claude-opus-5-5 | 2026-11-18
         contact = index.match(conversation)
-        stored, logged = _store_candidate(user_id, repos, conversation, contacts_verdict(contact), contact, now_iso)
+        stored, logged = _store_candidate(
+            user_id, repos, conversation, contacts_verdict(contact), contact, now_iso,
+            source=SUGGESTION_SOURCE, channel="linkedin",
+        )
         if stored["inserted"]:
             outcome.added += 1
         else:
@@ -209,9 +252,11 @@ def import_conversations(
 
 
 # ai: claude-opus-5-5 | 2026-11-11 -- the body of import_conversations' loop until 2026-11-18
+# ai: claude-sonnet-5 | 2026-12-04 -- source/channel are parameters, so this is
+# also import_recruiter_emails' storage step (recruiter lead tracking, phase 3).
 def _store_candidate(
     user_id: int, repos: dict[str, Any], candidate: SuggestionCandidate, verdict: Verdict,
-    contact: dict[str, Any] | None, now_iso: str,
+    contact: dict[str, Any] | None, now_iso: str, *, source: str, channel: str,
 ) -> tuple[dict[str, Any], int]:
     """Upsert one person's suggestion; for a person already accepted, also log any
     message not on their timeline yet. Returns the upsert's result and how many
@@ -220,7 +265,7 @@ def _store_candidate(
     stored = repos["lead_suggestions"].upsert(
         user_id,
         {
-            "source": SUGGESTION_SOURCE,
+            "source": source,
             "external_ref": candidate.ref,
             "status": verdict.status,
             "detection": verdict.detection,
@@ -238,8 +283,70 @@ def _store_candidate(
     )
     logged = 0
     if stored["status"] == "accepted" and stored["contact_id"] is not None:
-        logged = _log_messages(repos, user_id, messages, stored["contact_id"], stored["job_id"], now_iso)
+        logged = _log_messages(
+            repos, user_id, messages, stored["contact_id"], stored["job_id"], now_iso,
+            channel=channel, source=_LOGGED_SOURCE_FOR[source],
+        )
     return stored, logged
+
+
+# ai: claude-sonnet-5 | 2026-12-04
+def scan_gmail_recruiter_label(gmail: GmailClient, label_name: str, lookback_days: int) -> LabelScan:
+    """Fetch every message under *label_name* from the last *lookback_days* days
+    and group them into candidates. No DB connection is held during the Gmail
+    calls -- call this before opening one, mirroring how the LinkedIn import
+    route parses its upload before calling import_conversations()."""
+    stubs = gmail.list_messages_by_label(label_name, lookback_days)
+    if not stubs:
+        return LabelScan(candidates=[], message_count=0, thread_count=0)
+    owner_email = gmail.get_profile_email()
+    messages = []
+    for stub in stubs:
+        full = gmail.get_message(stub["id"])
+        subject, sender_header, body = GmailClient.extract_text(full)
+        messages.append(
+            labeled_message_from_gmail(
+                message_id=full["id"],
+                thread_id=full["threadId"],
+                internal_date_ms=full["internalDate"],
+                sender_header=sender_header,
+                subject=subject,
+                body_text=body,
+            )
+        )
+    return scan_labeled_messages(messages, owner_email)
+
+
+# ai: claude-sonnet-5 | 2026-12-04
+def _contact_by_email(user_id: int, repos: dict[str, Any], address: str) -> dict[str, Any] | None:
+    contact_id = repos["contact_emails"].find_contact_id(user_id, address)
+    return repos["contacts"].get_by_id(user_id, contact_id) if contact_id is not None else None
+
+
+# ai: claude-sonnet-5 | 2026-12-04
+def import_recruiter_emails(user_id: int, repos: dict[str, Any], scan: LabelScan, now_iso: str) -> ImportOutcome:
+    """Store one suggestion per sender, matched to Contacts by email address
+    instead of a LinkedIn profile (recruiter lead tracking, phase 3). Mirrors
+    import_conversations' loop; only the match and the stored source/channel
+    differ."""
+    outcome = ImportOutcome(
+        conversations=scan.thread_count,
+        candidates=sum(len(person.conversation_ids) for person in scan.candidates),
+        people=len(scan.candidates),
+        skipped=dict(scan.skipped),
+    )
+    for candidate in scan.candidates:
+        contact = _contact_by_email(user_id, repos, gmail_address_from_ref(candidate.ref))
+        stored, logged = _store_candidate(
+            user_id, repos, candidate, contacts_verdict(contact), contact, now_iso,
+            source=GMAIL_SUGGESTION_SOURCE, channel=GMAIL_CHANNEL,
+        )
+        if stored["inserted"]:
+            outcome.added += 1
+        else:
+            outcome.refreshed += 1
+        outcome.messages_logged += logged
+    return outcome
 
 
 # ai: claude-opus-5-5 | 2026-11-18
@@ -315,7 +422,9 @@ def capture_conversation(
     verdict = contacts_verdict(contact)
     if verdict.status != "suggested":
         verdict = Verdict("suggested", None, "Captured from LinkedIn")
-    stored, logged = _store_candidate(user_id, repos, candidate, verdict, contact, now_iso)
+    stored, logged = _store_candidate(
+        user_id, repos, candidate, verdict, contact, now_iso, source=SUGGESTION_SOURCE, channel="linkedin"
+    )
     return CaptureOutcome(
         suggestion_id=int(stored["id"]),
         status=stored["status"],
@@ -524,6 +633,9 @@ def accept_suggestion(
         job_id = choice.existing_job_id
         _attach_to_existing_lead(user_id, repos, job_id, contact_id, now_iso)
 
-    logged = _log_messages(repos, user_id, suggestion["messages"], contact_id, job_id, now_iso)
+    logged = _log_messages(
+        repos, user_id, suggestion["messages"], contact_id, job_id, now_iso,
+        channel=_CHANNEL_FOR[suggestion["source"]], source=_LOGGED_SOURCE_FOR[suggestion["source"]],
+    )
     repos["lead_suggestions"].mark_accepted(user_id, suggestion_id, contact_id, job_id, now_iso)
     return {"contact_id": contact_id, "job_id": job_id, "messages_logged": logged}

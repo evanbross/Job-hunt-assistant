@@ -259,6 +259,13 @@ SETTINGS: dict[str, SettingSpec] = {
         default=str(config.DEFAULT_MOVE_SUCCESSFULLY_PROCESSED_EMAILS).lower(),
         label="Move Scanned Emails", group="Email", input_type="checkbox",
     ),
+    # ai: claude-sonnet-5 | 2026-12-04 -- recruiter lead tracking, phase 3.
+    "recruiter_email_label": SettingSpec(
+        scope="user", is_secret=False, default=config.DEFAULT_RECRUITER_EMAIL_LABEL,
+        label="Recruiter Email Label", group="Email",
+        placeholder=config.DEFAULT_RECRUITER_EMAIL_LABEL,
+        help_text="Gmail label to apply to recruiter emails by hand; scanning it imports them as suggested leads.",
+    ),
     # ai: gpt-5 | 2026-10-04
     "career_scan_digest_enabled": SettingSpec(
         scope="user", is_secret=False, default="true",

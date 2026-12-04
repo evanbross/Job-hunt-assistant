@@ -1777,6 +1777,14 @@ def migrate_schema(conn: Any) -> None:
     # had no choice but to fall back to the firm's own name. NULL when the
     # scanner found no per-job company; callers fall back to site_name.
     cur.execute("ALTER TABLE career_scan_results ADD COLUMN IF NOT EXISTS company TEXT")
+    # ai: claude-sonnet-5 | 2026-12-04 -- recruiter lead tracking, phase 3: a second
+    # lead_suggestions source, for Gmail's labeled-inbox import alongside LinkedIn's.
+    if not _check_constraint_allows(cur, "lead_suggestions", "lead_suggestions_source_check", "gmail_recruiter_label"):
+        cur.execute("ALTER TABLE lead_suggestions DROP CONSTRAINT IF EXISTS lead_suggestions_source_check")
+        cur.execute(
+            "ALTER TABLE lead_suggestions ADD CONSTRAINT lead_suggestions_source_check"
+            " CHECK (source IN ('linkedin_messages', 'gmail_recruiter_label'))"
+        )
     conn.commit()
     _install_jobs_detail_revision_trigger(conn)  # ai: claude-opus-5-5 | 2026-11-19
     # ai: claude-opus-5-5 | 2026-11-16 -- one suggested lead per person, not per conversation
@@ -2605,22 +2613,25 @@ def create_tables(conn: Any) -> None:
             ON contact_email_addresses (contact_id) WHERE email_type = 'linkedin'
         """,
         # ai: claude-opus-5-5 | 2026-11-11
-        # Recruiter lead tracking, phase 2: conversations from an imported LinkedIn
-        # messages.csv that might be a recruiter reaching out, waiting for the user
+        # Recruiter lead tracking: conversations from an imported LinkedIn
+        # messages.csv (phase 2, source 'linkedin_messages') or a labeled Gmail
+        # inbox (phase 3, source 'gmail_recruiter_label', ai: claude-sonnet-5 |
+        # 2026-12-04) that might be a recruiter reaching out, waiting for the user
         # to accept (contact + logged messages, optionally a lead) or dismiss.
-        # One row per conversation (external_ref = LinkedIn's conversation id), so
-        # re-importing a newer export refreshes rows instead of duplicating them.
+        # One row per conversation (external_ref = LinkedIn's conversation id, or
+        # a Gmail message id), so re-importing/re-scanning refreshes rows instead
+        # of duplicating them.
         # status: 'unclassified' (not checked yet), 'suggested', 'not_recruiter'
         # (the AI or a Contacts decision ruled it out), 'accepted', 'dismissed'.
         # detection says what flagged it: a Contacts recruiter mark, a recruiter
         # title, or the AI. messages is the conversation, oldest first
         # (backend/leads/linkedin_messages.py's ExportMessage.as_json), kept so
-        # accepting needs no re-upload. Timestamps are UTC ISO 8601 text.
+        # accepting needs no re-upload/re-scan. Timestamps are UTC ISO 8601 text.
         """
         CREATE TABLE IF NOT EXISTS lead_suggestions (
             id                        SERIAL PRIMARY KEY,
             user_id                   INTEGER NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
-            source                    TEXT NOT NULL CHECK (source IN ('linkedin_messages')),
+            source                    TEXT NOT NULL CHECK (source IN ('linkedin_messages', 'gmail_recruiter_label')),
             external_ref              TEXT NOT NULL,
             status                    TEXT NOT NULL DEFAULT 'unclassified'
                 CHECK (status IN ('unclassified', 'suggested', 'not_recruiter', 'accepted', 'dismissed')),

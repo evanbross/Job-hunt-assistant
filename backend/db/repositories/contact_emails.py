@@ -107,6 +107,21 @@ class PostgresContactEmailRepository(_BaseRepo):
             (address, email_type, custom_label, email_id, user_id),
         )
 
+    # ai: claude-sonnet-5 | 2026-12-04 -- recruiter lead tracking, phase 3: match a
+    # Gmail sender to an existing contact by any of their typed addresses.
+    def find_contact_id(self, user_id: int, address: str) -> int | None:
+        """The contact (any type of address, ignoring case) holding *address*, or
+        None. At most one contact can hold a given address (the unique index on
+        (contact_id, lower(address)) only stops the same contact repeating it, so
+        this picks the lowest id on the rare chance two contacts share one)."""
+        cur = self._execute(
+            "SELECT contact_id FROM contact_email_addresses"
+            " WHERE user_id = %s AND lower(address) = lower(%s) ORDER BY contact_id LIMIT 1",
+            (user_id, address),
+        )
+        row = cur.fetchone()
+        return int(row["contact_id"]) if row else None
+
     def delete(self, user_id: int, email_id: int) -> bool:
         cur = self._execute(
             "DELETE FROM contact_email_addresses WHERE id = %s AND user_id = %s", (email_id, user_id)

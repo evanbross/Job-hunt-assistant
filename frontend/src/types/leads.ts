@@ -291,6 +291,21 @@ export interface MessagesImportResponse {
   check_started: boolean;
 }
 
+/** POST /api/lead-suggestions/gmail-recruiter-label (same ImportOutcome shape, different skip reasons). */
+export interface GmailRecruiterScanResponse {
+  conversations: number;
+  candidates: number;
+  /** The candidates' senders; one suggestion each (added + refreshed). */
+  people: number;
+  added: number;
+  refreshed: number;
+  messages_logged: number;
+  skipped: Partial<Record<"started_by_you" | "group" | "no_sender", number>>;
+  unreadable_rows: number;
+  waiting_for_ai: number;
+  check_started: boolean;
+}
+
 /** POST /api/lead-suggestions/<id>/accept body. */
 export interface AcceptSuggestionBody {
   lead: "none" | "new" | "existing";

@@ -14,7 +14,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SuggestedLeads from "./SuggestedLeads.tsx";
-import type { LeadSuggestion, LeadSuggestionsResponse, MessagesImportResponse } from "../../types/leads.ts";
+import type {
+  GmailRecruiterScanResponse,
+  LeadSuggestion,
+  LeadSuggestionsResponse,
+  MessagesImportResponse,
+} from "../../types/leads.ts";
 
 const SUGGESTION: LeadSuggestion = {
   id: 4,
@@ -53,6 +58,11 @@ const IMPORTED: MessagesImportResponse = {
   skipped: { started_by_you: 1 }, unreadable_rows: 0, waiting_for_ai: 2, check_started: true,
 };
 
+const GMAIL_SCANNED: GmailRecruiterScanResponse = {
+  conversations: 2, candidates: 2, people: 1, added: 1, refreshed: 0, messages_logged: 0,
+  skipped: { started_by_you: 1 }, unreadable_rows: 0, waiting_for_ai: 1, check_started: true,
+};
+
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status < 400, status, json: () => Promise.resolve(body) };
 }
@@ -72,6 +82,7 @@ describe("SuggestedLeads", () => {
         calls.push({ url, method, body });
         if (url.startsWith("/api/lead-suggestions?")) return Promise.resolve(jsonResponse(listing));
         if (url === "/api/lead-suggestions/linkedin-messages") return Promise.resolve(jsonResponse(IMPORTED, 201));
+        if (url === "/api/lead-suggestions/gmail-recruiter-label") return Promise.resolve(jsonResponse(GMAIL_SCANNED, 201));
         if (url === "/api/lead-suggestions/4/accept") {
           return Promise.resolve(jsonResponse({ contact_id: 9, job_id: 31, messages_logged: 2 }));
         }
@@ -146,5 +157,21 @@ describe("SuggestedLeads", () => {
     expect([form.get("active_within_days"), form.get("use_ai"), (form.get("file") as File).name]).toEqual([
       "180", "true", "export.zip",
     ]);
+  });
+
+  it("scans Gmail and says what happened", async () => {
+    render(<SuggestedLeads leads={[]} onAccepted={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Scan Gmail" }));
+    fireEvent.change(await screen.findByLabelText("Labeled emails from"), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Scan" }));
+
+    expect(await screen.findByText(/2 of 2 labeled threads could be someone reaching out, from 1 person/)).toBeInTheDocument();
+    expect(screen.getByText("Left out: 1 started by you.")).toBeInTheDocument();
+    expect(screen.getByText(/The AI is checking messages from 1 person now/)).toBeInTheDocument();
+    expect(calls.find((c) => c.url === "/api/lead-suggestions/gmail-recruiter-label")?.body).toEqual({
+      lookback_days: 90,
+      use_ai: true,
+    });
   });
 });

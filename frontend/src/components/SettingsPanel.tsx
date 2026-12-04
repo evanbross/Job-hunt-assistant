@@ -825,6 +825,11 @@ function EmailSourcesSection() {
       window.alert("Lookback days must be a number between 1 and 90.");
       return;
     }
+    const recruiterEmailLabel = String(cfg?.recruiter_email_label || "").trim();
+    if (!recruiterEmailLabel) {
+      window.alert("Recruiter email label cannot be empty.");
+      return;
+    }
 
     setConfigSaving(true);
     const res = await fetch("/api/config", {
@@ -834,6 +839,7 @@ function EmailSourcesSection() {
         email_lookback_days: lookbackDays,
         scanned_email_label: scannedEmailLabel,
         move_successfully_processed_emails: !!cfg?.move_successfully_processed_emails,
+        recruiter_email_label: recruiterEmailLabel,
       }),
     });
     const data: AppConfigResponse & ApiErrorBody = await res.json();
@@ -983,6 +989,17 @@ function EmailSourcesSection() {
                 })}
               />
             </div>
+            <label style={{ ...labelStyle, marginTop: "14px" }}>
+              Recruiter Email Label
+              <input
+                value={cfg.recruiter_email_label || ""}
+                onChange={(e) => setCfg({ ...cfg, recruiter_email_label: e.target.value })}
+                placeholder="Recruiter"
+              />
+              <span style={helpTextStyle}>
+                Gmail label to apply to recruiter emails by hand; "Scan Gmail" on the Leads tab reads it.
+              </span>
+            </label>
             <div style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
               <button className="btn-primary" onClick={saveConfig} disabled={configSaving}>
                 {configSaving ? "Saving..." : "Save Configuration"}

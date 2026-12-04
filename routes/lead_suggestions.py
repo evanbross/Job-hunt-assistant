@@ -7,10 +7,11 @@
 # Licensing inquiries: license@zombietech.biz
 # =============================================================================
 
-"""Suggested leads routes (recruiter lead tracking, phase 2): import a LinkedIn
-messages.csv, let the AI check the conversations Contacts can't rule on (a
-background task, one per account at a time), and accept, dismiss or restore each
-suggestion. See backend/leads/lead_suggestions.py for the flow."""
+"""Suggested leads routes: import a LinkedIn messages.csv (recruiter lead
+tracking, phase 2) or scan a labeled Gmail inbox (phase 3), let the AI check the
+conversations Contacts can't rule on (a background task, one per account at a
+time), and accept, dismiss or restore each suggestion. See
+backend/leads/lead_suggestions.py for the flow."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from typing import Annotated, Literal, get_args
 
 from flask import Blueprint, jsonify, request
 from flask.typing import ResponseReturnValue
+from googleapiclient.errors import HttpError
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -33,6 +35,7 @@ from pydantic import (
 from backend.active_tasks import get_active_tasks
 from backend.ai_provider import AIProviderError
 from backend.celery_app import celery_app
+from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.leads.lead_service import ContactNotFoundError, InvalidStageError
 from backend.leads.lead_suggestions import (
     AI_BATCH_SIZE,
@@ -42,12 +45,15 @@ from backend.leads.lead_suggestions import (
     accept_suggestion,
     classify_conversations,
     import_conversations,
+    import_recruiter_emails,
+    scan_gmail_recruiter_label,
 )
 from backend.leads.linkedin_messages import (
     MessagesFormatError,
     read_messages_upload,
     scan_export,
 )
+from backend.settings_service import get_setting
 from backend.task_progress import TaskProgress, run_status
 from backend.user_events import UserEventTopic, get_user_events
 from backend.utils.utils import (
@@ -179,6 +185,49 @@ def import_linkedin_messages() -> ResponseReturnValue:
     user_id = current_user_id()
     with get_repos() as repos:
         outcome = import_conversations(user_id, repos, scan, _now_iso())
+        repos["conn"].commit()
+        waiting = repos["lead_suggestions"].counts(user_id)["unclassified"]
+    check_started = form.use_ai and waiting > 0 and _start_check(user_id)
+    get_user_events().publish(user_id, UserEventTopic.LEAD_SUGGESTIONS)
+    return jsonify({**asdict(outcome), "waiting_for_ai": waiting, "check_started": check_started}), 201
+
+
+# ai: claude-sonnet-5 | 2026-12-04
+class GmailScanForm(BaseModel):
+    """The Gmail scan's body. lookback_days bounds the Gmail query itself, unlike
+    MessagesImportForm's active_within_days (a post-hoc filter over a static
+    export) -- so 0 isn't a valid "any time" here; pick a generous window instead."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lookback_days: Annotated[int, Field(ge=1, le=_MAX_ACTIVE_DAYS)] = _DEFAULT_ACTIVE_DAYS
+    use_ai: bool = True
+
+
+@lead_suggestions_bp.route("/lead-suggestions/gmail-recruiter-label", methods=["POST"])
+def import_gmail_recruiter_label() -> ResponseReturnValue:
+    """Scan Gmail for the configured recruiter label and import the messages it
+    finds the same way a LinkedIn messages.csv import does. Re-scanning an
+    overlapping window refreshes, never duplicates -- a message's external_ref is
+    its stable Gmail id."""
+    try:
+        form = GmailScanForm.model_validate(request.get_json(silent=True) or {})
+    except ValidationError as exc:
+        return invalid_request_response(exc)
+
+    user_id = current_user_id()
+    with get_repos(user_id) as repos:
+        label = get_setting("recruiter_email_label", user_id, repos)
+    try:
+        scan = scan_gmail_recruiter_label(GmailClient(user_id), label, form.lookback_days)
+    except NotAuthenticatedError as exc:
+        return jsonify({"error": str(exc)}), 401
+    except HttpError as exc:
+        logger.warning("Gmail recruiter-label scan failed for user %s: %s", user_id, exc)
+        return jsonify({"error": "Could not reach Gmail. Try again shortly."}), 502
+
+    with get_repos() as repos:
+        outcome = import_recruiter_emails(user_id, repos, scan, _now_iso())
         repos["conn"].commit()
         waiting = repos["lead_suggestions"].counts(user_id)["unclassified"]
     check_started = form.use_ai and waiting > 0 and _start_check(user_id)

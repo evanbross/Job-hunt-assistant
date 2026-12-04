@@ -286,6 +286,10 @@ DEFAULT_SCANNED_EMAIL_LABEL: str = os.getenv(
 DEFAULT_MOVE_SUCCESSFULLY_PROCESSED_EMAILS: bool = os.getenv(
     "MOVE_SUCCESSFULLY_PROCESSED_EMAILS", "false"
 ).strip().lower() in {"1", "true", "yes", "on"}
+# ai: claude-sonnet-5 | 2026-12-04 -- recruiter lead tracking, phase 3: the Gmail
+# label a user applies to recruiter emails by hand, read alongside LinkedIn's
+# messages.csv import into the same suggested-leads inbox.
+DEFAULT_RECRUITER_EMAIL_LABEL: str = os.getenv("RECRUITER_EMAIL_LABEL", "Recruiter")
 # Minimum fit score (0-100) for a board-search result to be inserted into the DB.
 # Jobs scoring below this are silently discarded.
 BOARD_SEARCH_MIN_SCORE: int = int(os.getenv("BOARD_SEARCH_MIN_SCORE", "40"))
