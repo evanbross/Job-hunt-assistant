@@ -37,6 +37,7 @@ describe("reporting a redirect to a foreign domain", () => {
       url: "https://www.linkedin.com/jobs/search-results/?start=250",
       purpose: "import",
       source_id: 12,
+      origin: "career_site",
       retry_count: 0,
     });
     env.fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
@@ -55,7 +56,11 @@ describe("reporting a redirect to a foreign domain", () => {
     expect(ctx.chrome.scripting.executeScript).not.toHaveBeenCalled();
   });
 
-  it("leaves the tab open for a manual/email-triggered capture (no source_id)", async () => {
+  // ai: claude-sonnet-5 | 2026-12-04 -- an email scan is unattended too (see
+  // background.js's isUnattendedOrigin), so it now gets the same report+close
+  // treatment as an automatic_browser capture instead of being left open --
+  // reported live: it was accumulating open tabs the user wasn't watching.
+  it("reports and closes the tab for an email-scan-triggered capture", async () => {
     const env = new MockChromeEnvironment();
     const ctx = await env.loadBackgroundScript();
     await openQueuedTab(env, ctx, {
@@ -63,6 +68,30 @@ describe("reporting a redirect to a foreign domain", () => {
       url: "https://jobs.example.com/posting/42",
       purpose: "import",
       source_id: null,
+      origin: "email_scan",
+      retry_count: 0,
+    });
+    env.fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
+
+    // A genuinely foreign-domain redirect -- e.g. an SSO login provider.
+    ctx.fireTabsUpdated(TAB_ID, { status: "complete" }, { url: "https://accounts.example-sso.com/login" });
+    await flushAsync();
+
+    const call = captureFailedCall(env.fetchMock);
+    expect(call).toBeTruthy();
+    expect(JSON.parse(call[1].body).needs_login).toBe(true);
+    expect(ctx.chrome.tabs.remove).toHaveBeenCalledWith(TAB_ID);
+  });
+
+  it("leaves the tab open for a genuinely manual capture (the user queued it themselves)", async () => {
+    const env = new MockChromeEnvironment();
+    const ctx = await env.loadBackgroundScript();
+    await openQueuedTab(env, ctx, {
+      id: 903,
+      url: "https://jobs.example.com/posting/42",
+      purpose: "import",
+      source_id: null,
+      origin: "manual",
       retry_count: 0,
     });
 
@@ -89,6 +118,7 @@ describe("reporting a redirect to a foreign domain", () => {
       url: "https://click.email-tracker.example/r/abc123",
       purpose: "import",
       source_id: null,
+      origin: "email_scan",
       retry_count: 0,
     });
 
@@ -109,6 +139,7 @@ describe("reporting a redirect to a foreign domain", () => {
       url: "https://click.email-tracker.example/r/def456",
       purpose: "import",
       source_id: 12,
+      origin: "career_site",
       retry_count: 0,
     });
 

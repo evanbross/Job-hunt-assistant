@@ -377,13 +377,19 @@ async function pollQueue() {
       // logged-in session — they don't need foreground interaction, so load them in a
       // background tab rather than stealing focus like the import/JD-capture queue does.
       const purpose = item.purpose || 'import';
-      // ai: claude-sonnet-5 | 2026-11-27 -- an automatic_browser career-site capture
-      // (source_id set — see enqueue_for_source) is just as unattended as a closed-req
-      // check: triggerQueueCapture() below auto-injects content.js and posts the
-      // result with no user action needed. Without this, a LinkedIn search source
-      // stuck retrying every scheduler tick (see browser_capture_queue.py's
-      // claim_pending comment) stole the user's foreground tab repeatedly.
-      const isAutomaticBrowserCapture = item.source_id != null;
+      // ai: claude-sonnet-5 | 2026-12-04 -- item.origin (CaptureQueueOrigin on the
+      // backend) says *why* a URL was queued. Every origin except 'manual' is a
+      // backend-triggered capture nobody is watching -- a scheduled email scan,
+      // a career-site source, a JD refresh, an import repair, or a status check
+      // -- triggerQueueCapture() below auto-injects content.js and posts the
+      // result with no user action needed, exactly like a closed-req check.
+      // Falls back to the old (pre-2026-10-14) "attended" assumption when origin
+      // is missing or blank, which only ancient legacy rows can still be.
+      // Replaces the narrower source_id-only check (an automatic_browser
+      // career-site capture): reported live, an email scan's JD-less-job
+      // captures (origin 'email_scan') were stealing the user's foreground tab
+      // on every scan even though nothing needed the user's attention.
+      const isUnattendedOrigin = Boolean(item.origin) && item.origin !== 'manual';
       // ai: claude-sonnet-5 | 2026-07-12
       // Wellfound is the exception: confirmed via captured HTML that its job-detail
       // panel never renders in a background tab at all (not just slowly) — Chrome
@@ -391,7 +397,7 @@ async function pollQueue() {
       // and the panel's fetch-then-render depends on that pipeline. LinkedIn/WTTJ's
       // banners don't hit this, so only Wellfound needs the brief focus-steal.
       const isBackground =
-        (purpose === 'closed_req' || isAutomaticBrowserCapture) && !item.url.includes('wellfound.com');
+        (purpose === 'closed_req' || isUnattendedOrigin) && !item.url.includes('wellfound.com');
       // ai: claude-sonnet-4-6 | 2026-06-22
       // Capture the active tab before opening the queue tab so we can restore focus
       // to it (i.e. the JHA tab) after the capture is done.
@@ -408,6 +414,11 @@ async function pollQueue() {
             purpose,
             jobId: item.job_id ?? null,
             sourceId: item.source_id ?? null,
+            // ai: claude-sonnet-5 | 2026-12-04 -- whether this capture is unattended
+            // (see isUnattendedOrigin above), for the login-wall check below -- kept
+            // apart from isBackground since Wellfound is unattended but still opens
+            // in the foreground.
+            unattended: isUnattendedOrigin,
             // ai: claude-sonnet-5 | 2026-11-29 -- the exact attempt claim_pending()
             // just handed out: a later capture-failed report echoes these back so
             // the backend can act on this exact row/attempt instead of resolving a
@@ -470,7 +481,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // email's tracking/redirect link, or an ATS's vanity "apply" domain
   // forwarding to its real careers site -- both land on a fully-loaded job
   // page with nothing to sign into. Confirmed live: a batch of email-imported
-  // jobs left dozens of tabs open forever (the no-source_id branch below just
+  // jobs left dozens of tabs open forever (the manual-only branch below just
   // stops and never revisits them), while an automatic_browser capture hitting
   // the same kind of redirect got immediately reported as "needs login" and
   // its tab closed -- in both cases despite the page having loaded real job
@@ -484,16 +495,17 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     expectedHost && actualHost && _registeredDomain(expectedHost) !== _registeredDomain(actualHost);
   // ai: claude-sonnet-4-6 | 2026-06-21
   if (crossedToForeignDomain && _looksLikeLoginUrl(tab.url || '')) {
-    // ai: claude-sonnet-5 | 2026-11-27 -- an automatic_browser career-site capture
-    // (source_id set) is fully unattended -- a background tab nobody is watching
-    // (see pollQueue's isBackground). Leaving it open hoping the user notices and
-    // logs in just leaves an invisible tab open forever while the scheduler keeps
-    // re-queuing the same doomed capture every tick. Report it and stop retrying
-    // until the user resolves it (the app's "Career Sites Ready to Scan" banner).
-    // A manual/email-triggered capture (no source_id) is something the user is
-    // likely watching right now -- keep the original behavior of leaving its tab
+    // ai: claude-sonnet-5 | 2026-12-04 -- any unattended capture (see
+    // pollQueue's isUnattendedOrigin; not just an automatic_browser one) is a
+    // tab nobody is watching, including a backgrounded email scan or JD
+    // refresh. Leaving it open hoping the user notices and logs in just
+    // leaves an invisible tab open forever while the scheduler keeps
+    // re-queuing the same doomed capture every tick. Report it and stop
+    // retrying until the user resolves it. A genuinely manual capture (the
+    // user added a URL to the queue themselves) is something they're likely
+    // watching right now -- keep the original behavior of leaving its tab
     // open so they can sign in immediately.
-    if (info.sourceId != null) {
+    if (info.unattended) {
       reportCaptureFailure(
         info.queueId,
         info.attempt,

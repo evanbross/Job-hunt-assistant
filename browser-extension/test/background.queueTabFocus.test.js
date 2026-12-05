@@ -8,11 +8,14 @@
  */
 
 // ai: claude-sonnet-5 | 2026-11-27
-// pollQueue()'s choice of active vs. background tab for a queued capture. An
-// automatic_browser career-site capture (source_id set) is just as unattended
-// as a closed-req check, so it must not steal the user's foreground tab --
-// confirmed live: a LinkedIn source stuck retrying every scheduler tick (see
-// browser_capture_queue.py's claim_pending comment) was doing exactly that.
+// pollQueue()'s choice of active vs. background tab for a queued capture.
+// ai: claude-sonnet-5 | 2026-12-04 -- widened from only an automatic_browser
+// career-site capture (source_id set) to every unattended item.origin
+// (CaptureQueueOrigin on the backend) except 'manual' -- confirmed live, an
+// email scan's JD-less-job captures (origin 'email_scan') were stealing the
+// user's foreground tab on every scan the same way a stuck LinkedIn
+// career-site source once did (see browser_capture_queue.py's claim_pending
+// comment).
 import { describe, expect, it } from "vitest";
 import { MockChromeEnvironment } from "./chromeMock.js";
 
@@ -31,11 +34,32 @@ describe("pollQueue tab focus", () => {
       url: "https://www.linkedin.com/jobs/search/?keywords=engineer",
       purpose: "import",
       source_id: 12,
+      origin: "career_site",
     });
     expect(created).toMatchObject({ active: false });
   });
 
-  it("still steals focus for a plain (non-queue-origin) import capture", async () => {
+  it("opens an email scan's JD-less-job capture in the background", async () => {
+    const created = await pollQueueWith({
+      url: "https://example.com/jobs/123",
+      purpose: "import",
+      source_id: null,
+      origin: "email_scan",
+    });
+    expect(created).toMatchObject({ active: false });
+  });
+
+  it("still steals focus for a manually-queued import capture", async () => {
+    const created = await pollQueueWith({
+      url: "https://example.com/jobs/123",
+      purpose: "import",
+      source_id: null,
+      origin: "manual",
+    });
+    expect(created).toMatchObject({ active: true });
+  });
+
+  it("steals focus when origin is missing (ancient pre-origin-tracking row)", async () => {
     const created = await pollQueueWith({
       url: "https://example.com/jobs/123",
       purpose: "import",
@@ -44,11 +68,12 @@ describe("pollQueue tab focus", () => {
     expect(created).toMatchObject({ active: true });
   });
 
-  it("keeps the Wellfound exception even for an automatic_browser capture", async () => {
+  it("keeps the Wellfound exception even for an unattended capture", async () => {
     const created = await pollQueueWith({
       url: "https://wellfound.com/jobs/999-engineer",
       purpose: "import",
       source_id: 12,
+      origin: "career_site",
     });
     expect(created).toMatchObject({ active: true });
   });
@@ -59,6 +84,7 @@ describe("pollQueue tab focus", () => {
       purpose: "closed_req",
       job_id: 5,
       source_id: null,
+      origin: "status_check",
     });
     expect(created).toMatchObject({ active: false });
   });

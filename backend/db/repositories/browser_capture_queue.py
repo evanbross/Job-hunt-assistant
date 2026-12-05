@@ -252,7 +252,12 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             # that no longer matches -- because this row already finished, or
             # the stale-processing sweep above already reclaimed it as a new
             # attempt -- is recognized as stale instead of acted on.
-            " RETURNING id, url, site_name, purpose, job_id, source_id, retry_count",
+            # ai: claude-sonnet-5 | 2026-12-04 -- origin (CaptureQueueOrigin) lets
+            # the extension tell an unattended backend-triggered capture (email
+            # scan, career-site source, refresh, repair, status check) from a
+            # manual one and background it instead of stealing focus -- see
+            # background.js's pollQueue().
+            " RETURNING id, url, site_name, purpose, job_id, source_id, origin, retry_count",
             (now, user_id, limit),
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
