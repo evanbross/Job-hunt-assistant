@@ -31,7 +31,10 @@ import config
 from backend.contacts.contact_emails import ContactEmailInput
 from backend.contacts.contact_identity import contact_identity_columns
 from backend.settings_service import get_setting, get_setting_int
-from backend.utils.stage_status_normalization import effective_application_status
+from backend.utils.stage_status_normalization import (
+    effective_application_status,
+    is_terminal_stage_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +174,7 @@ class LeadService:
         """Every lead with its effective stage, whether that stage is terminal
         (closed), days since anything happened and whether that makes it stale,
         whether its follow-up date has come, and so whether it needs attention."""
-        terminal = {s["key"] for s in self._stage_catalog() if s["is_terminal"]}
+        terminal_keys = self._repos["stage_statuses"].terminal_keys()
         today = rules.today
         leads = []
         for row in self._repos["leads"].list_leads(user_id):
@@ -190,7 +193,7 @@ class LeadService:
             ]
             last_activity = max(activity) if activity else None
             idle_days = (today - last_activity).days if last_activity else None
-            is_closed = stage in terminal
+            is_closed = is_terminal_stage_status(stage, terminal_keys)
             is_stale = not is_closed and idle_days is not None and idle_days > rules.stale_after_days
             # ai: claude-opus-5-5 | 2026-11-18
             follow_up = _activity_date(row["next_follow_up"])

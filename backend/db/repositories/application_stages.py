@@ -127,3 +127,12 @@ class PostgresApplicationStageStatusRepository(_BaseRepo):
             "SELECT * FROM application_stage_statuses ORDER BY sort_order ASC, key ASC"
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
+
+    # ai: claude-sonnet-5 | 2026-12-06
+    def terminal_keys(self) -> frozenset[str]:
+        """The catalog keys whose is_terminal flag is set -- i.e. the canonical
+        statuses that end an application's active lifecycle. is_terminal is
+        authoritative in the database (see schema.py's SEED_STAGE_STATUSES);
+        callers pass this into stage_status_normalization.is_terminal_stage_status()
+        rather than hardcoding a parallel copy of the terminal set."""
+        return frozenset(row["key"] for row in self.get_all() if row["is_terminal"])

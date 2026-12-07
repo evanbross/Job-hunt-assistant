@@ -88,6 +88,21 @@ def normalize_stage_status(raw_status: object) -> str:
     return _STAGE_STATUS_ALIASES.get(normalized, normalized)
 
 
+# ai: claude-sonnet-5 | 2026-12-06
+def is_terminal_stage_status(raw_status: object, terminal_keys: frozenset[str] | set[str]) -> bool:
+    """True if *raw_status* (new or legacy/free-text) normalizes to one of
+    *terminal_keys* -- a status that ends an application's active lifecycle.
+
+    *terminal_keys* is not hardcoded here: application_stage_statuses.is_terminal
+    in the database is the authoritative source for which canonical statuses are
+    terminal (see schema.py's SEED_STAGE_STATUSES). This module stays a leaf
+    module with no project imports (see its own docstring), so callers fetch
+    terminal_keys themselves, e.g. from
+    PostgresApplicationStageStatusRepository.terminal_keys(), and pass it in.
+    """
+    return normalize_stage_status(raw_status) in terminal_keys
+
+
 # ai: claude-sonnet-5 | 2026-10-19
 def effective_application_status(job_status: object, stages: list[dict] | None) -> str:
     """The status a user should see as "where this application currently

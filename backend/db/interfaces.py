@@ -207,6 +207,7 @@ class IApplicationStageRepository(Protocol):
 @runtime_checkable
 class IApplicationStageStatusRepository(Protocol):
     def get_all(self) -> list[dict[str, Any]]: ...
+    def terminal_keys(self) -> frozenset[str]: ...
 
 
 @runtime_checkable

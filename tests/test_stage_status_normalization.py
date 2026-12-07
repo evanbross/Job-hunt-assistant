@@ -11,7 +11,8 @@
 import pytest
 
 from backend.db import get_connection
-from backend.utils.stage_status_normalization import normalize_stage_status
+from backend.db.repositories.application_stages import PostgresApplicationStageStatusRepository
+from backend.utils.stage_status_normalization import is_terminal_stage_status, normalize_stage_status
 
 
 @pytest.mark.parametrize(
@@ -48,3 +49,53 @@ def test_every_seeded_label_normalizes_to_its_own_key(pg_dsn: str) -> None:
     assert rows
     for row in rows:
         assert normalize_stage_status(row["label"]) == row["key"]
+
+
+# ai: claude-sonnet-5 | 2026-12-06
+_FAKE_TERMINAL_KEYS = frozenset({"rejected", "ghosted", "job_filled"})
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("rejected", True),
+        ("Rejected", True),
+        ("employer_rejected", True),  # legacy alias -> rejected
+        ("ghosted", True),
+        ("job_filled", True),
+        ("job_was_filled", True),  # legacy alias -> job_filled
+        ("filled", True),
+        ("Job Was Filled", True),
+        ("applied", False),
+        ("interview_1", False),
+        ("waiting_call", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_is_terminal_stage_status(raw: object, expected: bool) -> None:
+    assert is_terminal_stage_status(raw, _FAKE_TERMINAL_KEYS) is expected
+
+
+def test_is_terminal_stage_status_uses_the_given_terminal_keys_not_a_hardcoded_set() -> None:
+    """terminal_keys is supplied by the caller (from the DB), not baked into
+    this function -- it must not fall back to any built-in notion of which
+    statuses are terminal."""
+    assert is_terminal_stage_status("rejected", frozenset()) is False
+    assert is_terminal_stage_status("applied", frozenset({"applied"})) is True
+
+
+def test_is_terminal_stage_status_matches_the_real_catalogs_is_terminal_flag(pg_dsn: str) -> None:
+    """application_stage_statuses.is_terminal is authoritative (schema.py's
+    SEED_STAGE_STATUSES); every seeded key must classify the same way through
+    is_terminal_stage_status() paired with terminal_keys()."""
+    conn = get_connection(pg_dsn)
+    try:
+        repo = PostgresApplicationStageStatusRepository(conn)
+        rows = repo.get_all()
+        terminal_keys = repo.terminal_keys()
+    finally:
+        conn.close()
+    assert rows
+    for row in rows:
+        assert is_terminal_stage_status(row["key"], terminal_keys) == bool(row["is_terminal"])
