@@ -261,6 +261,15 @@ Neon-backed install currently needs.
         (`backend/job_queue_company_summary.py`, `count_by_company()`),
         covered by `tests/test_job_queue_listing.py`.
 
+## Performance
+
+- [ ] **Browser-extension job import is slow during de-dupe/matching.** Noted
+      2026-12-07: importing a capture from the extension spends a long time in
+      the de-dupe (same-URL/same-posting matching, `job_sightings`) and company
+      matching (`normalize_company_name`/company-alias resolution) steps.
+      Needs profiling to find the actual hot spot (likely per-job queries
+      instead of a batched lookup) before picking a fix.
+
 ## Data quality / known issues
 
 - [x] **Repeat captures are sightings, not second job rows.** Done 2026-11-15
