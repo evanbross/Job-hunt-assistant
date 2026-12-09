@@ -129,7 +129,15 @@
 
   // ─── Page Detection ────────────────────────────────────────────────────────
 
-  async function detectPage() {
+  // ai: claude-opus-5-5 | 2026-12-08 -- typeOnly
+  // typeOnly: the caller needs only page.type (buildPayload, the context-menu
+  // flow), not the popup's "N jobs" count. On a generic board the full count walks
+  // every page (Lockheed Martin's Eightfold board: ~19 "Next jobs" clicks), and
+  // buildPayload used to repeat that whole walk before every capture just to learn
+  // "smartGeneric" -- which only needs 2 job links. The popup's probe
+  // (window.__jhaDetectPage) passes nothing, so it still gets the full count.
+  async function detectPage({ typeOnly = false } = {}) {
+    const smartCountLimit = typeOnly ? 2 : Infinity;
     const host = location.hostname;
     const path = location.pathname;
 
@@ -504,7 +512,7 @@
       // path instead of the wrong, unfiltered total.
       const visibleTotal = phenomVisibleTotal();
       if (visibleTotal != null && visibleTotal !== total) {
-        const smartCount = visibleTotal || await countSmartGenericJobs();
+        const smartCount = visibleTotal || await countSmartGenericJobs(smartCountLimit);
         return {
           site: company,
           type: 'smartGeneric',
@@ -560,6 +568,29 @@
         captureModes: ['detail', 'list'],
         secondsPerJob: CLERA_SECONDS_PER_JOB,
       };
+    }
+
+    // ai: claude-opus-5-5 | 2026-12-08
+    // Eightfold career sites (<company>.eightfold.ai/careers -- Lockheed Martin's,
+    // found live 2026-12-08 with 190 "matches"). The generic link scan can't page
+    // this one: its "Next jobs" button replaces the 10-job list in place (the
+    // popup's count clicked through every page and left the tab on the last one,
+    // so a capture started from the worst matches), and a "similar jobs" sidebar
+    // with its own "Next similar jobs" button mixed into the links. The page's own
+    // search API gives the real total and the jobs in its sort order without
+    // touching the tab. See buildEightfoldListPayload.
+    if (isEightfoldSearchPage()) {
+      const firstPage = await fetchEightfoldSearchPage(0);
+      if (firstPage) {
+        return {
+          site: eightfoldCompany(),
+          type: 'eightfoldSplit',
+          jobCount: firstPage.count,
+          description: `${firstPage.count} jobs found — fetches full descriptions, or just the job shown on the right`,
+          captureModes: selectedEightfoldPositionId() ? ['list', 'detail'] : ['list'],
+          secondsPerJob: EIGHTFOLD_SECONDS_PER_JOB,
+        };
+      }
     }
 
     // ai: claude-fable-5 | 2026-07-13
@@ -646,7 +677,7 @@
     }
 
     // Generic fallback: scan for job-shaped links before giving up on counting.
-    const smartCount = await countSmartGenericJobs();
+    const smartCount = await countSmartGenericJobs(smartCountLimit);
     if (smartCount >= 2) {
       return { site: location.hostname, type: 'smartGeneric', jobCount: smartCount, description: `${smartCount} jobs detected` };
     }
@@ -722,7 +753,8 @@
   // Jobs" estimate reflects what a send will actually capture (see
   // paginateSmartGeneric's comment) rather than a number that looks plausible
   // but silently undercounts a site needing more than one page/scroll.
-  async function countSmartGenericJobs() {
+  // ai: claude-opus-5-5 | 2026-12-08 -- limit: stop paging once the count reaches it
+  async function countSmartGenericJobs(limit = Infinity) {
     const seen = new Set();
     // root overrides the default -- see buildSmartGenericPayload's matching
     // collectJobLinks for why (paginateSmartGeneric's fetch-based path).
@@ -730,7 +762,7 @@
       collectJobLinkAnchors(root).forEach(({ u }) => seen.add(u.origin + u.pathname));
     }
     collectOnce();
-    await paginateSmartGeneric(() => document, collectOnce, () => seen.size);
+    await paginateSmartGeneric(() => document, collectOnce, () => seen.size, limit);
     // The current page counts as a job too when it is one — see the matching
     // self-inclusion in buildSmartGenericPayload().
     try {
@@ -3170,7 +3202,7 @@
   // loaded on screen and says so.
   // ai: claude-opus-5-5 | 2026-11-02 — options.maxJobs added
   async function buildCleraListPayload(options = {}) {
-    const limit = Number.isInteger(options.maxJobs) && options.maxJobs > 0 ? options.maxJobs : Infinity;
+    const limit = maxJobsLimit(options); // ai: claude-opus-5-5 | 2026-12-08 -- shared with buildPayload's cap
     const listing = await listCleraJobs(limit);
     let items = listing.listed;
     if (items.length === 0) {
@@ -3195,6 +3227,124 @@
       warning = `Captured ${jobs.length} of the ${expected} jobs requested`
         + (listing.problem ? ` (${listing.problem}). Reload this page and try again.` : '.');
     }
+    return { payload: JSON.stringify({ jobs, source: { url: location.href } }), warning };
+  }
+
+  // ─── Eightfold ──────────────────────────────────────────────────────────────
+  // ai: claude-opus-5-5 | 2026-12-08
+  // Both endpoints are the ones the page itself calls (confirmed live on
+  // lockheedmartin.eightfold.ai): /api/pcsx/search takes the page's own query
+  // string (domain, location, sort_by, filter_*) plus start, and answers
+  // {data: {count, positions: [10 jobs]}}; /api/pcsx/position_details answers
+  // {data: {name, locations, jobDescription (HTML), publicUrl, ...}}. The older
+  // /api/apply/v2/jobs endpoint answers 403 there.
+  const EIGHTFOLD_SECONDS_PER_JOB = 0.5;
+  const _EIGHTFOLD_MAX_SEARCH_PAGES = 100;
+
+  function isEightfoldSearchPage() {
+    return location.hostname.endsWith('.eightfold.ai') && /^\/careers\/?$/.test(location.pathname);
+  }
+
+  // The job open on the right of the split view.
+  function selectedEightfoldPositionId() {
+    return new URLSearchParams(location.search).get('pid');
+  }
+
+  function eightfoldDomain() {
+    return new URLSearchParams(location.search).get('domain') || '';
+  }
+
+  // The page title reads "Careers at Lockheed Martin | Lockheed Martin".
+  function eightfoldCompany() {
+    const match = document.title.match(/^Careers at (.+?)\s*(?:\||$)/i);
+    return match ? match[1].trim() : companyFromHostname();
+  }
+
+  async function fetchEightfoldData(apiPath, params) {
+    try {
+      const res = await fetch(`${location.origin}${apiPath}?${params}`, { headers: { Accept: 'application/json' } });
+      if (!res.ok) return null;
+      const body = await res.json();
+      return body?.data ?? null;
+    } catch {
+      return null; // network error or a non-JSON answer -- callers treat it as "not available"
+    }
+  }
+
+  async function fetchEightfoldSearchPage(start) {
+    const params = new URLSearchParams(location.search);
+    params.delete('pid');
+    params.set('start', String(start));
+    const data = await fetchEightfoldData('/api/pcsx/search', params);
+    if (!Array.isArray(data?.positions)) return null;
+    return { positions: data.positions, count: Number(data.count) || data.positions.length };
+  }
+
+  function fetchEightfoldPosition(positionId) {
+    const params = new URLSearchParams({ position_id: String(positionId), domain: eightfoldDomain() });
+    return fetchEightfoldData('/api/pcsx/position_details', params);
+  }
+
+  // position: a search result; details: its position_details answer, or null when
+  // that fetch failed (the job is still sent, with its search-card fields only).
+  function eightfoldJobEntry(position, details, company) {
+    const job = { ...position, ...(details || {}) };
+    const url = job.publicUrl || `${location.origin}/careers/job/${job.id}`;
+    const title = job.name || '';
+    const locations = (job.locations || []).filter(Boolean).join('; ');
+    const description = job.jobDescription ? htmlToText(job.jobDescription) : '';
+    const lines = [
+      title,
+      company && `Company: ${company}`,
+      `URL: ${url}`,
+      locations && `Location: ${locations}`,
+      job.workLocationOption && `Work Location: ${job.workLocationOption}`,
+      job.department && `Department: ${job.department}`,
+      job.displayJobId && `Job ID: ${job.displayJobId}`,
+      description && `\n${description}`,
+    ].filter(Boolean);
+    return { url, job_title: title, company, listing_text: lines.join('\n') };
+  }
+
+  async function buildEightfoldDetailPayload() {
+    const positionId = selectedEightfoldPositionId();
+    const details = positionId ? await fetchEightfoldPosition(positionId) : null;
+    if (!details) throw new Error('Could not load the selected job from Eightfold. Click the job in the list and try again.');
+    return JSON.stringify({ jobs: [eightfoldJobEntry(details, details, eightfoldCompany())], source: { url: location.href } });
+  }
+
+  // Lists the search through the API in the site's order (best match first on a
+  // "match" sort), stopping at the first options.maxJobs, then fetches each job's
+  // full description.
+  async function buildEightfoldListPayload(options = {}) {
+    const limit = maxJobsLimit(options);
+    const listed = [];
+    let total = null;
+    for (let page = 0; page < _EIGHTFOLD_MAX_SEARCH_PAGES && listed.length < limit; page++) {
+      sendProgress(`Listing jobs... (${listed.length} so far)`, undefined);
+      const result = await fetchEightfoldSearchPage(listed.length);
+      if (!result || result.positions.length === 0) break;
+      total ??= result.count;
+      listed.push(...result.positions);
+      if (listed.length >= total) break;
+    }
+    const items = listed.slice(0, limit);
+    if (items.length === 0) {
+      throw new Error("Couldn't list this search through Eightfold's API. Reload the page and try again.");
+    }
+
+    const company = eightfoldCompany();
+    const jobs = [];
+    let missingDescriptions = 0;
+    for (let i = 0; i < items.length; i++) {
+      sendProgress(`Fetching job details... (${i + 1}/${items.length})`, (i + 1) / items.length);
+      const details = await fetchEightfoldPosition(items[i].id);
+      if (!details?.jobDescription) missingDescriptions++;
+      jobs.push(eightfoldJobEntry(items[i], details, company));
+    }
+    const warning = missingDescriptions
+      ? `${missingDescriptions} of ${jobs.length} jobs couldn't load their full description and will be sent with only their title and location.`
+      : null;
     return { payload: JSON.stringify({ jobs, source: { url: location.href } }), warning };
   }
 
@@ -3765,7 +3915,10 @@
   // promise and what actually gets sent can diverge wildly, and a detection
   // failure on a new site hides behind a plausible-looking small number
   // instead of surfacing immediately.
-  async function paginateSmartGeneric(getLinkRoot, collectOnce, currentCount) {
+  // ai: claude-opus-5-5 | 2026-12-08 -- limit: stop paging once this many jobs are in
+  // hand (the popup's "Capture the first N"), instead of walking up to 20 pages of a
+  // 190-job board only for buildPayload to keep the first 50. Infinity = no limit.
+  async function paginateSmartGeneric(getLinkRoot, collectOnce, currentCount, limit = Infinity) {
     let scrollStallCount = 0;
     // ai: claude-sonnet-5 | 2026-11-28
     // Once a site's "next" turns out to be a fetchable (not clickable) link
@@ -3780,6 +3933,7 @@
 
     for (let page = 1; page < _SMART_GENERIC_MAX_PAGES; page++) {
       const prevCount = currentCount();
+      if (prevCount >= limit) break; // ai: claude-opus-5-5 | 2026-12-08
       const nextHref = findNextPageHref(fetchDoc || document, fetchBaseUrl);
 
       if (nextHref) {
@@ -3828,7 +3982,8 @@
   // rather than an element because a React results list can be replaced
   // wholesale when the next page renders. company, when the caller already
   // knows it, saves the backend an LLM call to guess it from each card.
-  async function buildSmartGenericPayload({ getLinkRoot = () => document, company = '' } = {}) {
+  // ai: claude-opus-5-5 | 2026-12-08 -- maxJobs: see paginateSmartGeneric's limit
+  async function buildSmartGenericPayload({ getLinkRoot = () => document, company = '', maxJobs = Infinity } = {}) {
     const seen = new Set();
     const jobs = [];
 
@@ -3874,7 +4029,7 @@
     }
 
     collectJobLinks();
-    await paginateSmartGeneric(getLinkRoot, collectJobLinks, () => jobs.length);
+    await paginateSmartGeneric(getLinkRoot, collectJobLinks, () => jobs.length, maxJobs);
 
     // ai: claude-sonnet-4-6 | 2026-07-09
     // The currently-open page can itself be a job posting (e.g. a job detail
@@ -4411,7 +4566,7 @@
   }
 
   async function buildPayload(options = {}) {
-    const page = await detectPage();
+    const page = await detectPage({ typeOnly: true }); // ai: claude-opus-5-5 | 2026-12-08
     let payload;
     let warning = null;
     switch (page.type) {
@@ -4445,6 +4600,14 @@
           ({ payload, warning } = await buildCleraListPayload(options));
         } else {
           payload = await buildCleraDetailPayload();
+        }
+        break;
+      // ai: claude-opus-5-5 | 2026-12-08
+      case 'eightfoldSplit':
+        if (options.captureMode === 'detail') {
+          payload = await buildEightfoldDetailPayload();
+        } else {
+          ({ payload, warning } = await buildEightfoldListPayload(options));
         }
         break;
       case 'jibeJob':          payload = buildJibeJobPayload(); break;
@@ -4514,7 +4677,7 @@
         warning = listCaptureWarning(payload, page.jobCount);
         break;
       case 'smartGeneric':
-        payload = await buildSmartGenericPayload();
+        payload = await buildSmartGenericPayload({ maxJobs: maxJobsLimit(options) }); // ai: claude-opus-5-5 | 2026-12-08
         if (isPhenomSearchPage()) warning = phenomFallbackWarning(payload); // ai: claude-opus-5-5 | 2026-10-29
         break;
       // ai: claude-sonnet-4-6 | 2026-06-26
@@ -4524,7 +4687,29 @@
       // enough content to extract the description.
       default:                 payload = await buildGenericJobPagePayload(); break;
     }
-    return { payload: withExtensionVersion(payload), warning };
+    // ai: claude-opus-5-5 | 2026-12-08 -- applied after every builder (and after
+    // their own count warnings, which compare what the page holds, not the limit)
+    return { payload: withExtensionVersion(capPayloadJobs(payload, maxJobsLimit(options))), warning };
+  }
+
+  // ai: claude-opus-5-5 | 2026-12-08
+  // The popup's "Capture the first N" choice (options.maxJobs; null/absent = no
+  // limit). Every job imported costs an AI fit-scoring call, so this is enforced
+  // here on whatever any builder returns -- a builder that can stop early (Clera's
+  // API listing, the generic paginator) also gets it, purely to save time.
+  function maxJobsLimit(options) {
+    return Number.isInteger(options.maxJobs) && options.maxJobs > 0 ? options.maxJobs : Infinity;
+  }
+
+  function capPayloadJobs(payloadJson, limit) {
+    if (!payloadJson || limit === Infinity) return payloadJson;
+    let parsed;
+    try { parsed = JSON.parse(payloadJson); } catch { return payloadJson; }
+    // A whole-page payload (buildHtmlPayload: {content, url}) has no job list to
+    // trim -- the backend extracts jobs from that HTML itself.
+    if (!Array.isArray(parsed?.jobs) || parsed.jobs.length <= limit) return payloadJson;
+    parsed.jobs = parsed.jobs.slice(0, limit);
+    return JSON.stringify(parsed);
   }
 
   // ai: claude-sonnet-5 | 2026-08-12
@@ -4592,7 +4777,7 @@
     // Context menu flow: background can't wait for a long async response,
     // so content script sends the result back proactively via runtime message.
     if (message.action === 'buildForBackground') {
-      detectPage().then(page => {
+      detectPage({ typeOnly: true }).then(page => { // ai: claude-opus-5-5 | 2026-12-08
         if (page.type === 'blocked') {
           chrome.runtime.sendMessage({ action: 'payloadReady', payload: null, blocked: true, site: page.site });
           return;

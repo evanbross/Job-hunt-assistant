@@ -8,8 +8,8 @@
  */
 
 // ai: claude-opus-5-5 | 2026-11-02
-// The popup's "Capture the first N of M jobs" box for list captures that can
-// stop early (Clera first). Loads the real popup.html + popup.js with a minimal
+// The popup's "Capture the first N of M jobs" box for multi-job captures
+// (Clera first; every multi-job capture since 2026-12-08). Loads the real popup.html + popup.js with a minimal
 // chrome.* mock whose page scan answers with a Clera search result.
 import fs from "node:fs";
 import path from "node:path";
@@ -32,7 +32,7 @@ const CLERA_SCAN = {
   secondsPerJob: 0.7,
 };
 
-async function openPopup({ stored = {} } = {}) {
+async function openPopup({ stored = {}, scan = CLERA_SCAN } = {}) {
   const { window } = new JSDOM(POPUP_HTML, { url: "chrome-extension://test/popup.html", runScripts: "outside-only" });
   const storage = { ...stored };
   const sentMessages = [];
@@ -59,7 +59,7 @@ async function openPopup({ stored = {} } = {}) {
     },
     scripting: {
       executeScript: async ({ func }) =>
-        func && String(func).includes("__jhaDetectPage") ? [{ frameId: 0, result: CLERA_SCAN }] : [],
+        func && String(func).includes("__jhaDetectPage") ? [{ frameId: 0, result: scan }] : [],
     },
   };
   window.eval(LINKEDIN_THREAD_JS);
@@ -70,7 +70,7 @@ async function openPopup({ stored = {} } = {}) {
     window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   }
   const $ = (id) => window.document.getElementById(id);
-  await vi.waitFor(() => expect($("site-name").textContent).toBe("Clera"));
+  await vi.waitFor(() => expect($("site-name").textContent).toBe(scan.site));
   return { window, $, storage, sentMessages };
 }
 
@@ -95,12 +95,12 @@ describe("popup max-jobs box", () => {
   });
 
   it("remembers the typed number but never asks for more than the search has", async () => {
-    const ctx = await openPopup({ stored: { cleraMaxJobs: 120 } });
+    const ctx = await openPopup({ stored: { maxJobs: 120 } });
     expect(ctx.$("send-btn").textContent).toBe("Send 120 Jobs to App");
 
     setMaxJobs(ctx, "1000");
 
-    expect(ctx.storage.cleraMaxJobs).toBe(1000);
+    expect(ctx.storage.maxJobs).toBe(1000);
     expect(ctx.$("max-jobs-input").value).toBe("566");
     expect(ctx.$("max-jobs-of").textContent).toBe("of 566 jobs (~7 min)");
     expect(ctx.$("send-btn").textContent).toBe("Send 566 Jobs to App");
@@ -114,5 +114,31 @@ describe("popup max-jobs box", () => {
     await vi.waitFor(() => expect(ctx.sentMessages).toHaveLength(1));
 
     expect(ctx.sentMessages[0]).toMatchObject({ action: "build", options: { captureMode: "list", maxJobs: 75 } });
+  });
+
+  // ai: claude-opus-5-5 | 2026-12-08
+  it("offers the limit on a generic multi-job page (Eightfold's 190 matches)", async () => {
+    const ctx = await openPopup({
+      scan: { site: "lockheedmartin.eightfold.ai", type: "smartGeneric", jobCount: 190, description: "190 jobs detected" },
+    });
+
+    expect(ctx.$("max-jobs-options").style.display).toBe("block");
+    expect(ctx.$("max-jobs-of").textContent).toBe("of 190 jobs");
+    expect(ctx.$("send-btn").textContent).toBe("Send 50 Jobs to App");
+
+    ctx.$("send-btn").click();
+    await vi.waitFor(() => expect(ctx.sentMessages).toHaveLength(1));
+    expect(ctx.sentMessages[0]).toMatchObject({ action: "build", options: { maxJobs: 50 } });
+  });
+
+  it("has no limit on a single-job page", async () => {
+    const ctx = await openPopup({
+      scan: { site: "Greenhouse", type: "greenhouseJob", jobCount: 1, description: "Single job listing" },
+    });
+
+    expect(ctx.$("max-jobs-options").style.display).toBe("none");
+    ctx.$("send-btn").click();
+    await vi.waitFor(() => expect(ctx.sentMessages).toHaveLength(1));
+    expect(ctx.sentMessages[0].options.maxJobs).toBeNull();
   });
 });

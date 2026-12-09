@@ -239,37 +239,36 @@ function setCaptureMode(mode) {
   resetButton();
 }
 
-// ai: claude-opus-5-5 | 2026-11-02
-// List captures that page through a site's own search API can stop after the
-// first N jobs instead of taking all of them -- each job is a real detail
-// fetch, so "all 566" on Clera takes minutes. The site returns its results
-// best-match first, so the first N are its top N. Returns the
-// chrome.storage.sync key holding N for this site+mode, or null when the
-// capture has no such limit.
+// ai: claude-opus-5-5 | 2026-12-08 -- every multi-job capture, not only Clera's list
+// Any capture of more than one job stops after the first N instead of taking
+// all of them: every imported job costs an AI fit-scoring call, and a job board
+// can suggest hundreds (Lockheed Martin's Eightfold board: 190 "matches"). Sites
+// order results best-match first, so the first N are their top N. One saved
+// value (MAX_JOBS_SETTING) covers every site -- it was a Clera-only
+// cleraMaxJobs key before -- and content.js's buildPayload enforces it on every
+// builder's output, so a site can't skip it by not knowing about it.
 const DEFAULT_MAX_JOBS = 50;
+const MAX_JOBS_SETTING = 'maxJobs';
 
-function maxJobsSettingFor(result, captureMode) {
-  if (result.type === 'cleraSplit' && captureMode === 'list') return 'cleraMaxJobs';
-  return null;
+function maxJobsApplies(result, captureMode) {
+  return captureMode !== 'detail' && (result.jobCount ?? 0) > 1;
 }
 
 // How many jobs the next capture will take, or null when there's no limit.
 // The saved preference is kept as typed (e.g. 1000 = "all, whatever the
 // search"), and only capped at this search's total here.
 function selectedMaxJobs() {
-  const key = lastScanResult ? maxJobsSettingFor(lastScanResult, currentCaptureMode) : null;
-  if (!key) return null;
-  return Math.min(captureSettings[key] || DEFAULT_MAX_JOBS, Math.max(lastScanResult.jobCount ?? 0, 1));
+  if (!lastScanResult || !maxJobsApplies(lastScanResult, currentCaptureMode)) return null;
+  return Math.min(captureSettings[MAX_JOBS_SETTING] || DEFAULT_MAX_JOBS, lastScanResult.jobCount);
 }
 
 function initMaxJobsOption() {
   const input = document.getElementById('max-jobs-input');
   input.addEventListener('change', () => {
-    const key = lastScanResult ? maxJobsSettingFor(lastScanResult, currentCaptureMode) : null;
-    if (!key) return;
+    if (!lastScanResult || !maxJobsApplies(lastScanResult, currentCaptureMode)) return;
     const n = parseInt(input.value, 10);
-    captureSettings[key] = Number.isFinite(n) && n >= 1 ? n : DEFAULT_MAX_JOBS;
-    chrome.storage.sync.set({ [key]: captureSettings[key] }).catch(() => {});
+    captureSettings[MAX_JOBS_SETTING] = Number.isFinite(n) && n >= 1 ? n : DEFAULT_MAX_JOBS;
+    chrome.storage.sync.set({ [MAX_JOBS_SETTING]: captureSettings[MAX_JOBS_SETTING] }).catch(() => {});
     pendingWarningAck = null; // a different count means a different (re-)build next send
     refreshMaxJobsUI();
     resetButton();
@@ -752,7 +751,7 @@ async function loadSettings() {
     kforceFetchCap: 25,
     insightGlobalFullDescriptions: false,
     insightGlobalFetchCap: 25,
-    cleraMaxJobs: DEFAULT_MAX_JOBS, // ai: claude-opus-5-5 | 2026-11-02
+    [MAX_JOBS_SETTING]: DEFAULT_MAX_JOBS, // ai: claude-opus-5-5 | 2026-12-08 -- was cleraMaxJobs
   };
   try {
     return await chrome.storage.sync.get(defaults);
