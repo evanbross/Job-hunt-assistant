@@ -80,6 +80,28 @@ or reprioritized.
       `career_scan_results` gained its own `company` column so the
       pre-promotion panel shows the same distinction, and job cards now show
       "via &lt;board&gt;" when the board differs from the real employer.
+- [x] **Company History follows duplicate chains across name variants** — done
+      2026-12-08 (`89ed82a`). A job flagged as a possible duplicate of a job
+      filed under another spelling of the company (9538 → 8702 → 8460) now
+      shows the whole chain. Missing same-employer spellings go into
+      `company_aliases` as they turn up (Fanatics added the same day).
+- [x] **"Capture the first N jobs" limit + Eightfold capture** — done
+      2026-12-08 (`e8bf883`, extension 1.44.0). One popup setting caps every
+      multi-job capture so a 200-role board can't swamp the queue or the AI
+      budget; Eightfold boards (Lockheed Martin) are captured through their
+      `/api/pcsx` search API.
+- [x] **Jobs store when they were found, not just the date** — done 2026-12-08
+      (`4b1b453`). `jobs.date_found` (date-only text) replaced by `found_at`
+      TIMESTAMPTZ + `found_at_has_time`; "Newest first" sorts by the exact
+      time and cards show the local date. Older jobs were converted to noon
+      UTC of their date; `scripts/backfill_found_at_times.py` restored real
+      times for 5,247 of 7,864 on 2026-12-09 from capture files and email scan
+      times. The other 2,617 (hand-entered sheet rows, recruiter leads, jobs
+      with no surviving evidence) stay date-only. Backup taken first (R2
+      `jha-20261209T135621Z`).
+- [x] **"Review Fit with AI" on possible-duplicate cards** — done 2026-12-08
+      (`4b1b453`). Fit chat is one `useFitChat` hook shared by the Job Queue,
+      Triage and possible-duplicate cards (job 9600 had no button).
 
 ## Configuration — eliminate `.env`
 
@@ -281,6 +303,35 @@ Neon-backed install currently needs.
       recheck) use the narrow read too.
 
 ## Data quality / known issues
+
+- [x] **Possible duplicates overwrote the job they fuzzy-matched.** Present
+      since 2026-06-22 (`26fec22`); removed 2026-12-08 (`1f7d684`). An import
+      whose listing fuzzy-matched an existing job and had a longer description
+      wrote that description (and a fresh score) over the existing job instead
+      of saving a possible_duplicate row. Found via applied job 8083 (Lockheed
+      Martin Sr. Software Engineer), which took an unrelated posting's JD;
+      restored 2026-12-09 from its Eightfold URL (the user's hand-edited
+      Nov 19 JD is lost). Audit 2026-12-09: 210 jobs whose JD names a
+      different URL; 148 same role (link only), 62 a different role. Re-fetched
+      35 applied/active/junk ones from their own URLs; #8910's junk title set
+      from its JD; #147 linked to CVS req R0829340 (410 Gone). 17 skipped
+      jobs left as-is.
+      - [ ] Check the ~30 jobs queued for browser capture by that re-fetch
+        (#4525, #8053, Cisco 1684-1721, Insight Global 3456-4034, #7328,
+        #2814, #8940, #9049, #1325, #4408, #5269, Wellfound #342/#1771/#1772)
+        got real JDs once the extension worked through the queue.
+      - [ ] #1972 (applied, Imagine Pediatrics) and #7324 (CVS) are closed
+        postings whose JD is now the closed page -- run "Scan closed reqs".
+      - [ ] Unfixable without a source: #145 (applied CVS, no URL at all);
+        #9359/#9360 (Clera digest tracker links that land on a Clera promo
+        page, not a posting).
+- [x] **Re-fetch from URL saved non-posting pages as the JD.** Fixed
+      2026-12-09 (`9ec7688`). `scan_single_job_url` now raises on a redirect
+      to a sign-in page (Wellfound), a closed Greenhouse job landing on its
+      board, and a Phenom "job has been filled" page, so Re-fetch falls back to
+      a browser capture instead of scoring the page.
+      - [ ] Known gap: a closed posting is still queued for browser capture,
+        which opens a tab for nothing. Could record req_closed instead.
 
 - [x] **Repeat captures are sightings, not second job rows.** Done 2026-11-15
       (branch `evan-job-sightings`). A capture naming a posting already tracked
