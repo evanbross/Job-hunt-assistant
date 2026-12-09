@@ -179,13 +179,17 @@ def test_a_richer_capture_of_a_tracked_job_is_rescored_with_no_connection_open(
     assert (job["job_description"], job["fit_score"]) == (_RICHER_JD.strip(), 91)
 
 
-def test_a_richer_possible_duplicate_enriches_the_original_and_is_never_saved(
+# ai: claude-opus-5-5 | 2026-12-08
+def test_a_richer_possible_duplicate_is_saved_for_review_and_never_overwrites_the_original(
     tracked: tuple[int, int], pg_dsn: str, open_connections: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Used to insert the duplicate, enrich the original (an AI call) and delete
-    the duplicate, all on one held connection; now the uncommitted insert is
-    rolled back before the original is rescored."""
+    """A richer possible duplicate used to be discarded and its description written
+    over the job it fuzzy-matched (re-scored too) -- job 8083, an applied Lockheed
+    Martin "Sr. Software Engineer", took an unrelated "Agentic Ontology Software
+    Engineer" description that way. It is now saved as its own possible_duplicate
+    row, and the original keeps its description and score."""
     user_id, job_id = tracked
+    [original_before] = [j for j in _jobs(pg_dsn, user_id) if j["id"] == job_id]
     prepare_seen: list[int] = []
     rescore_seen: list[int] = []
     _stub_prepare(monkeypatch, prepare_seen, open_connections, _NEW_URL)
@@ -193,11 +197,20 @@ def test_a_richer_possible_duplicate_enriches_the_original_and_is_never_saved(
 
     result = _run(user_id, _NEW_URL, _RICHER_JD)
 
-    assert (prepare_seen, rescore_seen) == ([0], [0])
-    assert (result["enriched"], result["queued"]) == (1, 0)
-    jobs = _jobs(pg_dsn, user_id)
-    assert [j["id"] for j in jobs] == [job_id]
-    assert jobs[0]["job_description"] == _RICHER_JD.strip()
+    assert (prepare_seen, rescore_seen) == ([0], [])
+    assert (result["enriched"], result["queued"]) == (0, 1)
+    jobs = {j["id"]: j for j in _jobs(pg_dsn, user_id)}
+    original = jobs.pop(job_id)
+    assert (original["job_description"], original["fit_score"]) == (
+        original_before["job_description"],
+        original_before["fit_score"],
+    )
+    [duplicate] = jobs.values()
+    assert (duplicate["url"], duplicate["status"], duplicate["duplicate_of_id"]) == (
+        _NEW_URL,
+        "possible_duplicate",
+        job_id,
+    )
 
 
 # ai: claude-opus-5-5 | 2026-11-19

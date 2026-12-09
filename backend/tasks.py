@@ -736,7 +736,6 @@ def run_import_task(
                 trigger=body.get("import_trigger", "ui"),
                 prefetched_jd=prefetched_jd,  # ai: claude-sonnet-5 | 2026-08-26
             )
-            richer_original: dict[str, Any] | None = None
             with get_repos(user_id) as repos:
                 # ai: claude-sonnet-5 | 2026-08-12
                 # Imports run concurrently now (see routes/import_.py), so two
@@ -803,45 +802,19 @@ def run_import_task(
                     new_job.get("id"),
                     str(new_job.get("job_title") or "")[:60],
                 )
-                # ai: claude-opus-5-5 | 2026-12-08 -- save() already matched it, against
-                # a live read under the duplicate-check lock, and recorded the match in
-                # duplicate_of_id; this used to re-run that check against a snapshot
-                # taken at batch start (one full SELECT * per batch). Loaded by id
-                # because the richer-text comparison needs the original's full text.
-                original_id = new_job.get("duplicate_of_id")
-                if new_job.get("status") == "possible_duplicate" and original_id is not None:
-                    original = repos["jobs"].get_by_id(user_id, int(original_id))
-                    if original and is_richer_description(incoming_text, original):
-                        richer_original = original
-                if richer_original is not None:
-                    # ai: claude-opus-5-5 | 2026-11-19 -- the original job takes the
-                    # richer text instead, so the duplicate row is never committed
-                    # (was: insert, enrich the original, delete the insert).
-                    repos["conn"].rollback()
-                else:
-                    repos["conn"].commit()
-
-            if richer_original is not None:
-                logger.info(
-                    "run_import_task [%d/%d]: enriching original job %s via possible_duplicate path",
-                    i + 1,
-                    total,
-                    richer_original.get("id"),
-                )
-                rescore = _rescore_description(user_id, richer_original, incoming_text, inputs)
-                with get_repos(user_id) as repos:
-                    rescore.apply(user_id, repos["jobs"])
-                    repos["conn"].commit()
-                enriched += 1
-                enriched_details.append(
-                    _import_outcome_detail(
-                        url_row,
-                        "Captured listing matched an existing job and had a richer description, so the existing job was updated instead of creating a duplicate.",
-                        "enriched",
-                        richer_original,
-                    )
-                )
-                continue
+                # ai: claude-opus-5-5 | 2026-12-08
+                # A possible_duplicate is always saved as its own row for the user to
+                # confirm or dismiss -- never folded into the job it fuzzy-matched. A
+                # richer possible duplicate used to be discarded and its description
+                # written over the *original* job, which then got re-scored against
+                # it. A fuzzy title/company match is not the same posting: job 8083
+                # (applied, "Sr. Software Engineer", Lockheed Martin) had its
+                # description replaced by an unrelated "Agentic Ontology Software
+                # Engineer" listing and was re-scored to 25, and the capture itself
+                # vanished. A capture that IS the same posting (URL / site job ID)
+                # never gets here -- save() hands that back as already_tracked, and
+                # the existing-URL branch above enriches the tracked job then.
+                repos["conn"].commit()
             queued += 1
             queued_details.append(
                 _import_outcome_detail(
