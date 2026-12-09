@@ -27,7 +27,7 @@
 
 import { useState } from "react";
 import { describeFetchError } from "../utils/fetchErrorUtils.ts";
-import { jobToHistoryRow, rowMatchesCompany } from "../utils/sheetUtils.ts";
+import { jobToHistoryRow, selectCompanyHistoryRows } from "../utils/sheetUtils.ts";
 import { alwaysIncludedIds } from "../utils/jobQueueUtils.ts";
 import type { ApplicationHistoryRow, Job, JobHistoryStage } from "../types/jobs.ts";
 import type { ApiErrorBody } from "../types/common.ts";
@@ -71,51 +71,18 @@ export function useCompanyHistoryLookup(job: Job) {
         ? dbRows
         : [jobToHistoryRow(job), ...dbRows];
 
-      // ai: claude-sonnet-5 | 2026-07-21
-      // Force-include the current duplicate hint AND every previously dismissed
-      // candidate — even when their stored company_normalized doesn't match
-      // this job's (see rowMatchesCompany below).
-      // ai: claude-sonnet-5 | 2026-10-07
-      // alwaysIncludedIds(job) only covers the opened job's own duplicate_of_id
-      // -- a row merged in from the company query (e.g. a sibling job also
-      // flagged as a possible duplicate of some third job) still needs its own
-      // duplicate_of_id force-included, or its "Possible Duplicate of #X" label
-      // points at a row that got silently filtered out of the list. Confirmed
-      // reported live: job 5776 showed "Possible Duplicate of #5500" while
-      // viewing job 5505's history, but #5500 itself never appeared.
-      const primaryForceIncludeIds = alwaysIncludedIds(job);
-      const forceIncludeIds = new Set(primaryForceIncludeIds);
-      for (const row of withCurrent) {
-        if (row.duplicate_of_id != null) forceIncludeIds.add(row.duplicate_of_id);
-      }
-      const missingIds = [...forceIncludeIds].filter((id) => !withCurrent.some((r) => r.id === id));
-      const fetchedRefs = await Promise.all(
-        missingIds.map(async (id) => {
-          const refRes = await fetch(`/api/jobs/${id}`);
-          if (!refRes.ok) return null;
-          const refJob: Job = await refRes.json();
-          return jobToHistoryRow(refJob);
-        })
-      );
-      const withDuplicateRefs = [...withCurrent, ...fetchedRefs.filter((row): row is ApplicationHistoryRow => Boolean(row))];
-
-      // ai: claude-sonnet-5 | 2026-10-08
-      // primaryForceIncludeIds (the opened job's own duplicate hint + its
-      // dismissed candidates) always bypasses the company filter -- that's
-      // the point of the feature, surfacing a match the backend found even
-      // when the two companies are stored under different text variants. A
-      // *sibling* row's own duplicate_of_id (the forceIncludeIds addition
-      // above) only bypasses it if that referenced row's company still
-      // actually matches -- a stale cross-company duplicate_of_id left over
-      // from a since-corrected company name (see backend/scanning/
-      // import_repair.py post_repair_duplicate_check) must not leak an
-      // unrelated employer's listing into this dialog. Confirmed live: job
-      // 5606 (Penn Interactive) carried a stale duplicate_of_id pointing at
-      // job 5555 (Gametime), pulling Gametime into Penn Interactive's history.
+      // ai: claude-opus-5-5 | 2026-12-08 -- the force-include and company-filter rules
+      // (and their history: jobs 5505/5776, 5606/5555, 9538/8702/8460) now live in
+      // selectCompanyHistoryRows, which also follows each duplicate_of_id chain to its
+      // end instead of stopping after one hop.
+      const fetchHistoryRow = async (id: number): Promise<ApplicationHistoryRow | null> => {
+        const refRes = await fetch(`/api/jobs/${id}`);
+        if (!refRes.ok) return null;
+        const refJob: Job = await refRes.json();
+        return jobToHistoryRow(refJob);
+      };
       setRows(
-        withDuplicateRefs.filter(
-          (row) => rowMatchesCompany(row.company_normalized, job.company_normalized) || primaryForceIncludeIds.has(row.id ?? -1)
-        )
+        await selectCompanyHistoryRows(job.company_normalized, withCurrent, alwaysIncludedIds(job), fetchHistoryRow)
       );
       setError("");
     } catch (lookupError) {

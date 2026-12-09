@@ -112,3 +112,75 @@ export function titleLooksSimilar(title?: string | null, currentTitle?: string |
   if (!normalizedTitle || !normalizedCurrentTitle) return false;
   return normalizedTitle.includes(normalizedCurrentTitle) || normalizedCurrentTitle.includes(normalizedTitle);
 }
+
+// ai: claude-opus-5-5 | 2026-12-08
+// Picks the Company History dialog's rows: the company-query rows that match the
+// opened job's company, the job's own force-included duplicate hints (its current
+// duplicate_of_id plus dismissed candidates, matched or not -- surfacing a match the
+// backend found across company-name variants is the point), and then every
+// duplicate_of_id chain hanging off those rows, so no "Possible Duplicate of #X" /
+// "Skipped (duplicate of #X)" label points at a row the dialog left out.
+//
+// A chained reference is kept when its company matches the company of the row that
+// points at it (or the opened job's). It used to be checked against the opened job
+// only, which dropped legitimate links whenever the opened job sat under a different
+// company-name variant: job 9538 ("ASG Technologies") -> 8702 ("ASG") -> 8460 ("ASG")
+// left 8460 out of 9538's history entirely. Checking the referencing row still
+// blocks the leak the old check was written for -- a stale cross-company
+// duplicate_of_id left by a since-corrected company name (job 5606 Penn Interactive
+// -> 5555 Gametime) matches neither row's company.
+//
+// Rows not already in baseRows are loaded with fetchRow, one chain level at a time;
+// maxDepth bounds the walk (duplicate_of_id cycles are already stopped by the
+// seen-set, so the bound only guards against an unexpectedly long chain).
+export async function selectCompanyHistoryRows(
+  companyNormalized: string | null | undefined,
+  baseRows: ApplicationHistoryRow[],
+  forceIncludeIds: Set<number>,
+  fetchRow: (id: number) => Promise<ApplicationHistoryRow | null>,
+  maxDepth = 10,
+): Promise<ApplicationHistoryRow[]> {
+  const knownById = new Map<number, ApplicationHistoryRow | null>();
+  for (const row of baseRows) {
+    if (row.id != null) knownById.set(row.id, row);
+  }
+  const loadRows = async (ids: number[]): Promise<void> => {
+    const missing = [...new Set(ids)].filter((id) => !knownById.has(id));
+    const loaded = await Promise.all(missing.map((id) => fetchRow(id)));
+    missing.forEach((id, index) => knownById.set(id, loaded[index]));
+  };
+
+  const included = new Map<number, ApplicationHistoryRow>();
+  for (const row of baseRows) {
+    if (row.id != null && rowMatchesCompany(row.company_normalized, companyNormalized)) {
+      included.set(row.id, row);
+    }
+  }
+  await loadRows([...forceIncludeIds]);
+  for (const id of forceIncludeIds) {
+    const row = knownById.get(id);
+    if (row) included.set(id, row);
+  }
+
+  let frontier = [...included.values()];
+  for (let depth = 0; depth < maxDepth && frontier.length > 0; depth++) {
+    const pointers = frontier.filter(
+      (row) => row.duplicate_of_id != null && !included.has(row.duplicate_of_id),
+    );
+    await loadRows(pointers.map((row) => row.duplicate_of_id as number));
+    const nextFrontier: ApplicationHistoryRow[] = [];
+    for (const pointer of pointers) {
+      const refId = pointer.duplicate_of_id as number;
+      const ref = knownById.get(refId);
+      if (!ref || included.has(refId)) continue;
+      const sameEmployer =
+        rowMatchesCompany(ref.company_normalized, pointer.company_normalized)
+        || rowMatchesCompany(ref.company_normalized, companyNormalized);
+      if (!sameEmployer) continue;
+      included.set(refId, ref);
+      nextFrontier.push(ref);
+    }
+    frontier = nextFrontier;
+  }
+  return [...included.values()];
+}
