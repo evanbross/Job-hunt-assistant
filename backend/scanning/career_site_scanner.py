@@ -50,7 +50,7 @@ from urllib.parse import ParseResult, parse_qs, urljoin, urlparse, urlunparse
 from urllib.request import Request
 
 from backend.scoring.jd_limits import CAPTURED_JOB_TEXT_MAX_CHARS
-from backend.scoring.posting_identity import is_non_posting_url
+from backend.scoring.posting_identity import is_non_posting_url, is_sign_in_url
 from backend.utils.url_safety import UnsafeUrlError, safe_urlopen
 
 logger = logging.getLogger(__name__)
@@ -834,6 +834,37 @@ def _is_greenhouse_single_job_url(parsed: ParseResult) -> bool:
     return False
 
 
+# ai: claude-opus-5-5 | 2026-12-09
+def _dead_end_redirect(job_url: str, final_url: str) -> str | None:
+    """Why a redirect from *job_url* to *final_url* lost the posting, or None.
+
+    Re-fetch from URL saved such pages as the job's description and scored
+    them: Wellfound's sign-in page (jobs 342, 1771, 1772) and the job board a
+    closed Greenhouse job falls back to (applied job 1972)."""
+    if final_url == job_url:
+        return None
+    if is_sign_in_url(final_url):
+        return f"redirected to a sign-in page ({final_url})"
+    # Only a landing back on greenhouse.io: a live job can redirect to the
+    # company's own careers page (?gh_jid=...), handled further down.
+    final = urlparse(final_url)
+    if (
+        _is_greenhouse_single_job_url(urlparse(job_url))
+        and "greenhouse.io" in final.netloc.lower()
+        and not _is_greenhouse_single_job_url(final)
+    ):
+        return f"Greenhouse job no longer listed (redirected to {final_url})"
+    return None
+
+
+# ai: claude-opus-5-5 | 2026-12-09
+# Phenom career sites (CVS Health, Cisco, Labcorp) serve a removed requisition
+# at its own URL with this notice instead of the posting (job 7324). A live
+# posting's page carries the same notice as a hidden template, but returns
+# from its JobPosting JSON-LD before this is ever checked.
+_FILLED_POSTING_NOTICE = "the job you are trying to apply for has been filled"
+
+
 def _is_unsupported_greenhouse_search_url(parsed: ParseResult) -> bool:
     host = parsed.netloc.lower()
     segments = [s for s in parsed.path.split("/") if s]
@@ -1446,6 +1477,10 @@ class CareerSiteScanner:
             final_url,
         )
 
+        dead_end = _dead_end_redirect(job_url, final_url)
+        if dead_end is not None:
+            raise ValueError(dead_end)
+
         if final_url != job_url:
             final_parsed = urlparse(final_url)
             if (
@@ -1591,6 +1626,8 @@ class CareerSiteScanner:
 
         logger.info("scan_single_job_url: parsing HTML with generic detail-page parser")
         result = self._job_from_detail_page(site_name, final_url, page_html)
+        if _FILLED_POSTING_NOTICE in " ".join(str(result.get("job_text") or "").lower().split()):
+            raise ValueError(f"Posting has been filled ({final_url})")  # ai: claude-opus-5-5 | 2026-12-09
         # ai: claude-opus-5-5 | 2026-10-13
         # Reached for LinkedIn only when the guest API failed above — the
         # public page's <title> packs company and title into one string.

@@ -1293,6 +1293,60 @@ def test_scan_single_job_url_rejects_a_removed_workatastartup_job() -> None:
         )
 
 
+# ai: claude-opus-5-5 | 2026-12-09
+_PAGE_CHROME = "<html><body><main><p>" + "Log in or create an account to continue. " * 10 + "</p></main></body></html>"
+
+
+@pytest.mark.parametrize(
+    ("job_url", "final_url", "reason"),
+    [
+        (  # jobs 342, 1771, 1772: Wellfound's sign-in wall was scored as the JD
+            "https://wellfound.com/jobs?job_listing_slug=4092844-senior-software-engineer-data-platform",
+            "https://wellfound.com/login?after_sign_in=%2Fjobs",
+            "sign-in page",
+        ),
+        (  # applied job 1972: a closed Greenhouse job lands on the company's board
+            "https://job-boards.greenhouse.io/imaginepediatrics/jobs/4702136005",
+            "https://job-boards.greenhouse.io/imaginepediatrics?error=true",
+            "no longer listed",
+        ),
+    ],
+)
+def test_scan_single_job_url_rejects_a_redirect_that_lost_the_posting(
+    job_url: str, final_url: str, reason: str
+) -> None:
+    with pytest.raises(ValueError, match=reason):
+        _scan_single_page(job_url, _PAGE_CHROME, final_url=final_url)
+
+
+# ai: claude-opus-5-5 | 2026-12-09
+def test_scan_single_job_url_follows_a_greenhouse_redirect_to_the_companys_own_page() -> None:
+    page_html = "<html><body><main><p>" + "Build our data platform with us. " * 20 + "</p></main></body></html>"
+
+    result = _scan_single_page(
+        "https://boards.greenhouse.io/acme/jobs/123",
+        page_html,
+        final_url="https://acme.example/careers/data-engineer",
+    )
+
+    assert "Build our data platform with us." in result["job_text"]
+
+
+# ai: claude-opus-5-5 | 2026-12-09
+def test_scan_single_job_url_rejects_a_filled_phenom_posting() -> None:
+    """Job 7324: CVS Health serves a removed requisition at its own URL with a
+    "has been filled" notice and no JobPosting JSON-LD."""
+    page_html = (
+        "<html><body><main><p>If you are a CVS Health colleague, please log into Workday. "
+        "We're sorry… the job you are trying to apply for has been filled. "
+        + "Maybe you would like to consider the Categories below. " * 10
+        + "</p></main></body></html>"
+    )
+
+    with pytest.raises(ValueError, match="has been filled"):
+        _scan_single_page("https://jobs.cvshealth.com/us/en/job/R1070115/principal-ai-engineer", page_html)
+
+
 # ai: claude-opus-5-5 | 2026-10-28
 def test_iter_job_postings_ld_unwraps_graph_and_main_entity() -> None:
     page_html = (
