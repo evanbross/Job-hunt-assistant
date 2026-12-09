@@ -389,6 +389,46 @@ def _align_application_stages_job_id(conn: Any) -> None:
     conn.commit()
 
 
+# ai: claude-opus-5-5 | 2026-12-08
+def _migrate_jobs_found_at(conn: Any) -> None:
+    """jobs.found_at (TIMESTAMPTZ) replaces date_found, which held a UTC calendar date
+    as TEXT and no time: a card could only show the UTC date (a job found at 8 pm
+    Eastern read as the next day), and "newest first" could only order a day's jobs
+    by id. The column default stamps every new row, so no insert path passes it.
+
+    A date_found carried no time, so each becomes noon UTC that day with
+    found_at_has_time FALSE -- noon UTC is the same calendar date everywhere from
+    UTC-11 to UTC+11, so the date still reads right in local time, and the flag
+    stops a card from showing a made-up "12:00 PM". Writers that store a chosen
+    date rather than "now" (an Applications-sheet row, a recruiter lead) do the
+    same (backend/utils/job_dates.py).
+
+    One transaction; a no-op once date_found is gone, and on a new database, whose
+    CREATE TABLE already has both columns."""
+    cur = conn.cursor()
+    cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS found_at TIMESTAMPTZ")
+    cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS found_at_has_time BOOLEAN")
+    if _has_column(cur, "jobs", "date_found"):
+        # A found_at already there was stamped by its column default: a real time.
+        cur.execute(
+            "UPDATE jobs SET found_at_has_time = TRUE"
+            " WHERE found_at IS NOT NULL AND found_at_has_time IS NULL"
+        )
+        cur.execute(
+            "UPDATE jobs SET found_at ="
+            " (COALESCE(date_found, (NOW() AT TIME ZONE 'UTC')::date::text)::date + TIME '12:00')"
+            " AT TIME ZONE 'UTC',"
+            " found_at_has_time = FALSE"
+            " WHERE found_at IS NULL"
+        )
+        cur.execute("ALTER TABLE jobs DROP COLUMN date_found")
+    cur.execute("ALTER TABLE jobs ALTER COLUMN found_at SET DEFAULT NOW()")
+    cur.execute("ALTER TABLE jobs ALTER COLUMN found_at SET NOT NULL")
+    cur.execute("ALTER TABLE jobs ALTER COLUMN found_at_has_time SET DEFAULT TRUE")
+    cur.execute("ALTER TABLE jobs ALTER COLUMN found_at_has_time SET NOT NULL")
+    conn.commit()
+
+
 def migrate_schema(conn: Any) -> None:
     """Apply incremental schema changes (ADD COLUMN IF NOT EXISTS is idempotent)."""
     cur = conn.cursor()
@@ -413,6 +453,8 @@ def migrate_schema(conn: Any) -> None:
         )
         cur.execute("ALTER TABLE jobs DROP COLUMN date_added_to_sheet")
     conn.commit()
+    # ai: claude-opus-5-5 | 2026-12-08 -- before every later step, which reads found_at
+    _migrate_jobs_found_at(conn)
 
     # ai: claude-sonnet-5 | 2026-08-12
     # email_id renamed to dedup_key: it's a real Gmail message ID only for
@@ -721,7 +763,7 @@ def migrate_schema(conn: Any) -> None:
             SELECT dedup_key,
                    COALESCE(sender_email, ''),
                    COALESCE(capture_label, ''),
-                   COALESCE(date_found, NOW()::text),
+                   (found_at AT TIME ZONE 'UTC')::date::text,
                    user_id
             FROM jobs
             WHERE dedup_key IS NOT NULL
@@ -733,7 +775,7 @@ def migrate_schema(conn: Any) -> None:
             SELECT dedup_key,
                    COALESCE(sender_email, ''),
                    COALESCE(capture_label, ''),
-                   COALESCE(date_found, NOW()::text)
+                   (found_at AT TIME ZONE 'UTC')::date::text
             FROM jobs
             WHERE dedup_key IS NOT NULL
             ON CONFLICT (email_id) DO NOTHING
@@ -761,7 +803,7 @@ def migrate_schema(conn: Any) -> None:
     ):
         cur.execute("""
             INSERT INTO application_stages (user_id, job_id, status, date)
-            SELECT user_id, id, 'applied', COALESCE(date_found, (NOW() AT TIME ZONE 'UTC')::date::text)
+            SELECT user_id, id, 'applied', (found_at AT TIME ZONE 'UTC')::date::text
             FROM jobs
             WHERE status IN ('added_to_sheet', 'applied')
               AND id NOT IN (SELECT DISTINCT job_id FROM application_stages)
@@ -769,16 +811,12 @@ def migrate_schema(conn: Any) -> None:
     else:
         cur.execute("""
             INSERT INTO application_stages (job_id, status, date)
-            SELECT id, 'applied', COALESCE(date_found, (NOW() AT TIME ZONE 'UTC')::date::text)
+            SELECT id, 'applied', (found_at AT TIME ZONE 'UTC')::date::text
             FROM jobs
             WHERE status IN ('added_to_sheet', 'applied')
               AND id NOT IN (SELECT DISTINCT job_id FROM application_stages)
         """)
     cur.execute("UPDATE jobs SET status = 'applied' WHERE status = 'added_to_sheet'")
-
-    cur.execute(
-        "UPDATE jobs SET date_found = (NOW() AT TIME ZONE 'UTC')::date::text WHERE date_found IS NULL"
-    )
 
     cur.execute(
         "ALTER TABLE penalty_rules ADD COLUMN IF NOT EXISTS scope TEXT DEFAULT 'any'"
@@ -1162,7 +1200,7 @@ def migrate_schema(conn: Any) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs (user_id, status)")
     # ai: claude-sonnet-5 | 2026-10-16 -- get_page_by_statuses() (the
     # application-history list) filters on (user_id, status) and sorts by
-    # (date_found DESC, id DESC); idx_jobs_user_status covers the filter
+    # (found_at DESC, id DESC); idx_jobs_user_status covers the filter
     # but not the sort, so Postgres still reads every matching row into a
     # heapsort on every page. This index lets it walk straight to each
     # page in already-sorted order instead -- a bigger win as the jobs
@@ -1170,9 +1208,11 @@ def migrate_schema(conn: Any) -> None:
     # ai: claude-opus-5-5 | 2026-11-06 -- moved here from create_tables(), for the
     # reason the comment above gives: there it broke every from-scratch migrate
     # (found by the first container deploy; tests/test_fresh_database_migrate.py).
+    # ai: claude-opus-5-5 | 2026-12-08 -- on found_at, under a new name: the old
+    # date_found index went with that column (_migrate_jobs_found_at).
     cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_jobs_user_status_date_id"
-        " ON jobs (user_id, status, date_found DESC, id DESC)"
+        "CREATE INDEX IF NOT EXISTS idx_jobs_user_status_found_id"
+        " ON jobs (user_id, status, found_at DESC, id DESC)"
     )
     conn.commit()
 
@@ -1762,7 +1802,7 @@ def migrate_schema(conn: Any) -> None:
     # ai: claude-sonnet-5 | 2026-11-28 -- the posting's own date, when a source
     # exposes one (career-site scanner, job-board search feeds); NULL for every
     # source that doesn't, including email and most browser-extension captures.
-    # Kept apart from date_found, which is always "when we added it," never the
+    # Kept apart from found_at, which is always "when we added it," never the
     # posting's own date.
     cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS date_posted TEXT")
     # ai: claude-sonnet-5 | 2026-12-03 -- the real employer a career-site scan
@@ -2124,7 +2164,8 @@ def create_tables(conn: Any) -> None:
             status                TEXT,
             certainty_level       TEXT,
             certainty_reason      TEXT,
-            date_found            TEXT DEFAULT ((NOW() AT TIME ZONE 'UTC')::date::text),
+            found_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            found_at_has_time     BOOLEAN NOT NULL DEFAULT TRUE,
             on_sheet              INTEGER NOT NULL DEFAULT 0,
             duplicate_hint        TEXT,
             duplicate_of_id       INTEGER,

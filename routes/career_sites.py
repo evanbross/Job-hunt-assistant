@@ -995,7 +995,6 @@ def run_career_site_scan_task(
                             job.get("confidence_level") or "low"
                         ),
                         JobColumns.CERTAINTY_REASON: "",
-                        "date_found": datetime.now(UTC).date().isoformat(),
                         JobColumns.DATE_POSTED: job.get("posted_at"),
                         "duplicate_hint": None,
                         "sender_email": None,

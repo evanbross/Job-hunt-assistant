@@ -78,7 +78,7 @@ class _Seeder:
             "url": url,
             "source": "LinkedIn",
             "status": "skipped",
-            "date_found": f"2026-10-{self._n:02d}",
+            "found_at": f"2026-10-{self._n:02d}T12:00:00+00:00",
             **fields,
         }
         return self.repos["jobs"].insert(self.user_id, row)

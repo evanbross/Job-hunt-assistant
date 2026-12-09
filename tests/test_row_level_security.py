@@ -59,7 +59,7 @@ def _seed_job(dsn: str, user_id: int, dedup_key: str) -> int:
         set_current_user(cur, user_id)  # WITH CHECK now requires this to match, by design
         cur.execute(
             "INSERT INTO jobs (user_id, dedup_key, company, job_title, url, source,"
-            " status, date_found) VALUES (%s, %s, 'Acme', 'Engineer',"
+            " status, found_at) VALUES (%s, %s, 'Acme', 'Engineer',"
             " %s, 'email', 'pending_review', '2026-09-27') RETURNING id",
             (user_id, dedup_key, f"https://example.com/{dedup_key}"),
         )
@@ -134,7 +134,7 @@ def test_an_insert_for_a_different_user_is_rejected(pg_dsn: str) -> None:
         with pytest.raises(psycopg2.errors.InsufficientPrivilege):
             cur.execute(
                 "INSERT INTO jobs (user_id, dedup_key, company, job_title, url, source,"
-                " status, date_found) VALUES (%s, 'sneaky', 'Acme', 'Eng',"
+                " status, found_at) VALUES (%s, 'sneaky', 'Acme', 'Eng',"
                 " 'https://example.com/sneaky', 'email', 'pending_review', '2026-09-27')",
                 (user_b,),
             )

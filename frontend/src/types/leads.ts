@@ -57,7 +57,7 @@ export interface LeadSummary {
   url: string | null;
   origin: JobOrigin;
   next_follow_up: string | null;
-  date_found: string | null;
+  found_at: string | null; // ai: claude-opus-5-5 | 2026-12-08 -- was date_found
   latest_stage_date: string | null;
   primary_contact_id: number | null;
   primary_contact_name: string | null;
@@ -138,7 +138,7 @@ export interface LeadDetail {
     source: string | null;
     origin: JobOrigin;
     stage: string;
-    date_found: string | null;
+    found_at: string | null; // ai: claude-opus-5-5 | 2026-12-08 -- was date_found
     next_follow_up: string | null;
     summary_html: string | null;
     job_description: string | null;

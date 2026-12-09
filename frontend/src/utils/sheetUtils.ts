@@ -27,6 +27,7 @@
 
 // ai: claude-sonnet-5 | 2026-10-07
 import type { ApplicationHistoryRow, Job, JobHistoryStage } from "../types/jobs.ts";
+import { jobFoundDateLabel } from "./dateTimeUtils.ts";
 
 export function normalizeCompany(value?: string | null): string {
   return String(value || "")
@@ -96,7 +97,7 @@ export function jobToHistoryRow(job: Job & { stages?: JobHistoryStage[] }): Appl
     company_normalized: job.company_normalized ?? null,
     status: String(status || "").trim(),
     source: String(job.source || "").trim(),
-    date: String(job.date_found || "").trim(),
+    date: jobFoundDateLabel(job).trim(), // ai: claude-opus-5-5 | 2026-12-08
     title: String(job.job_title || "").trim(),
     url: String(job.url || "").trim(),
     notes: String(job.notes || "").trim(),

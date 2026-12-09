@@ -42,7 +42,7 @@ def test_migrate_aligns_a_drifted_application_stages_table(pg_dsn: str) -> None:
         job_id = repos["jobs"].insert(
             user_id,
             {"dedup_key": "fk-1", "company": "Acme", "job_title": "Engineer", "url": "https://example.com/fk",
-             "source": "manual", "status": "applied", "on_sheet": 1, "date_found": "2026-11-15"},
+             "source": "manual", "status": "applied", "on_sheet": 1, "found_at": "2026-11-15T12:00:00+00:00"},
         )
         status = _one(cur, "SELECT key FROM application_stage_statuses ORDER BY key LIMIT 1")
 

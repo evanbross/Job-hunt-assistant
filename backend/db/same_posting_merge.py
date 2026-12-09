@@ -75,6 +75,7 @@ from backend.scoring.posting_identity import (
     is_sign_in_url,
     posting_identity,
 )
+from backend.utils.job_dates import found_date  # ai: claude-opus-5-5 | 2026-12-08
 
 from .repositories.company_aliases import resolve_company_alias
 from .repositories.job_sightings import SightingChannel
@@ -248,7 +249,7 @@ def _drop_non_posting_urls(cur: Any) -> int:
 _JOB_ROW_SELECT = """
     SELECT j.id, j.user_id, j.url, j.company, j.company_normalized, j.status,
            j.skip_reason, j.skip_feedback, j.on_sheet, j.source,
-           j.capture_label, j.sender_email, j.date_found, j.import_warnings,
+           j.capture_label, j.sender_email, j.found_at, j.import_warnings,
            j.duplicate_of_id,
            (j.job_description IS NOT NULL AND j.job_description <> '') AS has_description,
            (SELECT COUNT(*) FROM application_stages s WHERE s.job_id = j.id) AS n_stages,
@@ -291,7 +292,7 @@ def _same_company(row: dict[str, Any], kept: dict[str, Any]) -> bool:
 
 def _merge_into(cur: Any, *, loser: dict[str, Any], kept: dict[str, Any]) -> None:
     loser_id, kept_id = loser["id"], kept["id"]
-    seen_on = str(loser["date_found"] or "")[:10]
+    seen_on = found_date(loser)  # ai: claude-opus-5-5 | 2026-12-08
     cur.execute(
         """
         INSERT INTO job_sightings

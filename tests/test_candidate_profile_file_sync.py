@@ -551,7 +551,7 @@ def test_rescore_writes_scores_without_a_caller_connection(
                 "url": "https://example.com/j",
                 "source": "email",
                 "status": "pending_review",
-                "date_found": "2026-10-28",
+                "found_at": "2026-10-28T12:00:00+00:00",
             },
         )
         repos["conn"].commit()

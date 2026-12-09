@@ -35,6 +35,7 @@ import { formatJobDescription, jobDescriptionText } from "../utils/triagePanelUt
 import { readStoredPref, writeStoredPref } from "../utils/storedPreference.ts";
 import type { ApplicationStageStatus } from "../types/applications.ts";
 import type { Job, JobHistoryEntry, JobHistoryResponse, JobHistoryStage } from "../types/jobs.ts";
+import { jobFoundDateLabel } from "../utils/dateTimeUtils.ts"; // ai: claude-opus-5-5 | 2026-12-08
 
 const HISTORY_SEARCH_STORAGE_KEY = "jha.history.search";
 const PAGE_SIZE = 50;
@@ -402,7 +403,7 @@ export default function HistoryPanel() {
                   <td style={{ ...tdStyle, width: "32px", textAlign: "center", color: "var(--text-muted)", fontSize: "11px" }}>
                     {isOpen ? "▾" : "▸"}
                   </td>
-                  <td style={tdStyle}>{job.date_found || "—"}</td>
+                  <td style={tdStyle}>{jobFoundDateLabel(job) || "—"}</td>
                   <td style={{ ...tdStyle, fontWeight: "500" }}>{job.company || "—"}</td>
                   <td style={tdStyle}>
                     {job.url

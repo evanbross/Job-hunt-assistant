@@ -74,7 +74,7 @@ class TwoUsers:
             "url": "https://example.com/j",
             "source": "email",
             "status": "pending_review",
-            "date_found": "2026-09-28",
+            "found_at": "2026-09-28T12:00:00+00:00",
         }
         row.update(overrides)
         with get_repos(user_id) as repos:

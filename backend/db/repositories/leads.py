@@ -32,7 +32,7 @@ class PostgresLeadRepository(_BaseRepo):
         cur = self._execute(
             f"""
             SELECT j.id, j.company, j.job_title, j.url, j.origin, j.next_follow_up,
-                   j.date_found, j.status AS job_status,
+                   j.found_at, j.status AS job_status,
                    l.latest_status AS latest_stage_status,
                    l.latest_status_date AS latest_stage_date,
                    pc.id AS primary_contact_id,
@@ -69,7 +69,7 @@ class PostgresLeadRepository(_BaseRepo):
         cur = self._execute(
             """
             SELECT id, company, job_title, url, source, origin, status AS job_status,
-                   date_found, next_follow_up, summary_html, job_description, notes
+                   found_at, next_follow_up, summary_html, job_description, notes
             FROM jobs
             WHERE id = %s AND user_id = %s AND on_sheet = 1
             """,

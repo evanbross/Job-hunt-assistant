@@ -26,8 +26,8 @@
  */
 
 // ai: claude-sonnet-5 | 2026-10-07
-import { memo, useEffect, useRef, useState } from "react";
-import type { CSSProperties, RefObject } from "react";
+import { memo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import Modal from "./common/Modal.tsx";
 import JobSightings from "./common/JobSightings.tsx";
 import CoverLetterModal from "./common/CoverLetterModal.tsx";
@@ -40,7 +40,9 @@ import CompanyHistoryDialog from "./common/CompanyHistoryDialog.tsx";
 import ContactsBadge from "./common/ContactsBadge.tsx";
 import { useCompanyHistoryLookup } from "../hooks/useCompanyHistoryLookup.ts";
 import { useLazyJobDetail } from "../hooks/useLazyJobDetail.ts";
+import { useFitChat } from "../hooks/useFitChat.ts"; // ai: claude-opus-5-5 | 2026-12-08
 import { isAppliedStatus } from "../utils/sheetUtils.ts";
+import { jobFoundDateLabel } from "../utils/dateTimeUtils.ts"; // ai: claude-opus-5-5 | 2026-12-08
 import { arePropsEqualIgnoringFunctions } from "../utils/reactMemoUtils.ts";
 import UndoEditNotice from "./common/UndoEditNotice.tsx";
 import LazyDetailLoadError from "./LazyDetailLoadError.tsx";
@@ -74,13 +76,11 @@ import {
 } from "../utils/triagePanelUtils.ts";
 import { parseImportWarnings, importWarningTooltip, possibleDuplicateLabel, hasCompanyHistoryAvailable } from "../utils/jobQueueUtils.ts";
 import type { ApiErrorBody } from "../types/common.ts";
-import type { ChatMessage, PitchType } from "../types/coverLetter.ts";
+import type { PitchType } from "../types/coverLetter.ts";
 import type { GenerateCoverLetterResponse, GeneratePitchResponse, ResumeTailorResponse } from "../types/coverLetter.ts";
 import type {
   BatchRefreshPopupState,
   DescriptionUpdatePopupState,
-  FitChatResponse,
-  FitReclassification,
   Job,
   JobCardUndoEdit,
   ReEvaluatePopupState,
@@ -203,6 +203,8 @@ function DuplicateCardImpl({ job, onSameJob, onDifferentJob, onMarkApplied, onSk
   const companyHistoryAvailable = hasCompanyHistoryAvailable(job);
   const companyTracked = companyTrackedSummary(job);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  // ai: claude-opus-5-5 | 2026-12-08 -- possible duplicates had no fit chat at all (job 9600)
+  const fitChat = useFitChat(job.id, { onApplied: onReprocessed, closeOnApply: true });
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [showSkipMenu, setShowSkipMenu] = useState(false);
@@ -532,7 +534,7 @@ function DuplicateCardImpl({ job, onSameJob, onDifferentJob, onMarkApplied, onSk
           </div>
 
           <div style={triageMetaTextStyle}>
-            {job.date_found && <span>{job.date_found}</span>}
+            {job.found_at && <span>{jobFoundDateLabel(job)}</span>}
             <span>Certainty: {certaintyLabel(job)}</span>
             {companyTracked && (
               <span
@@ -716,6 +718,14 @@ function DuplicateCardImpl({ job, onSameJob, onDifferentJob, onMarkApplied, onSk
       {/* ai: claude-opus-5-5 | 2026-11-17 -- JobCard's action row: utility
           buttons left, decision buttons right */}
       <div style={actionRowStyle}>
+        {/* ai: claude-opus-5-5 | 2026-12-08 */}
+        <button
+          className="btn-secondary btn-sm"
+          onClick={fitChat.toggle}
+          disabled={loadingAction !== null}
+        >
+          {fitChat.open ? "Close Fit Chat" : "Review Fit with AI"}
+        </button>
         <button
           className="btn-secondary btn-sm"
           onClick={handleReEvaluateClick}
@@ -801,6 +811,8 @@ function DuplicateCardImpl({ job, onSameJob, onDifferentJob, onMarkApplied, onSk
           )}
         </div>
       </div>
+
+      {fitChat.open && <FitChatPanel fitChat={fitChat} />} {/* ai: claude-opus-5-5 | 2026-12-08 */}
 
       {snoozeOpen && (
         <SnoozeModal
@@ -994,13 +1006,7 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
   const [resumeTailor, setResumeTailor] = useState<string | null>(null);
   const [resumeTailorOpen, setResumeTailorOpen] = useState(false);
   const [tailorPhaseIdx, setTailorPhaseIdx] = useState(0);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [chatInput, setChatInput] = useState("");
-  const [chatSending, setChatSending] = useState(false);
-  const [chatReclassification, setChatReclassification] = useState<FitReclassification | null>(null);
-  const [chatAccepting, setChatAccepting] = useState(false);
-  const chatMessagesRef = useRef<HTMLDivElement>(null);
+  const fitChat = useFitChat(job.id, { onApplied: onReprocessed, closeOnApply: true }); // ai: claude-opus-5-5 | 2026-12-08
   // ai: claude-sonnet-5 | 2026-09-14
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozeDays, setSnoozeDays] = useState(() => {
@@ -1028,12 +1034,6 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
   const descriptionUnavailable = rawJobDescription
     ? isDescriptionUnavailable(rawJobDescription)
     : (job.description_unavailable ?? true);
-
-  useEffect(() => {
-    if (chatOpen && chatMessagesRef.current) {
-      chatMessagesRef.current.scrollTop = chatMessagesRef.current.scrollHeight;
-    }
-  }, [chatMessages, chatOpen]);
 
   const act = async (fn: () => Promise<void>, label: string) => {
     setLoadingAction(label);
@@ -1250,62 +1250,6 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
     }
   };
 
-  const handleChatSend = async () => {
-    const text = chatInput.trim();
-    if (!text || chatSending) return;
-
-    const newMessages: ChatMessage[] = [...chatMessages, { role: "user", content: text }];
-    setChatMessages(newMessages);
-    setChatInput("");
-    setChatSending(true);
-
-    try {
-      const res = await fetch(`/api/jobs/${job.id}/fit-chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: newMessages }),
-      });
-      const data: FitChatResponse & ApiErrorBody = await res.json();
-      if (!res.ok) throw new Error(data.error ? `${data.error} (${res.status})` : `Chat failed (${res.status})`);
-
-      setChatMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
-      setChatReclassification(data.reclassification || null);
-    } catch (err) {
-      setChatMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: `Error: ${err instanceof Error ? err.message : String(err)}` },
-      ]);
-    } finally {
-      setChatSending(false);
-    }
-  };
-
-  const handleAcceptReclassification = async () => {
-    if (!chatReclassification) return;
-    setChatAccepting(true);
-    try {
-      const res = await fetch(`/api/jobs/${job.id}/fit-classification`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(chatReclassification),
-      });
-      if (!res.ok) {
-        const data: ApiErrorBody = await res.json();
-        window.alert(`Failed to apply: ${data.error || res.status}`);
-        return;
-      }
-      const updated: Job = await res.json();
-      setChatReclassification(null);
-      setChatOpen(false);
-      setChatMessages([]);
-      onReprocessed(updated);
-    } catch (err) {
-      window.alert(`Failed to apply: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setChatAccepting(false);
-    }
-  };
-
   const saveTitleEdit = async () => {
     setEditingTitle(false);
     const value = titleDraft.trim();
@@ -1514,7 +1458,7 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
           </div>
           {/* ai: claude-sonnet-4-6 | 2026-06-09 */}
           <div style={triageMetaTextStyle}>
-            {job.date_found && <span>{job.date_found}</span>}
+            {job.found_at && <span>{jobFoundDateLabel(job)}</span>}
             <span>Certainty: {certaintyLabel(job)}</span>
             <span
               style={{ color: "var(--text-muted)", cursor: "pointer", fontFamily: "monospace" }}
@@ -1794,14 +1738,10 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
       <div style={actionRowStyle}>
         <button
           className="btn-secondary btn-sm"
-          onClick={() => {
-            setChatOpen((open) => !open);
-            setChatMessages([]);
-            setChatReclassification(null);
-          }}
+          onClick={fitChat.toggle}
           disabled={loadingAction !== null}
         >
-          {chatOpen ? "Close Fit Chat" : "Review Fit with AI"}
+          {fitChat.open ? "Close Fit Chat" : "Review Fit with AI"}
         </button>
         <button
           className="btn-secondary btn-sm"
@@ -1882,19 +1822,7 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
       </div>
 
       {/* ai: claude-opus-5-5 | 2026-11-17 -- below the action row that opens it */}
-      {chatOpen && (
-        <FitChatPanel
-          chatInput={chatInput}
-          chatMessages={chatMessages}
-          chatMessagesRef={chatMessagesRef}
-          chatSending={chatSending}
-          reclassification={chatReclassification}
-          accepting={chatAccepting}
-          onInputChange={setChatInput}
-          onSend={handleChatSend}
-          onAccept={handleAcceptReclassification}
-        />
-      )}
+      {fitChat.open && <FitChatPanel fitChat={fitChat} />}
 
       {snoozeOpen && (
         <SnoozeModal
@@ -2027,29 +1955,25 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
 
 export const TriageCard = memo(TriageCardImpl, arePropsEqualIgnoringFunctions);
 
+// ai: claude-opus-5-5 | 2026-12-08 -- takes useFitChat's result instead of nine
+// separately threaded props, now that two cards render it
 interface FitChatPanelProps {
-  chatInput: string;
-  chatMessages: ChatMessage[];
-  chatMessagesRef: RefObject<HTMLDivElement>;
-  chatSending: boolean;
-  reclassification: FitReclassification | null;
-  accepting: boolean;
-  onInputChange: (value: string) => void;
-  onSend: () => void;
-  onAccept: () => void;
+  fitChat: ReturnType<typeof useFitChat>;
 }
 
-function FitChatPanel({
-  chatInput,
-  chatMessages,
-  chatMessagesRef,
-  chatSending,
-  reclassification,
-  accepting,
-  onInputChange,
-  onSend,
-  onAccept,
-}: FitChatPanelProps) {
+function FitChatPanel({ fitChat }: FitChatPanelProps) {
+  const {
+    input: chatInput,
+    messages: chatMessages,
+    messagesRef: chatMessagesRef,
+    sending: chatSending,
+    reclassification,
+    accepting,
+    setInput: onInputChange,
+    send,
+    accept: onAccept,
+  } = fitChat;
+  const onSend = () => { void send(); };
   const statusLabel = (status: string) =>
     status === "pending_review" ? "Job Queue" : status === "triage" ? "Triage" : "Skip";
 

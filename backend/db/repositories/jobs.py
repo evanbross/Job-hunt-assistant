@@ -85,9 +85,9 @@ JOBS_URL_UNIQUE_INDEX = "jobs_user_url_unique_idx"
 # ai: claude-opus-5-5 | 2026-11-03
 # get_page_by_statuses' (GET /jobs/history) order, newest first. Postgres's
 # default DESC NULLS FIRST, unchanged from the old ORDER BY, so the
-# (date_found DESC, id DESC) index schema.py builds for it still matches.
+# (found_at DESC, id DESC) index schema.py builds for it still matches.
 JOB_HISTORY_SORT_KEYS: tuple[SortKey, ...] = (
-    SortKey("date_found", descending=True),
+    SortKey("found_at", descending=True),  # ai: claude-opus-5-5 | 2026-12-08
     SortKey("id", descending=True),
 )
 JOB_HISTORY_CURSOR_LISTING = "job-history"
@@ -186,7 +186,7 @@ class PostgresJobRepository(_BaseRepo):
         placeholders = ", ".join(["%s"] * len(statuses))
         cur = self._execute(
             f"SELECT * FROM jobs WHERE user_id = %s AND status IN ({placeholders})"
-            " ORDER BY date_found DESC",
+            " ORDER BY found_at DESC",
             [user_id, *statuses],
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
@@ -299,7 +299,7 @@ class PostgresJobRepository(_BaseRepo):
         cur = self._execute(
             "SELECT id, company, job_title, fit_score, status, url FROM jobs"
             f" WHERE user_id = %s AND {REFRESH_CANDIDATE_SQL[kind]}"
-            " ORDER BY date_found DESC NULLS LAST, id DESC",
+            " ORDER BY found_at DESC, id DESC",
             (user_id,),
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
@@ -324,7 +324,7 @@ class PostgresJobRepository(_BaseRepo):
     ) -> KeysetPage:
         """One page of jobs in `statuses`, newest first, with a `has_description` flag in
         place of the full job_description/raw_jd_snippet text. `search` supports * and ?
-        wildcards and matches company, job_title, source, or date_found as a substring.
+        wildcards and matches company, job_title, source, or found_at's UTC date as a substring.
         *after* is the previous page's next_after; None for the first page."""
         placeholders = ", ".join(["%s"] * len(statuses))
         params: list[Any] = [user_id, *statuses]
@@ -334,7 +334,7 @@ class PostgresJobRepository(_BaseRepo):
             pattern = f"%{escaped.replace('*', '%').replace('?', '_')}%"
             search_clause = (
                 " AND (company ILIKE %s OR job_title ILIKE %s OR source ILIKE %s"
-                " OR date_found::text ILIKE %s)"
+                " OR to_char(found_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') ILIKE %s)"
             )
             params.extend([pattern] * 4)
         keys = JOB_HISTORY_SORT_KEYS
@@ -477,7 +477,7 @@ class PostgresJobRepository(_BaseRepo):
             " WHERE dc.start_id = jobs.id AND (cn.self_closed OR cn.stage_closed)"
             f") AS {REQ_CLOSED_ROW_FLAG}"
             " FROM jobs WHERE jobs.user_id = %s"
-            " ORDER BY jobs.on_sheet DESC, jobs.date_found DESC NULLS LAST, jobs.id DESC",
+            " ORDER BY jobs.on_sheet DESC, jobs.found_at DESC, jobs.id DESC",
             (
                 user_id,
                 user_id,
@@ -507,7 +507,7 @@ class PostgresJobRepository(_BaseRepo):
         cur = self._execute(
             f"SELECT {columns} FROM jobs"
             " WHERE user_id = %s AND on_sheet = 1"
-            " ORDER BY date_found DESC NULLS LAST, id DESC",
+            " ORDER BY found_at DESC, id DESC",
             (user_id,),
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
@@ -526,7 +526,8 @@ class PostgresJobRepository(_BaseRepo):
         "source",
         "url",
         "notes",
-        "date_found",
+        "found_at",  # ai: claude-opus-5-5 | 2026-12-08
+        "found_at_has_time",
         "duplicate_of_id",
         "skip_reason",
         # ai: claude-sonnet-5 | 2026-10-19 — same reason as

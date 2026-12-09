@@ -376,7 +376,6 @@ class ManualJobIngestService:
                 JobColumns.INDUSTRY_SUMMARY: score_result["industry_summary"],
                 JobColumns.CERTAINTY_LEVEL: parsed.get("certainty_level", "low"),
                 JobColumns.CERTAINTY_REASON: parsed.get("certainty_reason", ""),
-                "date_found": datetime.now(UTC).date().isoformat(),
                 "sender_email": None,
                 JobColumns.CAPTURE_LABEL: email_subject,
                 JobColumns.CERTAINTY_SCORE: parsed.get("certainty_score", 50),

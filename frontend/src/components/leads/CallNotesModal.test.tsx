@@ -24,7 +24,7 @@ const LEAD: LeadDetail["lead"] = {
   source: "Recruiter",
   origin: "recruiter_contact",
   stage: "recruiter_screen",
-  date_found: "2026-11-01",
+  found_at: "2026-11-01T12:00:00+00:00",
   next_follow_up: null,
   summary_html: "<p>Existing</p>",
   job_description: null,

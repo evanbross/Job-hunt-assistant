@@ -138,6 +138,7 @@ from backend.scoring.skip_reasons import (
 )
 from backend.task_progress import TaskProgress, run_status
 from backend.tasks import queue_certainty_rejudge  # ai: claude-opus-5-5 | 2026-11-19
+from backend.utils.job_dates import found_date  # ai: claude-opus-5-5 | 2026-12-08
 from backend.utils.stage_status_normalization import (
     effective_application_status,
     normalize_stage_status,
@@ -653,7 +654,7 @@ def delete_company_alias(alias_id: int) -> ResponseReturnValue:
 @jobs_bp.route("/jobs/<int:job_id>/sightings", methods=["GET"])
 def get_job_sightings(job_id: int) -> ResponseReturnValue:
     """Every later capture of this job's posting (backend/db/repositories/
-    job_sightings.py), newest first. The job's own source/date_found is the first."""
+    job_sightings.py), newest first. The job's own source/found_at is the first."""
     user_id = current_user_id()
     with get_repos() as repos:
         if repos["jobs"].get_by_id(user_id, job_id) is None:
@@ -1044,7 +1045,7 @@ def apply_job(job_id: int) -> ResponseReturnValue:
         from_status = str(job.get("status") or "")
         today = datetime.now(UTC).date().isoformat()
         # ai: claude-fable-5 | 2026-07-14
-        # The applied date lives on the stage row; date_found keeps the discovery date.
+        # The applied date lives on the stage row; found_at keeps the discovery date.
         repos["jobs"].update(user_id, job_id, {"status": "applied", "on_sheet": 1})
         repos["stages"].insert(
             user_id, {"job_id": job_id, "status": "applied", "date": today, "notes": None}
@@ -1142,7 +1143,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
                     {
                         # The undo path re-inserts the deleted 'applied' stage with this date.
                         "prev_applied_date": deleted_applied_date
-                        or job.get("date_found"),
+                        or found_date(job),  # ai: claude-opus-5-5 | 2026-12-08
                     }
                 ),
             },

@@ -58,6 +58,10 @@ from backend.scoring.skip_reasons import (
     REQ_CLOSED_SKIP_REASON,
     is_req_closed_job_row,
 )
+from backend.utils.job_dates import (  # ai: claude-opus-5-5 | 2026-12-08
+    found_at_for_date,
+    found_date,
+)
 from backend.utils.stage_status_normalization import (
     effective_application_status,
     normalize_stage_status,
@@ -96,6 +100,15 @@ class TrackingPayloadRequest(BaseModel):
     job_title: str = ""
     url: str = ""
     notes: str = ""
+
+    # ai: claude-opus-5-5 | 2026-12-08 -- it becomes the job's found_at (noon UTC that day)
+    @field_validator("date")
+    @classmethod
+    def _date_is_a_calendar_date(cls, value: str) -> str:
+        value = value.strip()
+        if value:
+            date.fromisoformat(value)  # ValueError -> a 400 via invalid_request_response
+        return value
 
     @field_validator(
         "company", "status", "source", "date", "job_title", "url", "notes", mode="before"
@@ -244,7 +257,7 @@ def get_application_sheet() -> ResponseReturnValue:
         stages = stages_by_job_id.get(job["id"], [])
         latest_stage = stages[-1] if stages else None
         # ai: claude-fable-5 | 2026-07-14
-        status_date = (latest_stage or {}).get("date") or job.get("date_found") or ""
+        status_date = (latest_stage or {}).get("date") or found_date(job)  # ai: claude-opus-5-5 | 2026-12-08
         values = [
             job.get("company") or "",
             effective_application_status(job.get("status"), stages),
@@ -298,7 +311,6 @@ def add_application_sheet_row() -> ResponseReturnValue:
             "company": row["company"] or None,
             "status": row["status"] or None,
             "source": row["source"] or None,
-            "date_found": row["date"] or datetime.now(UTC).date().isoformat(),
             "on_sheet": 1,
             "origin": "manual",  # ai: claude-opus-5-5 | 2026-11-11
             "job_title": row["job_title"] or None,
@@ -307,6 +319,11 @@ def add_application_sheet_row() -> ResponseReturnValue:
         }.items()
         if v is not None
     }
+    # ai: claude-opus-5-5 | 2026-12-08 -- a typed date is a calendar date with no time;
+    # left blank, found_at's column default stamps the row with now.
+    applied_date = row["date"] or datetime.now(UTC).date().isoformat()
+    if row["date"]:
+        job_data.update(found_at_for_date(row["date"]))
     try:
         user_id = current_user_id()
         with get_repos() as repos:
@@ -316,7 +333,7 @@ def add_application_sheet_row() -> ResponseReturnValue:
                 {
                     "job_id": new_job_id,
                     "status": "applied",
-                    "date": job_data["date_found"],
+                    "date": applied_date,
                     "notes": None,
                 },
             )
@@ -351,17 +368,23 @@ def update_application_sheet_row(job_id: int) -> ResponseReturnValue:
             "company": row["company"] or None,
             "status": row["status"] or None,
             "source": row["source"] or None,
-            "date_found": row["date"] or None,  # ai: claude-fable-5 | 2026-07-14
             "job_title": row["job_title"] or None,
             "url": row["url"] or None,
             "notes": row["notes"] or None,
         }.items()
         if v is not None
     }
-    if not fields:
-        return jsonify({"error": "No fields to update"}), 400
     try:
         with get_repos() as repos:
+            # ai: claude-opus-5-5 | 2026-12-08
+            # The edit form sends the row's date back unchanged too; only a
+            # date that actually changed replaces found_at, so a real capture
+            # time isn't overwritten with noon of the same day on every edit.
+            existing = repos["jobs"].get_by_id(current_user_id(), job_id)
+            if row["date"] and existing is not None and row["date"] != found_date(existing):
+                fields.update(found_at_for_date(row["date"]))
+            if not fields:
+                return jsonify({"error": "No fields to update"}), 400
             repos["jobs"].update(current_user_id(), job_id, fields)
             repos["conn"].commit()
     except Exception as exc:
@@ -463,7 +486,7 @@ def run_mark_ghosts() -> tuple[dict, int]:
                     effective_application_status(job.get("status"), stages)
                 )
                 latest_date = str(
-                    (latest_stage or {}).get("date") or job.get("date_found") or ""
+                    (latest_stage or {}).get("date") or found_date(job)  # ai: claude-opus-5-5 | 2026-12-08
                 ).strip()
 
                 if latest_status != "applied" or not latest_date:

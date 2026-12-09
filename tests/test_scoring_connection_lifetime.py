@@ -91,7 +91,7 @@ def tracked(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
             {
                 "dedup_key": "tracked", "company": "Acme", "job_title": "Staff Engineer",
                 "url": _TRACKED_URL, "source": "Greenhouse", "status": "pending_review",
-                "date_found": "2026-11-01", "job_description": _STORED_JD,
+                "found_at": "2026-11-01T12:00:00+00:00", "job_description": _STORED_JD,
             },
         )
         repos["conn"].commit()
@@ -128,7 +128,7 @@ def _stub_prepare(monkeypatch: pytest.MonkeyPatch, seen: list[int], depth: list[
             fields={
                 "dedup_key": "browser_ext:new", "company": "Acme", "job_title": "Staff Engineer",
                 "url": url, "source": "Browser Extension - Greenhouse", "raw_jd_snippet": listing_text,
-                "fit_score": 80, "fit_reasoning": "Good fit.", "date_found": "2026-11-19",
+                "fit_score": 80, "fit_reasoning": "Good fit.", "found_at": "2026-11-19T12:00:00+00:00",
             },
             fit_score=80,
             parsed_job_count=1,

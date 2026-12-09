@@ -153,6 +153,77 @@ def test_update_application_row_rejects_empty_body(monkeypatch: pytest.MonkeyPat
     assert response.get_json()["error"] == "company or job_title is required"
 
 
+# ai: claude-opus-5-5 | 2026-12-08 -- a row's date is jobs.found_at (a timestamp)
+
+
+def test_add_application_row_stores_a_typed_date_as_noon_utc_without_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    stages_repo = FakeStagesRepo()
+    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": stages_repo, "conn": FakeConnection()})
+
+    response = app.test_client().post("/api/applications", json={"company": "Acme", "date": "2026-10-01"})
+
+    assert response.status_code == 201
+    assert jobs_repo.inserted["found_at"] == "2026-10-01T12:00:00+00:00"
+    assert jobs_repo.inserted["found_at_has_time"] is False
+    assert stages_repo.inserted["date"] == "2026-10-01"
+
+
+def test_add_application_row_without_a_date_leaves_found_at_to_the_column_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": FakeStagesRepo(), "conn": FakeConnection()})
+
+    response = app.test_client().post("/api/applications", json={"company": "Acme"})
+
+    assert response.status_code == 201
+    assert "found_at" not in jobs_repo.inserted
+
+
+def test_add_application_row_rejects_a_date_that_is_not_a_calendar_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": FakeStagesRepo(), "conn": FakeConnection()})
+
+    response = app.test_client().post("/api/applications", json={"company": "Acme", "date": "10/01/2026"})
+
+    assert response.status_code == 400
+    assert jobs_repo.inserted is None
+
+
+def test_update_application_row_keeps_found_at_when_the_date_is_sent_back_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The edit form sends the row's date with every save; a real capture time
+    must not be replaced by noon of the same day."""
+    jobs_repo = FakeJobsRepo()
+    jobs_repo.rows[5]["found_at"] = "2026-12-09T01:20:10+00:00"
+    app = _make_app(monkeypatch, {"jobs": jobs_repo, "conn": FakeConnection()})
+
+    response = app.test_client().put("/api/applications/5", json={"company": "New Co", "date": "2026-12-09"})
+
+    assert response.status_code == 200
+    assert jobs_repo.updated == {"company": "New Co"}
+
+
+def test_update_application_row_replaces_found_at_when_the_date_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    jobs_repo.rows[5]["found_at"] = "2026-12-09T01:20:10+00:00"
+    app = _make_app(monkeypatch, {"jobs": jobs_repo, "conn": FakeConnection()})
+
+    response = app.test_client().put("/api/applications/5", json={"company": "Acme", "date": "2026-11-30"})
+
+    assert response.status_code == 200
+    assert jobs_repo.updated["found_at"] == "2026-11-30T12:00:00+00:00"
+    assert jobs_repo.updated["found_at_has_time"] is False
+
+
 # ─── add_application_sheet_stage ───────────────────────────────────────────
 
 

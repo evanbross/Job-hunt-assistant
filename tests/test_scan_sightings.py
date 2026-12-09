@@ -117,7 +117,7 @@ def account(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
             user_id,
             {
                 "dedup_key": "tracked-1", "company": "Acme", "job_title": "Staff Engineer", "url": _TRACKED_URL,
-                "source": "LinkedIn", "status": "applied", "on_sheet": 1, "date_found": "2026-11-01",
+                "source": "LinkedIn", "status": "applied", "on_sheet": 1, "found_at": "2026-11-01T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -199,7 +199,7 @@ def test_rescan_turns_an_old_duplicate_row_into_a_sighting(
             {
                 "dedup_key": "msg-1", "company": "Acme", "job_title": "Staff Engineer", "url": _DIGEST_URL,
                 "source": "LinkedIn", "status": "possible_duplicate", "duplicate_of_id": tracked_id,
-                "date_found": "2026-11-02",
+                "found_at": "2026-11-02T12:00:00+00:00",
             },
         )
         repos["conn"].commit()

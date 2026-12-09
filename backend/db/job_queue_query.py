@@ -82,8 +82,10 @@ class SortOption:
     keys: tuple[SortKey, ...]
 
 
-_DATE_DESC = (SortKey("date_found", descending=True, nulls_last=True), SortKey("id", descending=True))
-_DATE_ASC = (SortKey("date_found", nulls_last=False), SortKey("id"))
+# ai: claude-opus-5-5 | 2026-12-08 -- found_at (a timestamp), so "newest first" is
+# date-and-time order; it was date_found, a date only, with id breaking ties.
+_DATE_DESC = (SortKey("found_at", descending=True), SortKey("id", descending=True))
+_DATE_ASC = (SortKey("found_at"), SortKey("id"))
 # A job with no certainty score sorts as 50, except a possible duplicate
 # with none, which sorts below every scored job (-1).
 _CONFIDENCE = (
@@ -93,7 +95,7 @@ _FIT_DESC = SortKey("fit_score", descending=True, nulls_last=True)
 
 # Every order ends in id, so a page boundary never falls between two rows
 # the database could return in either order -- without that, rows sharing a
-# date_found or fit_score could repeat or go missing between pages.
+# found_at or fit_score could repeat or go missing between pages.
 JOB_QUEUE_SORTS: tuple[SortOption, ...] = (
     SortOption("date_desc", "Newest first", _DATE_DESC),
     SortOption("date_asc", "Oldest first", _DATE_ASC),
@@ -133,7 +135,7 @@ JOB_SEARCH_FIELDS: tuple[SearchField, ...] = (
         "all",
         "All Fields",
         "concat_ws(' ', '#' || id, company, job_title, source, url, status, capture_label,"
-        " sender_email, duplicate_hint, date_found, fit_score::text)",
+        " sender_email, duplicate_hint, to_char(found_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), fit_score::text)",
     ),
     SearchField("job_title", "Job Title", "COALESCE(job_title, '')"),
     SearchField("company", "Company Name", "COALESCE(company, '')"),

@@ -187,3 +187,41 @@ describe("JobCard posted date", () => {
     expect(screen.queryByText(/^Posted:/)).not.toBeInTheDocument();
   });
 });
+
+// ai: claude-opus-5-5 | 2026-12-08
+// JobCard's fit chat now runs on the shared useFitChat hook; its own addition is
+// saving the pasted text as the description before the chat reviews it.
+describe("JobCard fit chat", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("saves pasted text as the description, then reviews the fit against it", async () => {
+    const pasted = "Senior Backend Engineer. ".repeat(6).trim();
+    const calls: string[] = [];
+    const fetchMock = vi.fn((url: string) => {
+      calls.push(url);
+      if (url === "/api/jobs/1/description") return Promise.resolve(okJobResponse(baseJob({ job_description: pasted })));
+      if (url === "/api/jobs/1/fit-chat") {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ reply: "Reviewed.", reclassification: null }) });
+      }
+      return new Promise(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onUpdate = vi.fn();
+    render(<JobCard job={baseJob()} defaultSnoozeDays={7} {...noop} onUpdate={onUpdate} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Fit with AI" }));
+    fireEvent.change(screen.getByPlaceholderText(/clearly hybrid/), { target: { value: pasted } });
+    fireEvent.click(screen.getByRole("button", { name: "Save JD & Review" }));
+
+    expect(await screen.findByText("Reviewed.")).toBeInTheDocument();
+    expect(calls.filter((url) => url.endsWith("/description") || url.endsWith("/fit-chat"))).toEqual([
+      "/api/jobs/1/description",
+      "/api/jobs/1/fit-chat",
+    ]);
+    const [, chatInit] = fetchMock.mock.calls.find(([url]) => url === "/api/jobs/1/fit-chat") as unknown as [string, RequestInit];
+    expect(JSON.parse(String(chatInit.body)).messages[0].content).toContain(pasted);
+    expect(onUpdate).toHaveBeenCalledWith(1, expect.objectContaining({ job_description: pasted }));
+  });
+});

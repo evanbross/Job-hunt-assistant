@@ -51,7 +51,7 @@ def db(pg_dsn: str) -> Iterator[tuple[Any, PostgresJobRepository, int]]:
 def _insert(repo: PostgresJobRepository, user_id: int, **fields: Any) -> int:
     fields.setdefault("company", "Acme")
     fields.setdefault("job_title", "Engineer")
-    fields.setdefault("date_found", "2026-11-20")
+    fields.setdefault("found_at", "2026-11-20T12:00:00+00:00")
     fields.setdefault("status", "pending_review")
     return repo.insert(user_id, fields)
 

@@ -59,7 +59,7 @@ def test_anything_but_a_cursor_for_this_listing_is_refused(token: str) -> None:
 
 
 def test_split_moves_the_cursor_columns_out_of_the_rows() -> None:
-    keys = (SortKey("date_found", descending=True), SortKey("id", descending=True))
+    keys = (SortKey("found_at", descending=True), SortKey("id", descending=True))
     rows = [
         {"id": n, "keyset_cursor_0": f"2026-10-0{n}", "keyset_cursor_1": str(n)} for n in (3, 2, 1)
     ]
@@ -85,9 +85,9 @@ def test_cursor_columns_are_each_key_as_text() -> None:
         # Explicit NULLS placement, and Postgres's default (ASC: LAST, DESC: FIRST) when unset.
         (SortKey("fit_score", descending=True, nulls_last=True), "70", "((fit_score) < %s OR (fit_score) IS NULL)", ["70"]),
         (SortKey("fit_score", descending=True, nulls_last=True), None, "FALSE", []),
-        (SortKey("date_found", nulls_last=False), "2026-10-01", "(date_found) > %s", ["2026-10-01"]),
-        (SortKey("date_found", nulls_last=False), None, "(date_found) IS NOT NULL", []),
-        (SortKey("date_found", descending=True), None, "(date_found) IS NOT NULL", []),
+        (SortKey("found_at", nulls_last=False), "2026-10-01", "(found_at) > %s", ["2026-10-01"]),
+        (SortKey("found_at", nulls_last=False), None, "(found_at) IS NOT NULL", []),
+        (SortKey("found_at", descending=True), None, "(found_at) IS NOT NULL", []),
         (SortKey("id"), "5", "((id) > %s OR (id) IS NULL)", ["5"]),
     ],
 )
@@ -98,7 +98,7 @@ def test_after_sql_puts_nulls_where_order_by_does(
 
 
 def test_order_sql_always_states_nulls_placement() -> None:
-    assert SortKey("date_found", descending=True).order_sql() == "date_found DESC NULLS FIRST"
+    assert SortKey("found_at", descending=True).order_sql() == "found_at DESC NULLS FIRST"
     assert SortKey("fit_score", nulls_last=True).order_sql() == "fit_score ASC NULLS LAST"
 
 

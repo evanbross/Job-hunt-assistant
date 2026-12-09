@@ -68,7 +68,7 @@ def test_export_includes_the_callers_own_job(client) -> None:
                 "url": "https://example.com/j",
                 "source": "email",
                 "status": "pending_review",
-                "date_found": "2026-01-01",
+                "found_at": "2026-01-01T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -132,7 +132,7 @@ def test_export_is_scoped_to_the_caller_not_another_account(client) -> None:
                 "url": "https://example.com/other",
                 "source": "email",
                 "status": "pending_review",
-                "date_found": "2026-01-01",
+                "found_at": "2026-01-01T12:00:00+00:00",
             },
         )
         repos["conn"].commit()

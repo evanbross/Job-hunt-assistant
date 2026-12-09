@@ -46,6 +46,7 @@ from backend.db import (
     migrate_database,
     open_repositories,
 )
+from backend.db.job_columns import JobColumns  # ai: claude-opus-5-5 | 2026-12-08
 from backend.db.repositories.jobs import JOBS_URL_UNIQUE_INDEX
 from backend.db.row_level_security import set_current_user
 from backend.db.schema import migrate_schema
@@ -74,7 +75,7 @@ def test_postgres_backend_initializes_and_supports_repositories(pg_dsn: str) -> 
                 "url": "https://example.com/jobs/1",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-05-01",
+                "found_at": "2026-05-01T12:00:00+00:00",
             },
         )
         source_id = career_sites.insert(
@@ -130,7 +131,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
                 "url": "https://www.linkedin.com/jobs/view/4471961609/",
                 "source": "LinkedIn",
                 "status": "pending_review",
-                "date_found": "2026-10-14",
+                "found_at": "2026-10-14T12:00:00+00:00",
                 "linkedin_ai_insight": "You'd be a top applicant, based on your skills, experience, and chances of hearing back",
             },
         )
@@ -150,7 +151,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
                 "url": "https://example.com/jobs/ai-insight-2",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-10-14",
+                "found_at": "2026-10-14T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -164,7 +165,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
     """date_posted is a new jobs column (backend/db/schema.py's migration) --
     execute the insert/read against the real schema per TESTING_STANDARDS.md
     rather than trusting a fake repo's dict passthrough. It must stay distinct
-    from date_found (when we added the row) and be nullable for sources that
+    from found_at (when we added the row) and be nullable for sources that
     don't expose a posting date."""
     repos = open_repositories(pg_dsn)
     try:
@@ -183,7 +184,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
                 "url": "https://example.com/jobs/date-posted-1",
                 "source": "career_site",
                 "status": "pending_review",
-                "date_found": "2026-11-28",
+                "found_at": "2026-11-28T12:00:00+00:00",
                 "date_posted": "2026-11-20",
             },
         )
@@ -191,7 +192,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
 
         stored = repos["jobs"].get_by_id(user_id, job_id)
         assert stored["date_posted"] == "2026-11-20"
-        assert stored["date_found"] == "2026-11-28"
+        assert stored["found_at"].startswith("2026-11-28")
 
         other_job_id = repos["jobs"].insert(
             user_id,
@@ -202,13 +203,106 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
                 "url": "https://example.com/jobs/date-posted-2",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-11-28",
+                "found_at": "2026-11-28T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
         assert repos["jobs"].get_by_id(user_id, other_job_id)["date_posted"] is None
     finally:
         repos["conn"].close()
+
+
+# ai: claude-opus-5-5 | 2026-12-08
+def test_jobs_found_at_is_stamped_by_the_database_on_insert(pg_dsn: str) -> None:
+    """found_at comes from the column default (backend/db/schema.py), so an insert
+    that never names it -- every insert path today -- still gets the instant the
+    row was created, read back as an ISO timestamp with a UTC offset that the
+    frontend turns into a local date. Also checks the Job Queue list query
+    carries it, since cards render from that, not from GET /jobs/<id>."""
+    repos = open_repositories(pg_dsn)
+    try:
+        account = repos["user_accounts"].create_pending(
+            "found-at@example.com", "seed-found-at@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(repos["conn"].cursor(), user_id)
+        before = datetime.now(UTC)
+
+        job_id = repos["jobs"].insert(
+            user_id,
+            {
+                "dedup_key": "found-at-1",
+                "company": "Acme",
+                "job_title": "Staff Engineer",
+                "url": "https://example.com/jobs/found-at-1",
+                "source": "manual",
+                "status": "triage",
+            },
+        )
+        repos["conn"].commit()
+
+        stored = repos["jobs"].get_by_id(user_id, job_id)
+        found_at = datetime.fromisoformat(stored["found_at"])
+        assert found_at.utcoffset() is not None
+        assert before - timedelta(seconds=5) <= found_at <= datetime.now(UTC) + timedelta(seconds=5)
+        assert stored["found_at_has_time"] is True
+        assert "date_found" not in stored
+        assert "found_at" in JobColumns.display_summary()
+        assert "found_at" in JobColumns.history_summary()
+    finally:
+        repos["conn"].close()
+
+
+# ai: claude-opus-5-5 | 2026-12-08
+def test_migrate_converts_a_legacy_date_found_column_to_found_at(pg_dsn: str) -> None:
+    """_migrate_jobs_found_at on a database that still has date_found: each date
+    becomes noon UTC with found_at_has_time false (a date never carried a time), a
+    found_at its column default already stamped keeps its real time, and
+    date_found is dropped. A second run is a no-op."""
+    repos = open_repositories(pg_dsn)
+    conn = repos["conn"]
+    try:
+        user_id = repos["user_accounts"].create_pending(
+            "legacy-dates@example.com", "seed-legacy-dates@example.com", "2099-01-01"
+        )["id"]
+        cur = conn.cursor()
+        cur.execute("ALTER TABLE jobs ALTER COLUMN found_at DROP NOT NULL")
+        cur.execute("ALTER TABLE jobs ALTER COLUMN found_at_has_time DROP NOT NULL")
+        cur.execute("ALTER TABLE jobs ADD COLUMN date_found TEXT")
+        cur.execute(
+            "INSERT INTO jobs (user_id, dedup_key, company, job_title, status, date_found,"
+            " found_at, found_at_has_time)"
+            " VALUES (%s, 'legacy-date-only', 'Acme', 'Eng', 'triage', '2026-11-14', NULL, NULL),"
+            " (%s, 'legacy-stamped', 'Acme', 'Eng', 'triage', '2026-12-09',"
+            " '2026-12-09T01:20:10+00:00', NULL)",
+            (user_id, user_id),
+        )
+        conn.commit()
+
+        migrate_schema(conn)
+        migrate_schema(conn)
+
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT dedup_key, found_at, found_at_has_time FROM jobs"
+            " WHERE user_id = %s ORDER BY dedup_key",
+            (user_id,),
+        )
+        rows = {r["dedup_key"]: r for r in cur.fetchall()}
+        assert rows["legacy-date-only"]["found_at"] == datetime(2026, 11, 14, 12, tzinfo=UTC)
+        assert rows["legacy-date-only"]["found_at_has_time"] is False
+        assert rows["legacy-stamped"]["found_at"] == datetime(2026, 12, 9, 1, 20, 10, tzinfo=UTC)
+        assert rows["legacy-stamped"]["found_at_has_time"] is True
+        cur.execute(
+            "SELECT column_name, is_nullable FROM information_schema.columns"
+            " WHERE table_name = 'jobs' AND column_name IN ('date_found', 'found_at', 'found_at_has_time')"
+        )
+        assert {r["column_name"]: r["is_nullable"] for r in cur.fetchall()} == {
+            "found_at": "NO",
+            "found_at_has_time": "NO",
+        }
+    finally:
+        conn.close()
 
 
 def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None:
@@ -226,7 +320,7 @@ def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None
                 "url": "https://example.com/jobs/2",
                 "source": "email",
                 "status": "pending_review",
-                "date_found": "2026-05-01",
+                "found_at": "2026-05-01T12:00:00+00:00",
                 "sender_email": "jobs@example.com",
             },
         )
@@ -550,7 +644,7 @@ def test_update_if_status_not_in_rejects_when_status_is_excluded(pg_dsn: str) ->
                 "url": "https://example.com/jobs/status-guard-1",
                 "source": "manual",
                 "status": "applied",
-                "date_found": "2026-10-05",
+                "found_at": "2026-10-05T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -727,7 +821,7 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
                 "url": "https://example.com/jobs/3",
                 "source": "email",
                 "status": "applied",
-                "date_found": "2026-05-01",
+                "found_at": "2026-05-01T12:00:00+00:00",
                 "fit_score": 82,
             },
         )
@@ -740,7 +834,7 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
                 "url": "https://example.com/jobs/4",
                 "source": "email",
                 "status": "skipped",
-                "date_found": "2026-05-01",
+                "found_at": "2026-05-01T12:00:00+00:00",
                 "skip_reason": "duplicate",
             },
         )
@@ -850,7 +944,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
                 "url": "https://example.com/jobs/race",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-08-12",
+                "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -865,7 +959,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
                     "url": "https://example.com/jobs/race",
                     "source": "manual",
                     "status": "pending_review",
-                    "date_found": "2026-08-12",
+                    "found_at": "2026-08-12T12:00:00+00:00",
                 },
             )
         assert exc_info.value.url == "https://example.com/jobs/race"
@@ -882,7 +976,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
                 "url": "https://example.com/jobs/not-a-race",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-08-12",
+                "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -1088,7 +1182,7 @@ def test_jobs_url_unique_index_allows_multiple_empty_urls(pg_dsn: str) -> None:
                 "url": "",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-08-12",
+                "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
         second_id = repos["jobs"].insert(
@@ -1100,7 +1194,7 @@ def test_jobs_url_unique_index_allows_multiple_empty_urls(pg_dsn: str) -> None:
                 "url": "",
                 "source": "manual",
                 "status": "pending_review",
-                "date_found": "2026-08-12",
+                "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
         repos["conn"].commit()
@@ -1155,7 +1249,7 @@ def test_migrate_skips_url_unique_index_when_legacy_duplicates_exist(
                 "source": "manual",
                 "status": "applied",
                 "on_sheet": 1,
-                "date_found": "2026-08-12",
+                "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
         second_id = jobs.insert(
@@ -1168,7 +1262,7 @@ def test_migrate_skips_url_unique_index_when_legacy_duplicates_exist(
                 "source": "manual",
                 "status": "applied",
                 "on_sheet": 1,
-                "date_found": "2026-08-12",
+                "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
         conn.commit()
@@ -1246,7 +1340,7 @@ def test_history_page_query_paginates_searches_and_batches_stages(pg_dsn: str) -
                     "url": f"https://example.com/hist/{index}",
                     "source": "manual",
                     "status": "applied",
-                    "date_found": "2026-05-01",
+                    "found_at": "2026-05-01T12:00:00+00:00",
                 },
             )
             for index, title in enumerate(titles)
@@ -1330,7 +1424,7 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
                 "url": "https://example.com/jobs/eval-rename",
                 "source": "manual",
                 "status": "eval_test",
-                "date_found": "2026-10-01",
+                "found_at": "2026-10-01T12:00:00+00:00",
             },
         )
         interview_stage = stages.insert(user_id, {"job_id": job_id, "status": "eval_1", "date": "2026-10-02"})
@@ -1437,7 +1531,7 @@ def test_migrate_renumbers_interview_stages(
                 "url": "https://example.com/jobs/renumber",
                 "source": "manual",
                 "status": "applied",
-                "date_found": "2026-10-01",
+                "found_at": "2026-10-01T12:00:00+00:00",
             },
         )
         stages = PostgresApplicationStageRepository(conn)

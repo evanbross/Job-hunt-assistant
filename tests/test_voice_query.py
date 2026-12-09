@@ -68,8 +68,8 @@ def test_format_answer_no_rows() -> None:
 
 
 def test_format_answer_multiple_rows() -> None:
-    rows = [{"date_found": "2026-08-01", "n": 2}, {"date_found": "2026-08-02", "n": 5}]
-    assert format_answer_text(["date_found", "n"], rows, False) == "Found 2 result(s)."
+    rows = [{"found_at": "2026-08-01T12:00:00+00:00", "n": 2}, {"found_at": "2026-08-02T12:00:00+00:00", "n": 5}]
+    assert format_answer_text(["found_at", "n"], rows, False) == "Found 2 result(s)."
 
 
 def test_format_answer_multiple_rows_truncated_notes_it() -> None:

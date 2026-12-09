@@ -31,6 +31,9 @@ import config
 from backend.contacts.contact_emails import ContactEmailInput
 from backend.contacts.contact_identity import contact_identity_columns
 from backend.settings_service import get_setting, get_setting_int
+from backend.utils.job_dates import (
+    found_at_for_date,  # ai: claude-opus-5-5 | 2026-12-08
+)
 from backend.utils.stage_status_normalization import (
     effective_application_status,
     is_terminal_stage_status,
@@ -187,7 +190,7 @@ class LeadService:
                 for d in (
                     _activity_date(row["last_interaction_at"]),
                     _activity_date(row["latest_stage_date"]),
-                    _activity_date(row["date_found"]),
+                    _activity_date(row["found_at"]),
                 )
                 if d is not None
             ]
@@ -268,7 +271,7 @@ class LeadService:
             "status": "applied",
             "on_sheet": 1,
             "origin": "recruiter_contact",
-            "date_found": new.stage_date,
+            **found_at_for_date(new.stage_date),  # ai: claude-opus-5-5 | 2026-12-08
         }
         optional = {
             "url": new.url,

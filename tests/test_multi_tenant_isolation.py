@@ -110,7 +110,7 @@ def _seed_job(user_id: int, *, dedup_key: str, url: str, title: str) -> int:
                 "url": url,
                 "source": "email",
                 "status": "pending_review",
-                "date_found": "2026-08-21",
+                "found_at": "2026-08-21T12:00:00+00:00",
             },
         )
         repos["conn"].commit()

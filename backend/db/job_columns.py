@@ -46,10 +46,15 @@ class JobColumns:
     STATUS = "status"
     CERTAINTY_LEVEL = "certainty_level"
     CERTAINTY_REASON = "certainty_reason"
-    DATE_FOUND = "date_found"
     # ai: claude-sonnet-5 | 2026-11-28 — the posting's own date, not when we
-    # found it (DATE_FOUND). NULL where the source doesn't expose one.
+    # found it (FOUND_AT). NULL where the source doesn't expose one.
     DATE_POSTED = "date_posted"
+    # ai: claude-opus-5-5 | 2026-12-08 -- when the job was found (TIMESTAMPTZ,
+    # stamped by the column default; replaced the date-only date_found). Where
+    # only the date is known, noon UTC that day with FOUND_AT_HAS_TIME false --
+    # see backend/utils/job_dates.py and schema.py's _migrate_jobs_found_at.
+    FOUND_AT = "found_at"
+    FOUND_AT_HAS_TIME = "found_at_has_time"
     ON_SHEET = "on_sheet"
     DUPLICATE_HINT = "duplicate_hint"
     DUPLICATE_OF_ID = "duplicate_of_id"
@@ -119,7 +124,8 @@ class JobColumns:
             cls.SOURCE,
             cls.FIT_SCORE,
             cls.STATUS,
-            cls.DATE_FOUND,
+            cls.FOUND_AT,  # ai: claude-opus-5-5 | 2026-12-08 -- was DATE_FOUND
+            cls.FOUND_AT_HAS_TIME,
         )
 
     # ai: claude-sonnet-5 | 2026-10-17 — the Job Queue and Triage list views
@@ -185,7 +191,7 @@ class JobColumns:
             cls.SKIP_REASON,
             cls.SKIP_FEEDBACK,
             cls.ON_SHEET,
-            cls.DATE_FOUND,
+            cls.FOUND_AT,  # ai: claude-opus-5-5 | 2026-12-08 -- was DATE_FOUND
             cls.DUPLICATE_OF_ID,
             cls.DISMISSED_DUPLICATE_IDS,
         )
@@ -198,7 +204,8 @@ class JobColumns:
             cls.COMPANY,
             cls.STATUS,
             cls.SOURCE,
-            cls.DATE_FOUND,
+            cls.FOUND_AT,  # ai: claude-opus-5-5 | 2026-12-08 -- was DATE_FOUND
+            cls.FOUND_AT_HAS_TIME,
             cls.JOB_TITLE,
             cls.URL,
             cls.NOTES,

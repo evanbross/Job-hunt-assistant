@@ -26,7 +26,7 @@
  */
 
 // ai: claude-sonnet-5 | 2026-10-07
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, RefObject } from "react";
 import StatusBadge from "./common/StatusBadge.tsx";
 import JobSightings from "./common/JobSightings.tsx";
@@ -44,9 +44,11 @@ import LazyDetailLoadError from "./LazyDetailLoadError.tsx";
 import { useCardContextMenu } from "../hooks/useCardContextMenu.ts";
 import JobCardContextMenu from "./common/JobCardContextMenu.tsx";
 import { useCompanyHistoryLookup } from "../hooks/useCompanyHistoryLookup.ts";
+import { useFitChat } from "../hooks/useFitChat.ts"; // ai: claude-opus-5-5 | 2026-12-08
 import { useLazyJobDetail } from "../hooks/useLazyJobDetail.ts";
 import { scoreTone, reasoningWithoutPenaltySummary, fitReasoningBullets } from "../utils/fitScoringUtils.ts";
 import { parseImportWarnings, importWarningTooltip, hasCompanyHistoryAvailable } from "../utils/jobQueueUtils.ts";
+import { jobFoundDateLabel } from "../utils/dateTimeUtils.ts"; // ai: claude-opus-5-5 | 2026-12-08
 import { describeFetchError } from "../utils/fetchErrorUtils.ts"; // ai: claude-fable-5 | 2026-07-15
 import { arePropsEqualIgnoringFunctions } from "../utils/reactMemoUtils.ts";
 import {
@@ -67,7 +69,6 @@ import type { GenerateCoverLetterResponse, GeneratePitchResponse, PitchType } fr
 import type { ResumeTailorResponse } from "../types/coverLetter.ts";
 import type {
   FitChatMessage,
-  FitChatResponse,
   FitReclassification,
   Job,
   JobCardUndoEdit,
@@ -149,13 +150,8 @@ function JobCard({
 
   const descriptionTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Fit review chat state
-  const [fitChatOpen, setFitChatOpen] = useState(false);
-  const [fitChatMessages, setFitChatMessages] = useState<FitChatMessage[]>([]);
-  const [fitChatInput, setFitChatInput] = useState("");
-  const [fitChatSending, setFitChatSending] = useState(false);
-  const [pendingReclassification, setPendingReclassification] = useState<FitReclassification | null>(null);
-  const fitChatMessagesRef = useRef<HTMLDivElement>(null);
+  // ai: claude-opus-5-5 | 2026-12-08 -- shared with TriagePanel's cards (useFitChat)
+  const fitChat = useFitChat(job.id, { onApplied: (updated) => onUpdate?.(job.id, updated) });
 
   // Resume tailor state — the modal itself (ResumeTailorModal) owns copy/save/chat
   // state once open; this card only owns the generate-trigger + progress phases.
@@ -163,11 +159,6 @@ function JobCard({
   const [resumeTailorOpen, setResumeTailorOpen] = useState(false);
   const [tailorPhaseIdx, setTailorPhaseIdx] = useState(0);
 
-  useEffect(() => {
-    if (fitChatOpen && fitChatMessagesRef.current) {
-      fitChatMessagesRef.current.scrollTop = fitChatMessagesRef.current.scrollHeight;
-    }
-  }, [fitChatMessages, fitChatOpen]);
 
   const score = job.fit_score;
   const sourceSummary = sourceSummaryForJob(job);
@@ -492,54 +483,27 @@ function JobCard({
     }
   };
 
+  // ai: claude-opus-5-5 | 2026-12-08 -- the chat itself is useFitChat; this card only
+  // adds "save the pasted text as the description, then review the fit against it"
   const handleFitChatSend = async ({ saveAsDescription = false }: { saveAsDescription?: boolean } = {}) => {
-    const text = fitChatInput.trim();
-    if (!text || fitChatSending) return;
-
-    if (saveAsDescription && text.length < 80) {
-      setFitChatMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: "Paste a more complete job description before saving it." },
-      ]);
+    const text = fitChat.input.trim();
+    if (!text || fitChat.sending) return;
+    if (!saveAsDescription) {
+      await fitChat.send();
       return;
     }
-
-    const userContent = saveAsDescription
-      ? `I updated the stored job description to this text. Please review the fit based on the updated description:\n\n${text}`
-      : text;
-    const newMessages: FitChatMessage[] = [...fitChatMessages, { role: "user", content: userContent }];
-    setFitChatMessages(newMessages);
-    setFitChatInput("");
-    setFitChatSending(true);
-
-    try {
-      if (saveAsDescription) {
-        await updateJobDescription(text);
-      }
-      const res = await fetch(`/api/jobs/${job.id}/fit-chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: newMessages }),
-      });
-      // ai: claude-fable-5 | 2026-07-15
-      if (!res.ok) {
-        const data: ApiErrorBody = await res.json().catch(() => ({}));
-        throw new Error(data.error ? `${data.error} (${res.status})` : `Fit chat failed (${res.status})`);
-      }
-      const data: FitChatResponse = await res.json();
-
-      setFitChatMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
-      if (data.reclassification) {
-        setPendingReclassification(data.reclassification);
-      }
-    } catch (e) {
-      setFitChatMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: `Error: ${describeFetchError(e)}` }, // ai: claude-fable-5 | 2026-07-15
-      ]);
-    } finally {
-      setFitChatSending(false);
+    if (text.length < 80) {
+      fitChat.say("Paste a more complete job description before saving it.");
+      return;
     }
+    await fitChat.send({
+      content: `I updated the stored job description to this text. Please review the fit based on the updated description:
+
+${text}`,
+      before: async () => {
+        await updateJobDescription(text);
+      },
+    });
   };
 
   const handleResumeTailor = async () => {
@@ -816,7 +780,7 @@ function JobCard({
           )}
           <div style={sourceSummaryStyle}>
             {/* ai: claude-sonnet-5 | 2026-07-30 — date moved here to match TriagePanel's meta line */}
-            {job.date_found && <span style={{ marginRight: "8px" }}>{job.date_found}</span>}
+            {job.found_at && <span style={{ marginRight: "8px" }}>{jobFoundDateLabel(job)}</span>}
             {sourceSummary && (
               <>
                 <span style={{ fontWeight: 600, color: "var(--text)" }}>Source: </span>
@@ -830,7 +794,7 @@ function JobCard({
               </>
             )}
             <span
-              style={{ color: "var(--text-muted)", cursor: "pointer", fontFamily: "monospace", fontSize: "11px", marginLeft: (job.date_found || sourceSummary) ? "8px" : 0 }}
+              style={{ color: "var(--text-muted)", cursor: "pointer", fontFamily: "monospace", fontSize: "11px", marginLeft: (job.found_at || sourceSummary) ? "8px" : 0 }}
               title={`Job ID: ${job.id} — click to copy`}
               onClick={() => navigator.clipboard.writeText(String(job.id))}
             >
@@ -1144,14 +1108,10 @@ function JobCard({
       <div style={{ marginTop: "12px", display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
         <button
           className="btn-secondary btn-sm"
-          onClick={() => {
-            setFitChatOpen((open) => !open);
-            setFitChatMessages([]);
-            setPendingReclassification(null);
-          }}
+          onClick={fitChat.toggle}
           disabled={busy}
         >
-          {fitChatOpen ? "Close Fit Chat" : "Review Fit with AI"}
+          {fitChat.open ? "Close Fit Chat" : "Review Fit with AI"}
         </button>
         <button
           className="btn-secondary btn-sm"
@@ -1434,34 +1394,19 @@ function JobCard({
         </div>
       )}
 
-      {fitChatOpen && (
+      {fitChat.open && (
         <FitReviewPanel
           currentScore={score}
-          fitChatInput={fitChatInput}
-          fitChatMessages={fitChatMessages}
-          fitChatMessagesRef={fitChatMessagesRef}
-          fitChatSending={fitChatSending}
-          onDismissReclassification={() => setPendingReclassification(null)}
-          onApplyReclassification={async () => {
-            if (!pendingReclassification) return;
-            const res = await fetch(`/api/jobs/${job.id}/fit-classification`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(pendingReclassification),
-            });
-            if (!res.ok) {
-              const data: ApiErrorBody = await res.json().catch(() => ({}));
-              window.alert(`Failed to apply: ${data.error || res.status}`);
-              return;
-            }
-            const updated: Job = await res.json();
-            onUpdate?.(job.id, updated);
-            setPendingReclassification(null);
-          }}
-          onInputChange={setFitChatInput}
+          fitChatInput={fitChat.input}
+          fitChatMessages={fitChat.messages}
+          fitChatMessagesRef={fitChat.messagesRef}
+          fitChatSending={fitChat.sending}
+          onDismissReclassification={fitChat.dismissReclassification}
+          onApplyReclassification={fitChat.accept}
+          onInputChange={fitChat.setInput}
           onSend={handleFitChatSend}
           onSaveDescriptionAndSend={() => handleFitChatSend({ saveAsDescription: true })}
-          pendingReclassification={pendingReclassification}
+          pendingReclassification={fitChat.reclassification}
         />
       )}
 

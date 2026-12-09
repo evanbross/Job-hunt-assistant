@@ -12,7 +12,7 @@ job_sightings table).
 
 When a capture names a posting that's already a row in `jobs` -- the same URL, or
 the same site job ID (backend/scoring/posting_identity.py) -- it's recorded here
-instead of being inserted as a second jobs row. The job's own source/date_found
+instead of being inserted as a second jobs row. The job's own source/found_at
 stay the first sighting; this table is every one after it.
 
 At most one row per job, source and UTC day (a unique index), so a scheduled

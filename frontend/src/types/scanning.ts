@@ -146,7 +146,7 @@ export interface ScannedEmailJob {
   certainty_level: string | null;
   certainty_score: number | null;
   duplicate_hint: string | null;
-  date_found: string | null;
+  found_at: string | null; // ai: claude-opus-5-5 | 2026-12-08 -- was date_found
 }
 
 /**

@@ -53,6 +53,17 @@ export function formatLocalDate(value?: string | null): string {
   return value || "—";
 }
 
+// ai: claude-opus-5-5 | 2026-12-08
+// The local date (YYYY-MM-DD) a job was found, from found_at -- a timestamp since
+// it replaced the date-only, UTC date_found, which showed a job found at 8 pm
+// Eastern as the next day. A job whose date is all that's known holds noon UTC
+// of that date (found_at_has_time false; backend/utils/job_dates.py), which is
+// the same calendar date in every timezone from UTC-11 to UTC+11.
+export function jobFoundDateLabel(job: { found_at?: string | null }): string {
+  const foundAt = parseUtcTimestamp(job.found_at);
+  return foundAt ? toLocalDateTimeInputValue(foundAt).slice(0, 10) : "";
+}
+
 // ai: claude-sonnet-5 | 2026-09-25
 // <input type="datetime-local"> value ("YYYY-MM-DDTHH:mm") in the user's local time.
 export function toLocalDateTimeInputValue(date: Date = new Date()): string {

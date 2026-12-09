@@ -318,7 +318,7 @@ class Tenants:
                     "url": f"https://example.com/{_MARKER}-{next(_SEQUENCE)}",
                     "source": "email",
                     "status": "pending_review",
-                    "date_found": "2026-09-26",
+                    "found_at": "2026-09-26T12:00:00+00:00",
                 },
             )
             # ai: claude-opus-5-5 | 2026-11-11 -- a tracked recruiter lead: the /leads
@@ -331,7 +331,7 @@ class Tenants:
                     "status": "applied",
                     "on_sheet": 1,
                     "origin": "recruiter_contact",
-                    "date_found": "2026-09-26",
+                    "found_at": "2026-09-26T12:00:00+00:00",
                 },
             )
             repos["conn"].commit()

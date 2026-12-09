@@ -40,8 +40,9 @@ _STAGE_STATUS_KEYS = ", ".join(key for key, *_ in SEED_STAGE_STATUSES)
 
 _SCHEMA_SUMMARY = f"""
 Tables/views you may query (read-only):
-- jobs(id, status, company, job_title, fit_score, url, source, date_found, on_sheet,
+- jobs(id, status, company, job_title, fit_score, url, source, found_at, on_sheet,
   duplicate_hint, duplicate_of_id, skip_reason, salary_min, salary_max, industry_summary)
+  found_at is a timestamptz: when the job was found.
   status is one of: pending_review (in the job queue awaiting review), triage,
   possible_duplicate, applied, skipped.
 - application_stages(id, job_id, status, date, notes, created_at) -- one row per
@@ -72,7 +73,7 @@ Q: How many should be marked ghosted but haven't been yet?
 <{_TAG}>{{"type": "sql_query", "sql": "SELECT COUNT(*) AS n FROM latest_application_stage WHERE latest_status = 'applied' AND latest_status_date::date <= CURRENT_DATE - 30"}}</{_TAG}>
 
 Q: Has the number of new jobs found gone up recently?
-<{_TAG}>{{"type": "sql_query", "sql": "SELECT date_found, COUNT(*) AS n FROM jobs WHERE date_found >= (CURRENT_DATE - INTERVAL '7 days')::text GROUP BY date_found ORDER BY date_found"}}</{_TAG}>
+<{_TAG}>{{"type": "sql_query", "sql": "SELECT CAST(found_at AS DATE), COUNT(*) AS n FROM jobs WHERE found_at >= CURRENT_DATE - INTERVAL '7 days' GROUP BY CAST(found_at AS DATE) ORDER BY CAST(found_at AS DATE)"}}</{_TAG}>
 
 Q: Start scanning job boards.
 <{_TAG}>{{"type": "action", "action": "start_career_scan"}}</{_TAG}>

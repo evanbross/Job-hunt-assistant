@@ -44,7 +44,7 @@ ALLOWED_COLUMNS: frozenset[str] = frozenset(
         "fit_score",
         "url",
         "source",
-        "date_found",
+        "found_at",  # ai: claude-opus-5-5 | 2026-12-08 -- was date_found
         "on_sheet",
         "duplicate_hint",
         "duplicate_of_id",

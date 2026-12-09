@@ -52,7 +52,9 @@ export interface Job {
   certainty_level?: string | null;
   certainty_reason?: string | null;
   certainty_score?: number | null;
-  date_found?: string | null;
+  // ai: claude-opus-5-5 | 2026-12-08 -- replaced date_found; see dateTimeUtils.ts jobFoundDateLabel
+  found_at?: string | null;
+  found_at_has_time?: boolean | null;
   date_posted?: string | null;
   on_sheet?: number | boolean | null;
   duplicate_hint?: string | null;
@@ -131,7 +133,7 @@ export type SightingChannel = "email" | "extension" | "manual" | "merged_duplica
 
 /**
  * A later capture of a job's posting: GET /api/jobs/<id>/sightings, and the
- * lead drawer's `sightings`. The job's own source/date_found is the first one.
+ * lead drawer's `sightings`. The job's own source/found_at is the first one.
  */
 export interface JobSighting {
   id: number;
@@ -310,7 +312,8 @@ export interface JobHistorySummary {
   source?: string | null;
   fit_score?: number | null;
   status?: string | null;
-  date_found?: string | null;
+  found_at?: string | null; // ai: claude-opus-5-5 | 2026-12-08 -- replaced date_found
+  found_at_has_time?: boolean | null;
   has_description: boolean;
 }
 

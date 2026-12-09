@@ -845,7 +845,6 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                     "status": status,
                     JobColumns.CERTAINTY_LEVEL: confidence,
                     JobColumns.CERTAINTY_REASON: parsed.get("certainty_reason", ""),
-                    "date_found": datetime.now(UTC).date().isoformat(),
                     "duplicate_hint": duplicate_hint,
                     "duplicate_of_id": duplicate_of_id,
                     "sender_email": sender,

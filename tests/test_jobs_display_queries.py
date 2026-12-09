@@ -208,7 +208,7 @@ def test_display_queries_compute_description_unavailable_in_sql(pg_dsn: str) -> 
 
 def test_get_sheet_entries_omits_columns_the_sheet_route_never_uses(pg_dsn: str) -> None:
     """routes/applications.py's get_application_sheet only ever reads
-    id/company/status/source/date_found/job_title/url/notes/duplicate_of_id/
+    id/company/status/source/found_at/job_title/url/notes/duplicate_of_id/
     skip_reason off each row (_make_row) -- never job_description or any of
     the other heavy/unused columns, toggle or no toggle."""
     conn = get_connection(pg_dsn)

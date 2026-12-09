@@ -97,7 +97,7 @@ class PostgresJobContactRepository(_BaseRepo):
             JOIN jobs j ON j.id = jc.job_id AND j.user_id = jc.user_id
             LEFT JOIN latest_application_stage l ON l.job_id = j.id
             WHERE jc.user_id = %s AND jc.contact_id = %s
-            ORDER BY j.date_found DESC NULLS LAST, j.id DESC
+            ORDER BY j.found_at DESC, j.id DESC
             """,
             (user_id, contact_id),
         )

@@ -45,7 +45,7 @@ def _job(dedup_key: str, url: str = _URL, **overrides: Any) -> dict[str, Any]:
         "url": url,
         "source": "LinkedIn",
         "status": "pending_review",
-        "date_found": "2026-11-15",
+        "found_at": "2026-11-15T12:00:00+00:00",
     }
     row.update(overrides)
     return row

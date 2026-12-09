@@ -278,7 +278,7 @@ export default function LeadDrawer({ jobId, catalog, contacts, onChanged, onClos
   return (
     <Modal
       title={`${lead.company || "Unknown company"}${lead.job_title ? ` — ${lead.job_title}` : ""}`}
-      subtitle={`${ORIGIN_LABELS[lead.origin]} · ${stageLabel(catalog, lead.stage)}${lead.date_found ? ` · since ${formatLocalDate(lead.date_found)}` : ""}`}
+      subtitle={`${ORIGIN_LABELS[lead.origin]} · ${stageLabel(catalog, lead.stage)}${lead.found_at ? ` · since ${formatLocalDate(lead.found_at)}` : ""}`}
       onClose={onClose}
       maxWidth="960px"
     >

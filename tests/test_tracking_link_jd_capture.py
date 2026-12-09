@@ -148,7 +148,7 @@ def _insert_job(pg_dsn: str, user_id: int, **fields: object) -> int:
         "job_title": "Software Engineer 5 - TV (Ads)",
         "source": "Wellfound",
         "status": "triage",
-        "date_found": "2026-11-17",
+        "found_at": "2026-11-17T12:00:00+00:00",
         "raw_jd_snippet": _TRACKING_BODY,
         "certainty_level": "low",
     }

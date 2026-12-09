@@ -127,7 +127,7 @@ class PostgresScannedEmailRepository(_BaseRepo):
                 j.certainty_level AS child_certainty_level,
                 j.certainty_score AS child_certainty_score,
                 j.duplicate_hint AS child_duplicate_hint,
-                j.date_found AS child_date_found
+                j.found_at AS child_found_at
             FROM scanned_emails se
             LEFT JOIN jobs j
               ON j.user_id = se.user_id
@@ -184,7 +184,7 @@ class PostgresScannedEmailRepository(_BaseRepo):
                 "certainty_level": email_job_row["child_certainty_level"],
                 "certainty_score": email_job_row["child_certainty_score"],
                 "duplicate_hint": email_job_row["child_duplicate_hint"],
-                "date_found": email_job_row["child_date_found"],
+                "found_at": email_job_row["child_found_at"],
             }
             email_record = emails_by_id[email_id]
             email_record["jobs"].append(child_job)

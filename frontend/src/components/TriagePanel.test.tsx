@@ -198,3 +198,54 @@ describe.each([
     expect(screen.queryByRole("button", { name: "Show Company History" })).not.toBeInTheDocument();
   });
 });
+
+// ai: claude-opus-5-5 | 2026-12-08
+// Possible duplicates (job 9600) had no "Review Fit with AI" at all; both cards now
+// share useFitChat.
+describe.each([
+  [
+    "DuplicateCard",
+    (onReprocessed: (job: Job) => void) =>
+      render(<DuplicateCard job={baseJob({ status: "possible_duplicate" })} {...duplicateNoop} onReprocessed={onReprocessed} />),
+  ],
+  ["TriageCard", (onReprocessed: (job: Job) => void) => render(<TriageCard job={baseJob()} {...noop} onReprocessed={onReprocessed} />)],
+])("%s fit chat", (_name, renderCard) => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("discusses the fit and applies the suggested reclassification", async () => {
+    const updated = baseJob({ fit_score: 82, status: "pending_review" });
+    const fetchMock = vi.fn((url: string) => {
+      if (url === "/api/jobs/1/fit-chat") {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              reply: "Fair point, that raises it.",
+              reclassification: { fit_score: 82, status: "pending_review", fit_reasoning: "More ML depth." },
+            }),
+        });
+      }
+      if (url === "/api/jobs/1/fit-classification") return Promise.resolve(okJobResponse(updated));
+      return new Promise(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onReprocessed = vi.fn();
+    renderCard(onReprocessed);
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Fit with AI" }));
+    fireEvent.change(screen.getByPlaceholderText(/This should be higher/), { target: { value: "I have more ML experience." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByText("Fair point, that raises it.")).toBeInTheDocument();
+    const [, chatInit] = fetchMock.mock.calls.find(([url]) => url === "/api/jobs/1/fit-chat") as unknown as [string, RequestInit];
+    expect(JSON.parse(String(chatInit.body))).toEqual({ messages: [{ role: "user", content: "I have more ML experience." }] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+
+    await waitFor(() => expect(onReprocessed).toHaveBeenCalledWith(updated));
+    expect(screen.queryByRole("button", { name: "Close Fit Chat" })).not.toBeInTheDocument();
+  });
+});

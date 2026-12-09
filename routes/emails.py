@@ -30,7 +30,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -626,7 +625,6 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
             "status": status,
             JobColumns.CERTAINTY_LEVEL: confidence,
             JobColumns.CERTAINTY_REASON: parsed.get("certainty_reason", ""),
-            "date_found": datetime.now(UTC).date().isoformat(),
             "duplicate_hint": duplicate_hint,
             "duplicate_of_id": duplicate_of_id,
             "sender_email": sender,
@@ -689,9 +687,8 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
             matched_existing = entry["matched_existing"]
             if matched_existing is not None:
                 # ai: claude-sonnet-5 | 2026-09-22
-                # Update in place — preserve the row's id/dedup_key/date_found
+                # Update in place — preserve the row's id/dedup_key/found_at
                 # (when this listing was first seen) rather than recreating it.
-                job_data.pop("date_found", None)
                 job_repo.update(user_id, matched_existing["id"], job_data)
                 updated.append(job_repo.get_by_id(user_id, matched_existing["id"]))
             else:

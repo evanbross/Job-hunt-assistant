@@ -23,7 +23,7 @@ function lead(overrides: Partial<LeadSummary> & { id: number; company: string })
     url: null,
     origin: "recruiter_contact",
     next_follow_up: null,
-    date_found: "2026-11-01",
+    found_at: "2026-11-01T12:00:00+00:00",
     latest_stage_date: "2026-11-01",
     primary_contact_id: 5,
     primary_contact_name: "Rita Recruiter",
