@@ -14,6 +14,7 @@ schema: request -> validation -> LeadService -> repositories -> Postgres."""
 from __future__ import annotations
 
 import io
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -228,14 +229,18 @@ def test_interactions_log_edit_mark_reply_and_delete(client_and_user: tuple[Any,
     client, _ = client_and_user
     contact_id = client.post("/api/contacts", json=_RECRUITER).get_json()["id"]
 
+    # ai: claude-opus-5-5 | 2026-12-09 -- was a fixed 2026-11-09, which fell out of
+    # the board's OPEN_CONVERSATION_WINDOW_DAYS window on 2026-12-09 and failed the
+    # open_conversations assertion below; yesterday always stays inside it.
+    day = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
     created = client.post(
         "/api/interactions",
         json={"contact_id": contact_id, "channel": "linkedin", "direction": "inbound", "kind": "message",
-              "summary": "Has a few roles", "occurred_at": "2026-11-09T12:00:00-05:00"},
+              "summary": "Has a few roles", "occurred_at": f"{day}T12:00:00-05:00"},
     )
     assert created.status_code == 201
     interaction = created.get_json()
-    assert interaction["occurred_at"] == "2026-11-09T17:00:00+00:00"
+    assert interaction["occurred_at"] == f"{day}T17:00:00+00:00"
 
     # A role-less conversation shows on the board until it is tied to a lead.
     board = client.get("/api/leads").get_json()
