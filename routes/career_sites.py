@@ -227,7 +227,7 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
 
     with get_repos(user_id) as repos:
         jobs_repo: IJobRepository = repos["jobs"]
-        known_jobs = jobs_repo.get_all_ordered(user_id)
+        known_jobs = jobs_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
         rows = repos["career_scan_results"].get_all(user_id)
         inputs = ScoringInputs.load(repos, user_id)
         rejection_rules = repos["career_rejection_rules"].get_enabled(user_id)
@@ -465,7 +465,7 @@ def run_career_site_scan_task(
 
             inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
             rejection_rules = rejection_rules_repo.get_enabled(user_id)
-            known_jobs: list[dict] = jobs_repo.get_all_ordered(user_id)
+            known_jobs: list[dict] = jobs_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
 
         logger.info(
             "Career-site scan started: %d site(s), trigger=%s",

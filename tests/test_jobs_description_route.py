@@ -111,6 +111,10 @@ class FakeJobsRepo:
         assert user_id == _TEST_USER_ID
         return [dict(self.row)]
 
+    # ai: claude-opus-5-5 | 2026-12-08 -- the duplicate-check read the routes use now
+    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]:
+        return self.get_all_ordered(user_id)
+
     def get_not_a_fit_with_feedback(self, user_id: int) -> list[dict[str, Any]]:
         assert user_id == _TEST_USER_ID
         return []

@@ -263,12 +263,22 @@ Neon-backed install currently needs.
 
 ## Performance
 
-- [ ] **Browser-extension job import is slow during de-dupe/matching.** Noted
-      2026-12-07: importing a capture from the extension spends a long time in
-      the de-dupe (same-URL/same-posting matching, `job_sightings`) and company
-      matching (`normalize_company_name`/company-alias resolution) steps.
-      Needs profiling to find the actual hot spot (likely per-job queries
-      instead of a batched lookup) before picking a fix.
+- [x] **Browser-extension job import is slow during de-dupe/matching.** Noted
+      2026-12-07, fixed 2026-12-08 (branch `evan-faster-import-dedup`). Profiled
+      read-only on the live account (7,800 jobs): every saved job re-read the
+      whole jobs table with `SELECT *` (~60 MB, ~4 s), appended it to the batch's
+      own snapshot, and ran the duplicate check and same-posting scan over both
+      copies -- ~7 s per job, all under the per-user duplicate-check lock, so
+      concurrent batches queued behind each other. The check itself spent two
+      thirds of its time re-normalizing company names (~450k regex calls) and the
+      rest in `urlparse`. Now: `JobsRepository.get_duplicate_candidates()` reads
+      only `JobColumns.duplicate_candidate()` (~0.2-0.5 s), `save()` reads it live
+      once, `run_import_task` takes the duplicate original from `duplicate_of_id`
+      instead of a per-batch snapshot, and `_company_core` / `posting_identity` /
+      `is_non_posting_url` are cached. ~0.6 s per job (≈1.3 s for the first after
+      a worker restart). The 9 other duplicate-check callers (email scan,
+      career-site scans, board search, re-evaluate, job edit, rescan, post-repair
+      recheck) use the narrow read too.
 
 ## Data quality / known issues
 

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TypedDict
 
 from rapidfuzz import fuzz
@@ -75,6 +76,13 @@ _ABBREV_PATTERNS: list[tuple[str, str]] = [
     (r"\barch\b", "architect"),
     (r"\bfull[\s-]?stack\b", "fullstack"),
 ]
+# ai: claude-opus-5-5 | 2026-12-08 -- compiled once: re.sub(str, ...) re-looked
+# each pattern up in re's cache, ~450k lookups per check on a 7,800-job account.
+_ABBREV_REGEXES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(pattern), replacement) for pattern, replacement in _ABBREV_PATTERNS
+]
+_PUNCTUATION_RE = re.compile(r"[^\w\s]")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 # Minimum rapidfuzz score (0–100) required on the title. The company side is
 # a rule-based match (see _company_match_score), not a threshold.
@@ -200,10 +208,11 @@ def _normalize(text: str) -> str:
     """Split camelCase, lowercase, expand abbreviations, collapse whitespace."""
     t = _split_camel_case(text)
     t = t.lower().strip()
-    for pattern, replacement in _ABBREV_PATTERNS:
-        t = re.sub(pattern, replacement, t)
-    t = re.sub(r"[^\w\s]", " ", t)  # strip punctuation
-    return re.sub(r"\s+", " ", t).strip()
+    # ai: claude-opus-5-5 | 2026-12-08 -- precompiled patterns, same substitutions
+    for regex, replacement in _ABBREV_REGEXES:
+        t = regex.sub(replacement, t)
+    t = _PUNCTUATION_RE.sub(" ", t)  # strip punctuation
+    return _WHITESPACE_RE.sub(" ", t).strip()
 
 
 # ai: claude-opus-5-5 | 2026-11-13
@@ -278,7 +287,12 @@ _BOARD_TOKEN_DIGITS_RE = re.compile(r"(?<=[a-z])\d+$")
 
 
 # ai: claude-opus-5-5 | 2026-11-13
-def _company_core(name: str) -> list[str]:
+# ai: claude-opus-5-5 | 2026-12-08 -- cached, and a tuple so the cached value
+# can't be mutated by a caller: a check normalized both company names for every
+# stored job, two thirds of its time on a 7,800-job account, though a user has
+# a few thousand distinct company names at most.
+@lru_cache(maxsize=16384)
+def _company_core(name: str) -> tuple[str, ...]:
     """A company name's identifying words: normalized, with a leading "The" and
     trailing legal suffixes dropped. A lowercase one-word name is treated as a
     Greenhouse/Lever board token, whose trailing digits are a disambiguator the
@@ -295,7 +309,7 @@ def _company_core(name: str) -> list[str]:
         if token.startswith("the") and len(token) > 6:  # "Theladders" is Ladders
             token = token[3:]
         tokens = [token]
-    return tokens
+    return tuple(tokens)
 
 
 # ai: claude-opus-5-5 | 2026-11-13

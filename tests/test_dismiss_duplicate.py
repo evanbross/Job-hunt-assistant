@@ -81,6 +81,10 @@ class FakeMultiJobsRepo:
         assert user_id == _TEST_USER_ID
         return [dict(row) for row in self.rows.values()]
 
+    # ai: claude-opus-5-5 | 2026-12-08 -- the duplicate-check read the routes use now
+    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]:
+        return self.get_all_ordered(user_id)
+
 
 def test_dismiss_duplicate_resolves_when_two_jobs_fuzzy_match(
     monkeypatch: pytest.MonkeyPatch,

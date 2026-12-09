@@ -837,7 +837,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             # already dismissed via dismiss_duplicate.
             dedup_fields = {"job_title", "company", "url"}
             if dedup_fields & fields.keys():
-                known_jobs: list[dict] = repos["jobs"].get_all_ordered(user_id)
+                known_jobs: list[dict] = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
                 (
                     _tracked_status,
                     _tracking_source,
@@ -1183,7 +1183,7 @@ def dismiss_duplicate(job_id: int) -> ResponseReturnValue:
             job_title=str(job.get("job_title") or ""),
             company=str(job.get("company") or ""),
             job_url=str(job.get("url") or ""),
-            known_jobs=repos["jobs"].get_all_ordered(user_id),
+            known_jobs=repos["jobs"].get_duplicate_candidates(user_id),  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
             dedup_checker=DuplicateChecker(),
             exclude_id=job_id,
             dismissed_ids=dismissed_ids,
@@ -1986,7 +1986,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
     try:
         with get_repos(user_id) as repos:
             candidates = _rescan_import_candidates(user_id, repos)
-            known_jobs = repos["jobs"].get_all_ordered(user_id)
+            known_jobs = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
             resume_row = repos["resume"].get_latest(user_id)
             resume_text = str(resume_row.get("content") or "") if resume_row else ""
             penalty_rules = repos["penalties"].get_enabled(user_id)

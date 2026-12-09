@@ -200,7 +200,7 @@ def run_board_search_task(self, user_id: int) -> dict:
             penalty_rules = penalty_repo.get_enabled(user_id)
             blocklist_rules = repos["career_rejection_rules"].get_enabled(user_id)
             fit_feedback = job_repo.get_not_a_fit_with_feedback(user_id)
-            all_known_jobs: list[dict] = job_repo.get_all_ordered(user_id)
+            all_known_jobs: list[dict] = job_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
 
         # ai: claude-sonnet-5 | 2026-08-19
         # Exact-URL early-out against the in-memory snapshot above. This is not a

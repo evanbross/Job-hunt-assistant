@@ -391,8 +391,6 @@ class ManualJobIngestService:
         self,
         prepared: PreparedJob,
         jobs_repo: IJobRepository,
-        *,
-        sheet_jobs: list[dict[str, Any]] | None = None,
     ) -> ManualJobIngestResult:
         """Insert *prepared* through *jobs_repo* unless it is a tracked posting
         already; the caller commits (or rolls back). Raises DuplicateJobUrlError
@@ -406,17 +404,20 @@ class ManualJobIngestService:
         # Decide the duplicate match last, immediately before the insert,
         # under a per-user advisory lock -- never across the slow parser/
         # JD-fetch/scoring work above (see lock_for_duplicate_check's
-        # docstring). `sheet_jobs` (the caller's own snapshot, taken before
-        # that slow work) is still honored, but a live read is always folded
-        # in too: that snapshot can be stale by the time we get here, whether
-        # from this method's own slow work or from a sibling Celery import
-        # batch / sequential repair-loop iteration (routes/import_.py's
+        # docstring). The candidates are always read live, here: a snapshot
+        # taken before the slow work can be stale by now, whether from this
+        # method's own slow work or from a sibling Celery import batch /
+        # sequential repair-loop iteration (routes/import_.py's
         # fix_unknown_companies) committing a duplicate in the meantime.
         # Confirmed on jobs 5563/5582: two identical "Senior Software
         # Engineer" / "Clover Health" Jobgether captures that never saw each
         # other (or an older matching job) because of this exact staleness.
+        # ai: claude-opus-5-5 | 2026-12-08 -- the live read alone, narrowed to the
+        # duplicate-check columns. It used to be appended to a caller-passed
+        # snapshot (`sheet_jobs`) that held nothing the live read lacks, and SELECT
+        # *: every job checked twice plus ~4 s of JD text per save, under the lock.
         jobs_repo.lock_for_duplicate_check(self._user_id)
-        live_sheet_jobs = list(sheet_jobs or []) + jobs_repo.get_all_ordered(self._user_id)
+        live_sheet_jobs = jobs_repo.get_duplicate_candidates(self._user_id)
         duplicate_hint, duplicate_of_id = self._duplicate_hint_for(
             job_title=job_title,
             company=company,

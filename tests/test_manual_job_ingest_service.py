@@ -66,6 +66,10 @@ class StubJobRepo:
         assert user_id == _TEST_USER_ID
         return [dict(row) for row in self.inserted]
 
+    # ai: claude-opus-5-5 | 2026-12-08 -- what save() reads now
+    def get_duplicate_candidates(self, user_id: int) -> list[dict]:
+        return self.get_all_ordered(user_id)
+
     def lock_for_duplicate_check(self, user_id: int) -> None:
         assert user_id == _TEST_USER_ID
 
@@ -151,15 +155,13 @@ class IngestHarness:
         self.job_repo = job_repo
         self.service = ManualJobIngestService(_TEST_USER_ID, **service_kwargs)  # type: ignore[arg-type]
 
-    def ingest(
-        self, listing_text: str, *, sheet_jobs: list[dict] | None = None, **prepare_kwargs: object
-    ) -> ManualJobIngestResult:
+    def ingest(self, listing_text: str, **prepare_kwargs: object) -> ManualJobIngestResult:
         inputs = ScoringInputs.load(
             {"resume": StubResumeRepo(), "penalties": StubPenaltyRepo(), "jobs": self.job_repo},
             _TEST_USER_ID,
         )
         prepared = self.service.prepare(listing_text, inputs=inputs, **prepare_kwargs)  # type: ignore[arg-type]
-        return self.service.save(prepared, self.job_repo, sheet_jobs=sheet_jobs)
+        return self.service.save(prepared, self.job_repo)
 
 
 def test_ingest_creates_pending_review_job_from_best_match() -> None:
@@ -365,6 +367,10 @@ def test_ingest_leaves_linkedin_ai_insight_null_when_not_given() -> None:
 
 def test_ingest_marks_possible_duplicate_when_sheet_match_exists() -> None:
     job_repo = StubJobRepo()
+    # ai: claude-opus-5-5 | 2026-12-08 -- save() only reads the repo now
+    existing_id = job_repo.insert(
+        _TEST_USER_ID, {"company": "Acme", "job_title": "Senior Software Engineer", "url": ""}
+    )
     parser = StubParser(
         [
             {
@@ -384,13 +390,11 @@ def test_ingest_marks_possible_duplicate_when_sheet_match_exists() -> None:
         scorer=StubScorer(score=91),
     )
 
-    result = service.ingest(
-        "Pasted listing text",
-        sheet_jobs=[{"company": "Acme", "job_title": "Senior Software Engineer"}],
-    )
+    result = service.ingest("Pasted listing text")
 
     assert result.job["status"] == "possible_duplicate"
     assert "Possible duplicate" in result.job["duplicate_hint"]
+    assert result.job["duplicate_of_id"] == existing_id  # what run_import_task now relies on
 
 
 # ai: claude-sonnet-4-6 | 2026-06-14

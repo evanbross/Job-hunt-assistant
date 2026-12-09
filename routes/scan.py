@@ -311,7 +311,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
             penalty_rules = repos["penalties"].get_enabled(user_id)
             fit_feedback = repos["jobs"].get_not_a_fit_with_feedback(user_id)
             # Load all known jobs once for duplicate detection.
-            known_jobs: list[dict] = repos["jobs"].get_all_ordered(user_id)
+            known_jobs: list[dict] = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
 
         _update_scan(
             progress=10, message=f"Fetching emails (last {lookback_days} days)..."

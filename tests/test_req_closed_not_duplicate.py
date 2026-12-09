@@ -27,12 +27,14 @@ from backend.db import (
     PostgresUserAccountRepository,
     get_connection,
 )
+from backend.db.job_columns import JobColumns
 from backend.db.row_level_security import set_current_user
 from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.duplicate_matching import (
     db_match_for_job,
     dismissed_duplicate_ids,
 )
+from backend.scoring.skip_reasons import REQ_CLOSED_ROW_FLAG
 
 _TAPCART_URL = "https://jobs.ashbyhq.com/tapcart/react-native"
 
@@ -271,5 +273,46 @@ def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> Non
             possible_duplicate_of_duplicate: True,
             unrelated: False,
         }
+    finally:
+        conn.close()
+
+
+# ai: claude-opus-5-5 | 2026-12-08
+def test_get_duplicate_candidates_matches_get_all_ordered_without_text(pg_dsn: str) -> None:
+    """The narrow read every import's save() now uses for duplicate checks: the
+    same rows, order, and is_req_closed flags as get_all_ordered (including the
+    duplicate-chain case), but only JobColumns.duplicate_candidate() -- never the
+    JD text that made the full read ~60 MB on a real account."""
+    conn = get_connection(pg_dsn)
+    try:
+        account = PostgresUserAccountRepository(conn).create_pending(
+            "owner3@example.com", "seed-owner3@example.com", "2099-01-01"
+        )
+        user_id = account["id"]
+        set_current_user(conn.cursor(), user_id)
+        jobs = PostgresJobRepository(conn)
+        stages = PostgresApplicationStageRepository(conn)
+
+        original = jobs.insert(
+            user_id,
+            _new_job("original posting", status="applied", raw_jd_snippet="x" * 5000),
+        )
+        stages.insert(user_id, {"job_id": original, "status": "req_closed", "date": "2026-09-01"})
+        jobs.insert(
+            user_id,
+            _new_job("repost", status="skipped", skip_reason="duplicate", duplicate_of_id=original),
+        )
+        jobs.insert(user_id, _new_job("unrelated posting", job_description="y" * 5000))
+        conn.commit()
+
+        full = jobs.get_all_ordered(user_id)
+        narrow = jobs.get_duplicate_candidates(user_id)
+
+        assert [r["id"] for r in narrow] == [r["id"] for r in full]
+        assert [r[REQ_CLOSED_ROW_FLAG] for r in narrow] == [r[REQ_CLOSED_ROW_FLAG] for r in full]
+        expected_columns = {*JobColumns.duplicate_candidate(), REQ_CLOSED_ROW_FLAG}
+        for narrow_row, full_row in zip(narrow, full, strict=True):
+            assert set(narrow_row) == expected_columns
+            assert narrow_row == {c: full_row[c] for c in expected_columns}
     finally:
         conn.close()

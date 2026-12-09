@@ -165,6 +165,31 @@ class JobColumns:
     # discarding several MB of TEXT columns the response was never going to
     # use, on every open of the Applications sheet, the Job Queue/Triage
     # "N tracked" badge, and (until 2026-10-16) the Company History dialog.
+    # ai: claude-opus-5-5 | 2026-12-08
+    # Duplicate detection reads every one of a user's jobs, once per batch and
+    # again for every job an import saves. SELECT * made that ~60 MB and ~4 s
+    # on a 7,800-job account, nearly all of it JD/reasoning text the checks
+    # never read; these columns take ~0.2 s. A caller that needs a matched
+    # row's full text loads it by id.
+    @classmethod
+    def duplicate_candidate(cls) -> tuple[str, ...]:
+        """Columns the duplicate checks read from each candidate row
+        (DuplicateChecker, is_same_posting, duplicate_matching)."""
+        return (
+            cls.ID,
+            cls.COMPANY,
+            cls.COMPANY_NORMALIZED,
+            cls.JOB_TITLE,
+            cls.URL,
+            cls.STATUS,
+            cls.SKIP_REASON,
+            cls.SKIP_FEEDBACK,
+            cls.ON_SHEET,
+            cls.DATE_FOUND,
+            cls.DUPLICATE_OF_ID,
+            cls.DISMISSED_DUPLICATE_IDS,
+        )
+
     @classmethod
     def sheet_summary(cls) -> tuple[str, ...]:
         """Column names for the Applications-sheet list query."""

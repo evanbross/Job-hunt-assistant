@@ -11,8 +11,13 @@
 import pytest
 
 from backend.db import get_connection
-from backend.db.repositories.application_stages import PostgresApplicationStageStatusRepository
-from backend.utils.stage_status_normalization import is_terminal_stage_status, normalize_stage_status
+from backend.db.repositories.application_stages import (
+    PostgresApplicationStageStatusRepository,
+)
+from backend.utils.stage_status_normalization import (
+    is_terminal_stage_status,
+    normalize_stage_status,
+)
 
 
 @pytest.mark.parametrize(

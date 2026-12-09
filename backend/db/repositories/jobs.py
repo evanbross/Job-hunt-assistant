@@ -423,6 +423,17 @@ class PostgresJobRepository(_BaseRepo):
         return [_row_to_dict(r) for r in cur.fetchall()]
 
     def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]:
+        """Every one of the user's jobs, full rows, each with REQ_CLOSED_ROW_FLAG."""
+        return self._ordered_with_req_closed_flag(user_id, "jobs.*")
+
+    # ai: claude-opus-5-5 | 2026-12-08
+    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]:
+        """get_all_ordered's rows and order, narrowed to JobColumns.duplicate_candidate():
+        for duplicate checks, which run against every job and never read JD text."""
+        columns = ", ".join(f"jobs.{c}" for c in JobColumns.duplicate_candidate())
+        return self._ordered_with_req_closed_flag(user_id, columns)
+
+    def _ordered_with_req_closed_flag(self, user_id: int, columns_sql: str) -> list[dict[str, Any]]:
         # ai: claude-sonnet-5 | 2026-10-21
         # on_sheet DESC keeps Applications Sheet jobs ahead of queue jobs —
         # _closed_req_candidates depends on that ordering.
@@ -460,7 +471,7 @@ class PostgresJobRepository(_BaseRepo):
             " ) AS stage_closed"
             " FROM jobs j WHERE j.user_id = %s"
             ")"
-            " SELECT jobs.*, EXISTS ("
+            f" SELECT {columns_sql}, EXISTS ("  # ai: claude-opus-5-5 | 2026-12-08 -- callers pass only JobColumns-built lists
             " SELECT 1 FROM dup_chain dc"
             " JOIN closed_nodes cn ON cn.id = dc.node_id"
             " WHERE dc.start_id = jobs.id AND (cn.self_closed OR cn.stage_closed)"

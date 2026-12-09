@@ -92,7 +92,6 @@ from backend.scoring.auto_reject_rules import (
     mongodb_hybrid_rejection_note,  # ai: claude-fable-5 | 2026-07-16
 )
 from backend.scoring.certainty_rejudge import CertaintyRejudger, rejudge_job_certainty
-from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.fit_scorer import ScoringInputs
 from backend.scoring.jd_enrichment import (
     DescriptionRescore,
@@ -322,26 +321,6 @@ def _rescore_description(
     return rescore
 
 
-def _find_duplicate_original(
-    new_job: dict[str, Any],
-    known_jobs: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    """Return the existing job that new_job duplicates, or None."""
-    job_title = str(new_job.get("job_title") or "").strip()
-    company = str(new_job.get("company") or "").strip()
-    new_id = int(new_job.get("id") or 0)
-    if not job_title or not company:
-        return None
-    candidates = [j for j in known_jobs if int(j.get("id") or 0) != new_id]
-    match = DuplicateChecker().check(
-        job_title=job_title,
-        company=company,
-        job_url=str(new_job.get("url") or ""),
-        sheet_jobs=candidates,
-    )
-    return match["row"] if match else None  # ai: claude-opus-5-5 | 2026-10-29
-
-
 # ai: claude-opus-5-5 | 2026-10-24
 def _report_import_progress(task: Any, user_id: int, meta: dict[str, Any]) -> None:
     """Record an import batch's progress where /api/import/status reads it, then
@@ -436,7 +415,6 @@ def run_import_task(
     existing_job_by_url: dict[str, dict | None] = {}
     urls_needing_fetch: set[str] = set()
     with get_repos(user_id) as repos:
-        known_jobs: list[dict] = repos["jobs"].get_all_ordered(user_id)
         blocklist_rules: list[dict] = repos["career_rejection_rules"].get_enabled(user_id)
         inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
 
@@ -768,7 +746,7 @@ def run_import_task(
                 # is recorded as a skip (the job exists -- just not because of
                 # this task), not a scary "unexpected error".
                 try:
-                    ingest_result = service.save(prepared, repos["jobs"], sheet_jobs=known_jobs)
+                    ingest_result = service.save(prepared, repos["jobs"])  # ai: claude-opus-5-5 | 2026-12-08
                 except DuplicateJobUrlError as exc:
                     repos["conn"].rollback()
                     logger.info(
@@ -825,8 +803,14 @@ def run_import_task(
                     new_job.get("id"),
                     str(new_job.get("job_title") or "")[:60],
                 )
-                if new_job.get("status") == "possible_duplicate":
-                    original = _find_duplicate_original(new_job, known_jobs)
+                # ai: claude-opus-5-5 | 2026-12-08 -- save() already matched it, against
+                # a live read under the duplicate-check lock, and recorded the match in
+                # duplicate_of_id; this used to re-run that check against a snapshot
+                # taken at batch start (one full SELECT * per batch). Loaded by id
+                # because the richer-text comparison needs the original's full text.
+                original_id = new_job.get("duplicate_of_id")
+                if new_job.get("status") == "possible_duplicate" and original_id is not None:
+                    original = repos["jobs"].get_by_id(user_id, int(original_id))
                     if original and is_richer_description(incoming_text, original):
                         richer_original = original
                 if richer_original is not None:
@@ -858,12 +842,6 @@ def run_import_task(
                     )
                 )
                 continue
-            # ai: claude-sonnet-4-6 | 2026-07-02
-            # known_jobs is a snapshot fetched once before this loop started, so
-            # a newly queued job must be appended here — otherwise a later job in
-            # the same batch that duplicates this one won't see it in the
-            # duplicate check and will queue as a second, unflagged copy.
-            known_jobs.append(new_job)
             queued += 1
             queued_details.append(
                 _import_outcome_detail(

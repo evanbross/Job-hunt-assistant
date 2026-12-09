@@ -363,7 +363,7 @@ def post_repair_duplicate_check(
     jobs_repo.lock_for_duplicate_check(user_id)
     # ai: claude-opus-5-5 | 2026-11-13 -- now plan + apply, so a dry run can
     # preview the same decision and dismissed pairs are respected.
-    plan = plan_duplicate_recheck(fixed_job, jobs_repo.get_all_ordered(user_id))
+    plan = plan_duplicate_recheck(fixed_job, jobs_repo.get_duplicate_candidates(user_id))  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
     if plan is None:
         return False
     apply_duplicate_recheck(user_id, jobs_repo, plan)

@@ -28,8 +28,16 @@ duplicate_checker.py, can both use it."""
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlparse
+
+# ai: claude-opus-5-5 | 2026-12-08
+# posting_identity() and is_non_posting_url() run on every stored job's URL for
+# every job a duplicate check looks at -- ~37k urlparse calls, ~1 s, per check on
+# a 7,800-job account. Both are pure functions of the URL string with immutable
+# results, so caching them is safe; the bound covers several accounts' URLs.
+_URL_CACHE_SIZE = 65536
 
 # Phenom People careers sites (jobs.cvshealth.com, careers.cisco.com) put the
 # requisition ID in the path: /us/en/job/R0993767/<title-slug>. Restricted to
@@ -81,6 +89,7 @@ def extract_linkedin_job_id(url: str) -> str | None:
     return m.group(1) if m else None
 
 
+@lru_cache(maxsize=_URL_CACHE_SIZE)  # ai: claude-opus-5-5 | 2026-12-08
 def posting_identity(url: str) -> PostingIdentity | None:
     """The (site, job ID) *url* names, or None when it carries no recognised ID."""
     if not url:
@@ -147,6 +156,7 @@ def is_sign_in_url(url: str) -> bool:
     )
 
 
+@lru_cache(maxsize=_URL_CACHE_SIZE)  # ai: claude-opus-5-5 | 2026-12-08
 def is_non_posting_url(url: str) -> bool:
     """True when *url* is a sign-in wall or a search/browse page rather than one
     posting's page, so it must never identify a job or match another job by URL."""

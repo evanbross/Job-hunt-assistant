@@ -125,7 +125,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
 
             known_jobs = [
                 j
-                for j in jobs_repo.get_all_ordered(user_id)
+                for j in jobs_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
                 if j.get("status") not in ACTIVE_JOB_STATUSES
             ]
             resume_row = resume_repo.get_latest(user_id)
