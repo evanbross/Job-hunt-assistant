@@ -491,7 +491,7 @@ class ImportListenerRequestParser:
         body.setdefault("format", "html")
         # ai: claude-sonnet-5 | 2026-10-15
         # Do NOT default this the way "format" is defaulted above: this field
-        # round-trips into _record_capture_source's write to the resolved
+        # round-trips into record_capture_source's write to the resolved
         # career_site_sources row (see backend/tasks.py), so defaulting it
         # here for every single capture -- not just ones where the user
         # actually chose a value -- silently overwrote a source's own
@@ -501,7 +501,7 @@ class ImportListenerRequestParser:
         # the moment the capture_source_id fix above let its captures finally
         # resolve to the right row. parse_positive_int's own default=4 (used
         # by both _resolve_capture_source's new-source-creation path and
-        # _record_capture_source's interval_value is not None check) already
+        # record_capture_source's interval_value is not None check) already
         # covers the case where recapture_interval_days is genuinely absent.
         body["import_trigger"] = "listener"
         return ListenerCaptureRequest(body)

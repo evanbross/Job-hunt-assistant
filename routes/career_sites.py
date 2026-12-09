@@ -577,7 +577,7 @@ def run_career_site_scan_task(
             # waiting on a capture from an earlier tick is a no-op here, not a
             # duplicate tab. last_captured_at is deliberately NOT stamped here —
             # that only happens once the capture actually completes and is
-            # imported (see _record_capture_source in backend/tasks.py, driven
+            # imported (see record_capture_source in backend/tasks.py, driven
             # by the capture_source_id this enqueue attaches), so a source whose
             # capture never arrives (e.g. Chrome wasn't open) stays due on the
             # next tick instead of silently going stale.
@@ -590,7 +590,7 @@ def run_career_site_scan_task(
                 # without this a scheduled scan re-queues the exact same saved
                 # URL every tick and keeps re-capturing the same first ~25
                 # results (next_scan_offset is advanced/reset in
-                # _record_capture_source once the capture completes and we
+                # record_capture_source once the capture completes and we
                 # know how many links that page actually returned).
                 capture_url = source_url
                 if platform_for_site_url(source_url) == "linkedin":

@@ -133,7 +133,7 @@ def test_listener_parser_wraps_bookmarklet_json() -> None:
 
 # ai: claude-sonnet-5 | 2026-10-15
 def test_listener_parser_does_not_default_recapture_interval_days_for_json_bodies() -> None:
-    """recapture_interval_days round-trips into _record_capture_source's write
+    """recapture_interval_days round-trips into record_capture_source's write
     to the resolved career_site_sources row (backend/tasks.py). Defaulting it
     here for every JSON capture -- not just ones where the user actually chose
     a value -- would silently overwrite a source's own explicitly configured

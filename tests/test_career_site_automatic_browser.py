@@ -232,7 +232,7 @@ def test_record_capture_source_advances_offset_for_full_linkedin_page(
     """A capture that returned a full page (capture_total >= the LinkedIn
     search page size) must advance next_scan_offset so the next scheduled
     scan requests the following page instead of repeating this one."""
-    from backend.tasks import _record_capture_source
+    from backend.tasks import record_capture_source
 
     user_id = _new_user(pg_dsn, "offset-advance@example.com")
     with get_repos(user_id) as repos:
@@ -250,7 +250,7 @@ def test_record_capture_source_advances_offset_for_full_linkedin_page(
         repos["conn"].commit()
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-        _record_capture_source(user_id, source, repos, {"capture_total": 25})
+        record_capture_source(user_id, source, repos, {"capture_total": 25})
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
 
@@ -263,7 +263,7 @@ def test_record_capture_source_wraps_offset_on_short_linkedin_page(
     """A capture that returned fewer links than a full page means this
     search's results ended, so the offset must wrap back to 0 instead of
     leaving the next scheduled scan requesting an empty/past-the-end page."""
-    from backend.tasks import _record_capture_source
+    from backend.tasks import record_capture_source
 
     user_id = _new_user(pg_dsn, "offset-wrap@example.com")
     with get_repos(user_id) as repos:
@@ -282,7 +282,7 @@ def test_record_capture_source_wraps_offset_on_short_linkedin_page(
         repos["conn"].commit()
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-        _record_capture_source(user_id, source, repos, {"capture_total": 8})
+        record_capture_source(user_id, source, repos, {"capture_total": 8})
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
 
@@ -295,7 +295,7 @@ def test_record_capture_source_leaves_offset_alone_for_non_linkedin_source(
     """Wellfound/Shipt-style automatic_browser sources don't support
     LinkedIn's `start` pagination scheme, so a capture for one must never
     touch next_scan_offset."""
-    from backend.tasks import _record_capture_source
+    from backend.tasks import record_capture_source
 
     user_id = _new_user(pg_dsn, "offset-non-linkedin@example.com")
     with get_repos(user_id) as repos:
@@ -313,7 +313,7 @@ def test_record_capture_source_leaves_offset_alone_for_non_linkedin_source(
         repos["conn"].commit()
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-        _record_capture_source(user_id, source, repos, {"capture_total": 25})
+        record_capture_source(user_id, source, repos, {"capture_total": 25})
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
 
@@ -356,3 +356,67 @@ def test_enqueue_for_source_dedupes_then_requeues_after_done(
             "LinkedIn Saved Search", 42,
         )
         assert third_id is not None, "a new enqueue must succeed once the prior row is done"
+
+
+# ai: claude-opus-5-5 | 2026-12-09
+def test_empty_linkedin_capture_wraps_offset_and_clears_queue_row(
+    pg_dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A queued LinkedIn capture past the end of the search's results comes
+    back as {"jobs": []}. It must clear its queue row (matched by queue_url --
+    a jobs-array payload carries no top-level url) and wrap next_scan_offset to
+    0. Before 2026-12-09 it did neither: "LinkedIn 1" sat at start=275, every
+    hourly capture came back empty, and each queue row was retried until
+    "Max retries exceeded"."""
+    import json
+
+    from routes import import_ as import_routes
+
+    monkeypatch.setattr(import_routes, "dump_import_capture", lambda body: None)
+
+    search_url = "https://www.linkedin.com/jobs/search-results/?keywords=engineer"
+    queue_url = f"{search_url}&start=275"
+    user_id = _new_user(pg_dsn, "empty-linkedin-capture@example.com")
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source_id = repos["career_sites"].insert(
+            user_id,
+            {
+                "name": "LinkedIn Saved Search",
+                "url": search_url,
+                "enabled": 1,
+                "collection_mode": "automatic_browser",
+                "recapture_interval_days": 4,
+                "next_scan_offset": 275,
+            },
+        )
+        repos["browser_capture_queue"].enqueue_for_source(
+            user_id, queue_url, "LinkedIn Saved Search", source_id
+        )
+        repos["browser_capture_queue"].claim_pending(user_id)
+        repos["conn"].commit()
+
+    # The body exactly as import_listener.py builds it from the extension's POST.
+    body = {
+        "content": json.dumps({"jobs": [], "queue_url": queue_url, "capture_source_id": source_id}),
+        "format": "json",
+        "queue_url": queue_url,
+        "capture_source_id": source_id,
+        "import_trigger": "listener",
+    }
+    payload, status_code = import_routes.queue_import_capture(
+        body, user_id=user_id, trigger="listener"
+    )
+
+    assert status_code == 200
+    assert payload["queued"] == 0
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source = repos["career_sites"].get_by_id(user_id, source_id)
+        queue_rows = [
+            r for r in repos["browser_capture_queue"].get_all(user_id)
+            if r["source_id"] == source_id
+        ]
+    assert source["next_scan_offset"] == 0
+    assert source["last_captured_at"]
+    assert [r["status"] for r in queue_rows] == ["done"]

@@ -29,7 +29,7 @@ def linkedin_search_url_with_offset(url: str, offset: int) -> str:
     automatic_browser LinkedIn career-site scan pages through a search's full
     result set across successive runs instead of re-capturing the same first
     page every time (see next_scan_offset handling in routes/career_sites.py
-    and backend/tasks.py's _record_capture_source).
+    and backend/tasks.py's record_capture_source).
     """
     parsed = urlparse(url)
     params = [

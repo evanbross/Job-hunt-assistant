@@ -841,7 +841,7 @@ def run_import_task(
             failures.append(_import_failure_detail(url_row, exc, "unexpected"))
 
     with get_repos(user_id) as repos:
-        _record_capture_source(user_id, capture_source, repos, body)
+        record_capture_source(user_id, capture_source, repos, body)
 
     # ai: claude-sonnet-4-6 | 2026-06-26
     logger.info(
@@ -889,7 +889,7 @@ def _announce_import_batch_finished(sender: Any = None, args: tuple | None = Non
 # ai: claude-sonnet-5 | 2026-08-23 — threaded user_id through to career_sites_repo.update
 # (missed in the 2026-08-21 multi-tenancy migration; was silently swallowed by the
 # except Exception below instead of crashing, so recapture timestamps stopped updating).
-def _record_capture_source(
+def record_capture_source(
     user_id: int, source: dict | None, repos: dict, body: dict
 ) -> None:
     if not source:
@@ -913,6 +913,9 @@ def _record_capture_source(
     # full page means more results may follow it, so advance past it; a
     # short page means this search's results ended, so wrap back to the top
     # for the next scheduled scan.
+    # ai: claude-opus-5-5 | 2026-12-09 -- an empty page (capture_total 0,
+    # recorded by routes/import_.py's empty-capture path) is the shortest
+    # short page: the previous full page was the last one, so it wraps too.
     capture_total = body.get("capture_total")
     if capture_total is not None and platform_for_site_url(
         str(source.get("url") or "")

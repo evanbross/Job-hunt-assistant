@@ -58,7 +58,11 @@ from backend.scanning.import_repair import (
     repair_linkedin_company,
 )
 from backend.scanning.platform_detection import platform_for_site_url, platform_label
-from backend.tasks import queue_certainty_rejudge, run_import_task
+from backend.tasks import (
+    queue_certainty_rejudge,
+    record_capture_source,
+    run_import_task,
+)
 from backend.user_events import UserEventTopic, get_user_events
 from backend.utils.url_safety import UnsafeUrlError
 from backend.utils.utils import (
@@ -248,18 +252,54 @@ def _describe_capture_origin(user_id: int, body: dict, trigger: str) -> dict[str
     return origin
 
 
-def _dismiss_capture_queue_item(user_id: int, page_url: str | None) -> None:
-    """Mark the browser capture queue item for page_url done so the extension won't retry it."""
-    if not page_url:
+# ai: claude-opus-5-5 | 2026-12-09 -- took only the page URL (body["url"]), which a
+# jobs-array capture never carries (see import_listener.py: only a top-level
+# "url" is copied, and LinkedIn search payloads have none), so an empty or
+# failed queued capture never cleared its row. claim_pending's stale sweep then
+# reopened the tab every 10 minutes until "Max retries exceeded". Matches on
+# queue_url as well, like the success path below does.
+def _dismiss_capture_queue_item(user_id: int, body: dict) -> None:
+    """Mark the browser capture queue item for this capture done so the extension won't retry it."""
+    urls = [
+        url
+        for url in (
+            str(body.get("queue_url") or "").strip(),
+            str(body.get("url") or "").strip(),
+        )
+        if url
+    ]
+    if not urls:
         return
     try:
         with get_repos(user_id) as repos:
-            repos["browser_capture_queue"].mark_done_by_urls(user_id, [page_url])
+            repos["browser_capture_queue"].mark_done_by_urls(user_id, urls)
             repos["conn"].commit()
     except Exception as exc:
         logger.warning(
-            "Failed to dismiss browser capture queue item for %s: %s", page_url, exc
+            "Failed to dismiss browser capture queue item for %s: %s", urls, exc
         )
+
+
+# ai: claude-opus-5-5 | 2026-12-09
+def _record_empty_capture(user_id: int, body: dict) -> None:
+    """Record a capture that found no jobs against the source it was queued for.
+
+    Without this, an automatic_browser LinkedIn source whose last full page was
+    also the search's last page advanced next_scan_offset past the end, every
+    later capture came back empty, and nothing ever wrapped the offset back to 0
+    -- "LinkedIn 1" was stuck requesting start=275 hourly from 2026-11-27 on.
+    """
+    source_id = body.get("capture_source_id")
+    if source_id in {None, ""}:
+        return
+    try:
+        parsed_source_id = int(source_id)
+    except (TypeError, ValueError):
+        logger.warning("Ignoring non-integer capture_source_id %r", source_id)
+        return
+    with get_repos(user_id) as repos:
+        source = repos["career_sites"].get_by_id(user_id, parsed_source_id)
+        record_capture_source(user_id, source, repos, {**body, "capture_total": 0})
 
 
 # ai: claude-sonnet-5 | 2026-08-23 — threaded user_id through to career_sites_repo
@@ -452,7 +492,7 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
         )
         extracted = analysis["urls"]
     except ValueError as exc:
-        _dismiss_capture_queue_item(user_id, page_url)
+        _dismiss_capture_queue_item(user_id, body)
         _set_import_progress(
             import_id,
             _state(
@@ -465,7 +505,7 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
         return {"error": str(exc), "import_id": import_id}, 400
     except Exception as exc:
         logger.error("Captured page analysis failed: %s", exc)
-        _dismiss_capture_queue_item(user_id, page_url)
+        _dismiss_capture_queue_item(user_id, body)
         _set_import_progress(
             import_id,
             _state(
@@ -481,7 +521,8 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
         # ai: claude-sonnet-4-6 | 2026-06-20
         # Mark the queue item done so the extension doesn't open another tab for
         # a page that consistently yields no jobs (e.g. a login wall or dead ad).
-        _dismiss_capture_queue_item(user_id, page_url)
+        _dismiss_capture_queue_item(user_id, body)
+        _record_empty_capture(user_id, body)  # ai: claude-opus-5-5 | 2026-12-09
         _set_import_progress(
             import_id,
             _state(
@@ -573,7 +614,7 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
     }
     # ai: claude-sonnet-5 | 2026-10-15
     # The full captured page's link count, independent of how _import_batches
-    # splits it across Celery tasks -- _record_capture_source needs this (not
+    # splits it across Celery tasks -- record_capture_source needs this (not
     # a single batch's size) to tell a full LinkedIn search-results page from
     # a short/last one and decide whether to advance or wrap next_scan_offset.
     task_body["capture_total"] = len(extracted)
