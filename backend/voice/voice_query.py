@@ -26,7 +26,7 @@ import re
 from typing import Any
 
 from backend.ai_provider import AIMessage, AIProviderClient
-from backend.db.schema import SEED_STAGE_STATUSES
+from backend.db.schema import SEED_JOB_QUEUE_STATUSES, SEED_STAGE_STATUSES
 from backend.voice.voice_actions import VOICE_ACTIONS
 
 logger = logging.getLogger(__name__)
@@ -37,14 +37,17 @@ _TAG_RE = re.compile(rf"<{_TAG}>(.*?)</{_TAG}>", re.DOTALL)
 # ai: claude-opus-5-5 | 2026-11-17 -- the stage keys come from the seed list; the
 # hand-typed copy here had fallen behind it (no recruiter or offer stages).
 _STAGE_STATUS_KEYS = ", ".join(key for key, *_ in SEED_STAGE_STATUSES)
+# ai: claude-opus-5-5 | 2026-12-10 -- jobs.status's values, from their seed list too.
+_JOB_QUEUE_STATUSES = ", ".join(
+    f"{key} ({description})" for key, _label, _sort_order, description in SEED_JOB_QUEUE_STATUSES
+)
 
 _SCHEMA_SUMMARY = f"""
 Tables/views you may query (read-only):
 - jobs(id, status, company, job_title, fit_score, url, source, found_at, on_sheet,
   duplicate_hint, duplicate_of_id, skip_reason, salary_min, salary_max, industry_summary)
   found_at is a timestamptz: when the job was found.
-  status is one of: pending_review (in the job queue awaiting review), triage,
-  possible_duplicate, applied, skipped.
+  status is one of: {_JOB_QUEUE_STATUSES}.
 - application_stages(id, job_id, status, date, notes, created_at) -- one row per
   application-stage transition. status is one of: {_STAGE_STATUS_KEYS}.
 - application_stage_statuses(key, label, sort_order, ghost_eligible, is_terminal) -- lookup

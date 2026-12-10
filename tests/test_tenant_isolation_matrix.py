@@ -48,10 +48,11 @@ _SEQUENCE = itertools.count(1)  # unique keys, since the owner-control phase re-
 # Tables that are legitimately shared or are the tenant table itself.
 # schema_state: one row recording which code last migrated the database (backend/db/schema_version.py).
 # registration_invites: emails invited to register, read before any account exists (plan 4.6).
+# job_queue_statuses: jobs.status's catalog, reference data like application_stage_statuses.
 _NOT_TENANT_SCOPED = frozenset(
     {
-        "application_stage_statuses", "backup_runs", "registration_invites", "schema_state",
-        "system_settings", "user_accounts",
+        "application_stage_statuses", "backup_runs", "job_queue_statuses", "registration_invites",
+        "schema_state", "system_settings", "user_accounts",
     }
 )
 

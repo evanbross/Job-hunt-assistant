@@ -365,6 +365,30 @@ def test_run_re_evaluate_task_only_rescoresthe_calling_users_jobs(
     ), "other account's job must be untouched"
 
 
+# ─── _rescan_import_candidates (routes/jobs.py) ──────────────────────────────
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def test_rescan_candidates_leave_out_a_job_whose_latest_stage_is_decisive(two_users: TwoUsers) -> None:
+    """The decisive outcome is the latest application stage. jobs.status holds
+    the queue lifecycle and is "applied" for both of these jobs."""
+    from routes import jobs as jobs_route
+
+    user_id = two_users.owner_id
+    rejected = two_users.insert_job(user_id, url="broken-rejected", dedup_key="msg-1", status="applied")
+    interviewing = two_users.insert_job(user_id, url="broken-interviewing", dedup_key="msg-2", status="applied")
+    with get_repos(user_id) as repos:
+        repos["stages"].insert(user_id, {"job_id": rejected, "status": "applied", "date": "2026-12-01"})
+        repos["stages"].insert(user_id, {"job_id": rejected, "status": "rejected", "date": "2026-12-05"})
+        repos["stages"].insert(user_id, {"job_id": interviewing, "status": "rejected", "date": "2026-12-01"})
+        repos["stages"].insert(user_id, {"job_id": interviewing, "status": "interview_1", "date": "2026-12-05"})
+        repos["conn"].commit()
+
+        candidates = jobs_route._rescan_import_candidates(user_id, repos)
+
+    assert [job["id"] for job in candidates] == [interviewing]
+
+
 # ─── _run_rescan_broken_imports (routes/jobs.py) ─────────────────────────────
 
 

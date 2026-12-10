@@ -36,6 +36,8 @@ import psycopg2
 from psycopg2 import sql
 
 # One row per schema fact; hashed so a reset compares a single value.
+# ai: claude-opus-5-5 | 2026-12-10 -- views ('v') included: a test that recreates
+# latest_application_stage drops its grants, and the next test's reset missed it.
 _SCHEMA_FINGERPRINT_SQL = """
 SELECT md5(string_agg(item, E'\\n' ORDER BY item)) FROM (
     SELECT format('column %s.%s %s notnull=%s default=%s', c.relname, a.attname,
@@ -49,7 +51,7 @@ SELECT md5(string_agg(item, E'\\n' ORDER BY item)) FROM (
     UNION ALL
     SELECT format('table %s rls=%s force=%s acl=%s', relname, relrowsecurity,
                   relforcerowsecurity, relacl)
-      FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'S')
+      FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'S', 'v')
     UNION ALL
     SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = 'public'
     UNION ALL

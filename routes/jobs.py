@@ -1913,18 +1913,25 @@ _RESCAN_DECISIVE_TERMINAL_STATUSES = frozenset(
 def _rescan_import_candidates(user_id: int, repos: dict) -> list[dict]:
     """Jobs whose url isn't a real http(s) link and whose source email is known,
     excluding only jobs with a decisive terminal outcome unrelated to url recovery."""
-    candidates: list[dict] = []
+    broken: list[dict] = []
     for job in repos["jobs"].get_all_ordered(user_id):
-        if str(job.get("status") or "").lower() in _RESCAN_DECISIVE_TERMINAL_STATUSES:
-            continue
         dedup_key = str(job.get(JobColumns.DEDUP_KEY) or "").strip()
         if not dedup_key:
             continue
         url = str(job.get("url") or "").strip()
         if url.lower().startswith(("http://", "https://")):
             continue
-        candidates.append(job)
-    return candidates
+        broken.append(job)
+    # ai: claude-opus-5-5 | 2026-12-10 -- the outcome is the latest application
+    # stage. This used to test jobs.status, the queue lifecycle, which never holds
+    # a stage key, so the exclusion never applied.
+    stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in broken])
+    return [
+        job
+        for job in broken
+        if effective_application_status(job.get("status"), stages_by_job[job["id"]])
+        not in _RESCAN_DECISIVE_TERMINAL_STATUSES
+    ]
 
 
 # ai: claude-sonnet-5 | 2026-07-10

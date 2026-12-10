@@ -110,6 +110,19 @@ SEED_STAGE_STATUSES: list[tuple[str, str, int, bool, bool]] = [
     ("declined_offer", "Declined Offer", 140, False, True),
 ]
 
+# ai: claude-opus-5-5 | 2026-12-10
+# (key, label, sort_order, description): jobs.status, the queue lifecycle. Where
+# an application stands is its latest application_stages row, never this.
+# migrate_schema() upserts these into job_queue_statuses, which jobs.status
+# references by foreign key, so this list is authoritative for the valid values.
+SEED_JOB_QUEUE_STATUSES: list[tuple[str, str, int, str]] = [
+    ("pending_review", "Job Queue", 10, "in the job queue awaiting review"),
+    ("triage", "Triage", 20, "needs a closer look before it reaches the queue"),
+    ("possible_duplicate", "Possible Duplicate", 30, "may repeat a job already tracked"),
+    ("applied", "Applied", 40, "tracked on the Applications Sheet; its stages say how it is going"),
+    ("skipped", "Skipped", 50, "passed on; skip_reason says why"),
+]
+
 # ai: claude-opus-5-5 | 2026-10-27
 # Retired stage key -> its replacement, applied to existing data by
 # _rename_application_stage_statuses(). eval_1..3 were the interview rounds;
@@ -1614,6 +1627,17 @@ def migrate_schema(conn: Any) -> None:
         )
     conn.commit()
     _align_application_stages_job_id(conn)  # ai: claude-opus-5-5 | 2026-11-15
+    # ai: claude-opus-5-5 | 2026-12-10 -- jobs.status gets the same enforcement
+    # against its own catalog (2026-12-09 review finding 3).
+    _remove_queue_statuses_from_stage_catalog(conn)
+    _seed_job_queue_statuses(conn)
+    if not _has_unique(cur, "jobs", "jobs_status_fkey"):
+        _backfill_job_queue_statuses(conn)
+        cur.execute(
+            "ALTER TABLE jobs ADD CONSTRAINT jobs_status_fkey FOREIGN KEY (status)"
+            " REFERENCES job_queue_statuses(key) ON UPDATE CASCADE"
+        )
+    conn.commit()
 
     # ai: claude-sonnet-5 | 2026-09-28 -- recruiter_type replaces the is_recruiter
     # checkbox with a graded scale (see docs/contacts-recruiter-classification-plan.md).
@@ -1987,8 +2011,8 @@ def _rename_application_stage_statuses(conn: Any) -> None:
     it keeps its colors and (via the foreign key's ON UPDATE CASCADE) carries
     application_stages along; otherwise the stages are moved explicitly and the
     old row deleted. Labels and sort orders are then set by seed_data().
-    jobs.status and job_status_history aren't tied to the catalog by a foreign
-    key, so they're updated directly.
+    jobs.status and job_status_history hold queue statuses, not stage keys, so
+    they're left alone (they used to be renamed too; 2026-12-10).
 
     Also applies _RENUMBERED_INTERVIEW_STAGES, once, to a database still on the
     old interview numbering. In order, each rename-in-place frees the key the
@@ -2009,6 +2033,7 @@ def _rename_application_stage_statuses(conn: Any) -> None:
 
 # ai: claude-opus-5-5 | 2026-11-17 -- extracted from
 # _rename_application_stage_statuses() for the interview renumbering's reuse.
+# ai: claude-opus-5-5 | 2026-12-10 -- no longer writes jobs.status or job_status_history
 def _move_application_stage_status(cur: Any, old_key: str, new_key: str) -> None:
     """Move every use of stage key *old_key* onto *new_key* and drop the old
     catalog row (see _rename_application_stage_statuses). Doesn't commit."""
@@ -2028,15 +2053,6 @@ def _move_application_stage_status(cur: Any, old_key: str, new_key: str) -> None
         "UPDATE application_stages SET status = %s WHERE status = %s", (new_key, old_key)
     )
     cur.execute("DELETE FROM application_stage_statuses WHERE key = %s", (old_key,))
-    cur.execute("UPDATE jobs SET status = %s WHERE status = %s", (new_key, old_key))
-    cur.execute(
-        "UPDATE job_status_history SET from_status = %s WHERE from_status = %s",
-        (new_key, old_key),
-    )
-    cur.execute(
-        "UPDATE job_status_history SET to_status = %s WHERE to_status = %s",
-        (new_key, old_key),
-    )
 
 
 # ai: claude-sonnet-5 | 2026-08-26
@@ -2087,6 +2103,85 @@ def _normalize_and_backfill_application_stage_statuses(conn: Any) -> None:
             )
             next_sort += 1
         conn.commit()
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def _remove_queue_statuses_from_stage_catalog(conn: Any) -> None:
+    """Take the queue statuses out of application_stage_statuses. Idempotent.
+
+    The backfill above adopts any stage value the catalog lacks, and in August
+    2026 that included queue statuses some stages had been given by mistake (the
+    sheet's old "it's a duplicate" button wrote possible_duplicate as a stage).
+    Adopted, they showed up as choices in Add Stage. The stages that carry them
+    are deleted with them: none records application progress.
+
+    "applied" is both a queue status and a stage, so only the queue statuses that
+    aren't also seeded stages go: deleting it would delete every Applied stage.
+    """
+    stage_keys = {key for key, *_ in SEED_STAGE_STATUSES}
+    queue_keys = [key for key, *_ in SEED_JOB_QUEUE_STATUSES if key not in stage_keys]
+    cur = conn.cursor()
+    cur.execute("DELETE FROM application_stages WHERE status = ANY(%s)", (queue_keys,))
+    if cur.rowcount:
+        logger.info("Deleted %d application stage(s) that held a queue status", cur.rowcount)
+    cur.execute("DELETE FROM application_stage_statuses WHERE key = ANY(%s)", (queue_keys,))
+    conn.commit()
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def _seed_job_queue_statuses(conn: Any) -> None:
+    """Upsert SEED_JOB_QUEUE_STATUSES. Runs inside migrate_schema() because the
+    foreign key added right after it needs the rows, and seed_data() runs later."""
+    cur = conn.cursor()
+    cur.executemany(
+        """
+        INSERT INTO job_queue_statuses (key, label, sort_order, description)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (key) DO UPDATE SET
+            label = EXCLUDED.label,
+            sort_order = EXCLUDED.sort_order,
+            description = EXCLUDED.description
+        """,
+        SEED_JOB_QUEUE_STATUSES,
+    )
+    conn.commit()
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def _backfill_job_queue_statuses(conn: Any) -> None:
+    """Bring jobs.status in line with job_queue_statuses before the foreign key
+    is added. Runs once: migrate_schema() calls it only while the key is missing.
+
+    The Applications Sheet's edit form used to write its Status cell, which shows
+    the latest *stage*, back into jobs.status, so live rows carried stage keys and
+    labels ('code_eval', 'Job was filled', 'Skipped'). In order:
+      1. A label of a queue status ('Pending Review') becomes its key.
+      2. A job on the sheet is applied unless it was skipped: being on the sheet
+         is what applied means, and its stages already record how it went.
+      3. Anything still unknown goes to triage, where it will be looked at.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT key FROM job_queue_statuses")
+    known = [row["key"] for row in cur.fetchall()]
+    cur.execute(
+        "UPDATE jobs SET status = lower(replace(trim(status), ' ', '_'))"
+        " WHERE status <> ALL(%s) AND lower(replace(trim(status), ' ', '_')) = ANY(%s)",
+        (known, known),
+    )
+    cur.execute(
+        "UPDATE jobs SET status = 'applied'"
+        " WHERE on_sheet = 1 AND status IS DISTINCT FROM 'skipped' AND status IS DISTINCT FROM 'applied'"
+        " RETURNING id"
+    )
+    if cur.rowcount:
+        logger.info("Set %d on-sheet job(s) to applied: %s", cur.rowcount, [row["id"] for row in cur.fetchall()])
+    cur.execute("UPDATE jobs SET status = 'triage' WHERE status <> ALL(%s) RETURNING id", (known,))
+    if cur.rowcount:
+        logger.warning(
+            "Moved %d job(s) with an unknown status to triage: %s",
+            cur.rowcount,
+            [row["id"] for row in cur.fetchall()],
+        )
 
 
 def create_tables(conn: Any) -> None:
@@ -2482,6 +2577,15 @@ def create_tables(conn: Any) -> None:
             is_terminal    BOOLEAN DEFAULT FALSE,
             color_bg       TEXT,
             color_fg       TEXT
+        )
+        """,
+        # ai: claude-opus-5-5 | 2026-12-10 -- jobs.status's values; see SEED_JOB_QUEUE_STATUSES
+        """
+        CREATE TABLE IF NOT EXISTS job_queue_statuses (
+            key         TEXT PRIMARY KEY,
+            label       TEXT NOT NULL,
+            sort_order  INTEGER NOT NULL,
+            description TEXT NOT NULL
         )
         """,
         """

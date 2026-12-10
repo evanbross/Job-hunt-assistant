@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import psycopg2
 import pytest
 
 from backend.db import (
@@ -49,7 +50,7 @@ from backend.db import (
 from backend.db.job_columns import JobColumns  # ai: claude-opus-5-5 | 2026-12-08
 from backend.db.repositories.jobs import JOBS_URL_UNIQUE_INDEX
 from backend.db.row_level_security import set_current_user
-from backend.db.schema import migrate_schema
+from backend.db.schema import SEED_JOB_QUEUE_STATUSES, migrate_schema
 from tests.db_roles import runtime_database_url
 
 # ai: claude-sonnet-5 | 2026-07-25
@@ -1394,9 +1395,9 @@ def test_history_page_query_paginates_searches_and_batches_stages(pg_dsn: str) -
 def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> None:
     """An install from before the interview stages: eval_1 exists without
     hr_screen_done (renamed in place, keeping its colors), while eval_test sits
-    beside an already-seeded code_eval (merged into it). Every reference --
-    stages, jobs.status, and the status-history log -- follows, and the seed
-    then fixes labels and sort order."""
+    beside an already-seeded code_eval (merged into it). The stages follow, and
+    the seed then fixes labels and sort order. jobs.status holds the queue
+    lifecycle, not stage keys, so it is left alone."""
     conn = get_connection(pg_dsn)
     try:
         cur = conn.cursor()
@@ -1423,17 +1424,12 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/eval-rename",
                 "source": "manual",
-                "status": "eval_test",
+                "status": "applied",  # ai: claude-opus-5-5 | 2026-12-10 -- a queue status now
                 "found_at": "2026-10-01T12:00:00+00:00",
             },
         )
         interview_stage = stages.insert(user_id, {"job_id": job_id, "status": "eval_1", "date": "2026-10-02"})
         test_stage = stages.insert(user_id, {"job_id": job_id, "status": "eval_test", "date": "2026-10-03"})
-        cur.execute(
-            "INSERT INTO job_status_history (job_id, from_status, to_status, changed_at, trigger, user_id)"
-            " VALUES (%s, 'eval_1', 'eval_test', '2026-10-03T00:00:00', 'manual', %s)",
-            (job_id, user_id),
-        )
         conn.commit()
 
         migrate_database(pg_dsn, runtime_database_url(pg_dsn))
@@ -1454,10 +1450,81 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
             test_stage: "code_eval",
         }
         cur.execute("SELECT status FROM jobs WHERE id = %s", (job_id,))
-        assert cur.fetchone()["status"] == "code_eval"
-        cur.execute("SELECT from_status, to_status FROM job_status_history WHERE job_id = %s", (job_id,))
-        assert dict(cur.fetchone()) == {"from_status": "hr_screen_done", "to_status": "code_eval"}
+        assert cur.fetchone()["status"] == "applied"
     finally:
+        conn.close()
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
+    """An install from before jobs.status had a foreign key, holding the shapes
+    found on the live database: stage keys and labels written by the
+    Applications Sheet's old edit form, a queue status adopted into the stage
+    catalog, and a stage carrying it. Migrating twice (an app restart) must give
+    the same result."""
+    conn = get_connection(pg_dsn)
+    try:
+        cur = conn.cursor()
+        cur.execute("ALTER TABLE jobs DROP CONSTRAINT jobs_status_fkey")
+        cur.execute(
+            "INSERT INTO application_stage_statuses (key, label, sort_order)"
+            " VALUES ('possible_duplicate', 'Possible Duplicate', 999)"
+        )
+        user_id = PostgresUserAccountRepository(conn).create_pending(
+            "queue@example.com", "seed-queue@example.com", "2099-01-01"
+        )["id"]
+        set_current_user(conn.cursor(), user_id)
+        jobs = PostgresJobRepository(conn)
+        stages = PostgresApplicationStageRepository(conn)
+
+        def job(name: str, status: str | None, on_sheet: int) -> int:
+            return jobs.insert(
+                user_id,
+                {"dedup_key": name, "company": name, "job_title": "Engineer", "status": status, "on_sheet": on_sheet},
+            )
+
+        ids = {
+            "stage_key_on_sheet": job("stage_key_on_sheet", "code_eval", 1),
+            "free_text_on_sheet": job("free_text_on_sheet", "Job was filled", 1),
+            "triage_on_sheet": job("triage_on_sheet", "triage", 1),
+            "label_on_sheet": job("label_on_sheet", "Pending Review", 1),
+            "skipped_label_on_sheet": job("skipped_label_on_sheet", "Skipped", 1),
+            "applied_label_off_sheet": job("applied_label_off_sheet", "Applied", 0),
+            "unknown_off_sheet": job("unknown_off_sheet", "interview_1", 0),
+            "queued": job("queued", "pending_review", 0),
+        }
+        kept_stage = stages.insert(user_id, {"job_id": ids["skipped_label_on_sheet"], "status": "applied", "date": "2026-06-08"})
+        stages.insert(user_id, {"job_id": ids["skipped_label_on_sheet"], "status": "possible_duplicate", "date": "2026-06-09"})
+        conn.commit()
+
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+
+        cur.execute("SELECT company, status FROM jobs WHERE id = ANY(%s)", (list(ids.values()),))
+        assert {row["company"]: row["status"] for row in cur.fetchall()} == {
+            "stage_key_on_sheet": "applied",
+            "free_text_on_sheet": "applied",
+            "triage_on_sheet": "applied",
+            "label_on_sheet": "applied",
+            "skipped_label_on_sheet": "skipped",
+            "applied_label_off_sheet": "applied",
+            "unknown_off_sheet": "triage",
+            "queued": "pending_review",
+        }
+        cur.execute("SELECT id FROM application_stages WHERE job_id = %s", (ids["skipped_label_on_sheet"],))
+        assert [row["id"] for row in cur.fetchall()] == [kept_stage]
+        cur.execute("SELECT key FROM application_stage_statuses")
+        stage_catalog = {row["key"] for row in cur.fetchall()}
+        assert not stage_catalog & {"pending_review", "triage", "possible_duplicate", "skipped"}
+        assert "applied" in stage_catalog  # a stage as well as a queue status
+        cur.execute("SELECT key FROM job_queue_statuses ORDER BY sort_order")
+        assert [row["key"] for row in cur.fetchall()] == [key for key, *_ in SEED_JOB_QUEUE_STATUSES]
+        conn.commit()
+
+        with pytest.raises(psycopg2.errors.ForeignKeyViolation):
+            job("after", "Applied", 1)
+    finally:
+        conn.rollback()
         conn.close()
 
 
