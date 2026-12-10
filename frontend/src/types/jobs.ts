@@ -272,6 +272,23 @@ export interface ApplicationSheetRow {
   // ai: claude-opus-5-5 | 2026-11-11 — where the job came from, and its primary contact's name.
   origin?: JobOrigin;
   via?: string | null;
+  // ai: claude-opus-5-5 | 2026-12-10 -- the job's own found date; the Date cell is
+  // the latest stage's date, which must never be written back as this.
+  found_at?: string | null;
+  found_at_has_time?: boolean | null;
+}
+
+// ai: claude-opus-5-5 | 2026-12-10
+/** Body of PUT /api/applications/<id> (routes/applications.py's UpdateApplicationRowRequest).
+ * No status: a row's status is its latest stage, changed with Add Stage. found_date
+ * (YYYY-MM-DD) is sent only when the user changed it. */
+export interface UpdateApplicationRowBody {
+  company: string;
+  job_title: string;
+  source: string;
+  url: string;
+  notes: string;
+  found_date?: string;
 }
 
 /** Response body of GET /api/applications (routes/applications.py's get_application_sheet). */

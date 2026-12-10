@@ -154,6 +154,7 @@ from backend.utils.utils import (
     get_repos,
     invalid_request_response,
     safe_error_message,
+    unknown_stage_status_response,
 )
 
 logger = logging.getLogger(__name__)
@@ -1519,16 +1520,9 @@ def add_application_stage(job_id: int) -> ResponseReturnValue:
 
     user_id = current_user_id()
     with get_repos() as repos:
-        valid_keys = {s["key"] for s in repos["stage_statuses"].get_all()}
-        if status not in valid_keys:
-            return (
-                jsonify(
-                    {
-                        "error": f"Invalid status. Must be one of: {', '.join(sorted(valid_keys))}"
-                    }
-                ),
-                400,
-            )
+        invalid_stage = unknown_stage_status_response(status, repos)  # ai: claude-opus-5-5 | 2026-12-10
+        if invalid_stage is not None:
+            return invalid_stage
         if not repos["jobs"].get_by_id(user_id, job_id):
             return jsonify({"error": "Job not found"}), 404
 

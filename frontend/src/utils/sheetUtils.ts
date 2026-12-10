@@ -26,7 +26,7 @@
  */
 
 // ai: claude-sonnet-5 | 2026-10-07
-import type { ApplicationHistoryRow, Job, JobHistoryStage } from "../types/jobs.ts";
+import type { ApplicationHistoryRow, Job, JobHistoryStage, UpdateApplicationRowBody } from "../types/jobs.ts";
 import { jobFoundDateLabel } from "./dateTimeUtils.ts";
 
 export function normalizeCompany(value?: string | null): string {
@@ -184,4 +184,24 @@ export async function selectCompanyHistoryRows(
     frontier = nextFrontier;
   }
   return [...included.values()];
+}
+
+// ai: claude-opus-5-5 | 2026-12-10
+// The Applications Sheet's Edit Row form. It has no status (a row's status is its
+// latest stage; change it with Add Stage) and its date is the job's own found
+// date, never the Date cell (the latest stage's date). The old form read those
+// two cells in and saved them back, which overwrote jobs.status and found_at.
+export interface ApplicationRowEditForm extends UpdateApplicationRowBody {
+  found_date: string;
+}
+
+// ai: claude-opus-5-5 | 2026-12-10
+// PUT body for the edit form: found_date only when the user changed it, so a save
+// that touches other fields never replaces a real capture time with noon UTC.
+export function applicationRowUpdateBody(
+  form: ApplicationRowEditForm,
+  originalFoundDate: string,
+): UpdateApplicationRowBody {
+  const { found_date: foundDate, ...fields } = form;
+  return foundDate && foundDate !== originalFoundDate ? { ...fields, found_date: foundDate } : fields;
 }

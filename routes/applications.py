@@ -71,6 +71,7 @@ from backend.utils.utils import (
     current_user_id,
     get_repos,
     invalid_request_response,
+    unknown_stage_status_response,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,43 +80,89 @@ logger = logging.getLogger(__name__)
 applications_bp = Blueprint("applications", __name__)
 
 
-# ai: claude-sonnet-5 | 2026-09-29
-# ai: claude-sonnet-5 | 2026-08-13 — inlined from backend/utils/utils.py: this
-# blueprint is its only consumer (FLASK_STANDARDS.md's shared-helper rule
-# only applies to helpers used by two or more blueprints).
-class TrackingPayloadRequest(BaseModel):
-    """Shared body shape for POST /applications and PUT /applications/<id>.
-    extra="ignore" (not "forbid" like most other models converted this
-    session): both call sites hand the whole edited row object from the
-    frontend's editingRows/rowData state straight through, which may carry
-    extra bookkeeping keys (row_number, id) beyond these seven -- silently
-    dropping them matches the original hand-parsed route exactly."""
-
+# ai: claude-opus-5-5 | 2026-12-10 -- split from one shared TrackingPayloadRequest.
+# The edit form used to send back the row's displayed Status and Date cells, which
+# are the latest *stage's* status and date, and the PUT wrote them into jobs.status
+# (the queue lifecycle: triage/pending_review/.../applied/skipped) and found_at.
+# A save that only changed Notes could move found_at to the stage date and put
+# a stage key such as "interview_1" into jobs.status. Application progress lives
+# only in application_stages now: the PUT takes neither field, and the found
+# date has its own explicitly named field.
+#
+# Both models use extra="ignore" (not "forbid" like most models here): the
+# frontend sends its whole form object, which can carry bookkeeping keys
+# (row_number, id), and a stale browser tab may still send the old status/date
+# keys, which must be dropped, not rejected.
+class _ApplicationRowFields(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     company: str = ""
-    status: str = ""
     source: str = ""
-    date: str = ""
     job_title: str = ""
     url: str = ""
     notes: str = ""
 
-    # ai: claude-opus-5-5 | 2026-12-08 -- it becomes the job's found_at (noon UTC that day)
-    @field_validator("date")
-    @classmethod
-    def _date_is_a_calendar_date(cls, value: str) -> str:
-        value = value.strip()
-        if value:
-            date.fromisoformat(value)  # ValueError -> a 400 via invalid_request_response
-        return value
-
-    @field_validator(
-        "company", "status", "source", "date", "job_title", "url", "notes", mode="before"
-    )
+    @field_validator("company", "source", "job_title", "url", "notes", mode="before")
     @classmethod
     def _stringify_and_strip(cls, value: object) -> str:
         return str(value or "").strip()
+
+    def job_fields(self, *, clear_blanks: bool) -> dict[str, str | None]:
+        """The text columns this body sets on the jobs row. A new row just omits
+        blank ones; an edit clears them (NULL), so emptying Notes actually empties it."""
+        values = {
+            "company": self.company,
+            "source": self.source,
+            "job_title": self.job_title,
+            "url": self.url,
+            "notes": self.notes,
+        }
+        if clear_blanks:
+            return {column: value or None for column, value in values.items()}
+        return {column: value for column, value in values.items() if value}
+
+
+def _calendar_date(value: object) -> str:
+    """'' or a valid YYYY-MM-DD; anything else raises ValueError (a 400 via
+    invalid_request_response)."""
+    text = str(value or "").strip()
+    if text:
+        date.fromisoformat(text)
+    return text
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+class AddApplicationRowRequest(_ApplicationRowFields):
+    """POST /applications. status is the *first stage* of the new application
+    (a stage key or label, normalized and checked against
+    application_stage_statuses); date is both that stage's date and the job's
+    found date."""
+
+    status: str = ""
+    date: str = ""
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _strip_status(cls, value: object) -> str:
+        return str(value or "").strip()
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def _date_is_a_calendar_date(cls, value: object) -> str:
+        return _calendar_date(value)
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+class UpdateApplicationRowRequest(_ApplicationRowFields):
+    """PUT /applications/<id>. found_date is sent only when the user changed
+    the "Found on" field, so a save never rewrites found_at by accident."""
+
+    found_date: str = ""
+
+    @field_validator("found_date", mode="before")
+    @classmethod
+    def _found_date_is_a_calendar_date(cls, value: object) -> str:
+        return _calendar_date(value)
 
 _CLOSED_REQ_FETCH_TIMEOUT_SECONDS = 15
 _CLOSED_REQ_FETCH_MAX_BYTES = 2_000_000
@@ -283,6 +330,10 @@ def get_application_sheet() -> ResponseReturnValue:
             # job came from (origin badge/filter) and its primary contact ("via").
             "origin": job.get("origin"),
             "via": via_by_job_id.get(job["id"]),
+            # ai: claude-opus-5-5 | 2026-12-10 -- the Date cell above is the latest
+            # stage's date; the edit form's "Found on" field needs the job's own.
+            "found_at": job.get("found_at"),
+            "found_at_has_time": job.get("found_at_has_time"),
         }
 
     return jsonify(
@@ -298,41 +349,37 @@ def get_application_sheet() -> ResponseReturnValue:
 def add_application_sheet_row() -> ResponseReturnValue:
     """Insert a new job application row into the database."""
     try:
-        body = TrackingPayloadRequest.model_validate(request.get_json(silent=True) or {})
+        body = AddApplicationRowRequest.model_validate(request.get_json(silent=True) or {})
     except ValidationError as exc:
         return invalid_request_response(exc)
-    row = body.model_dump()
-    if not row["company"] and not row["job_title"]:
+    if not body.company and not body.job_title:
         return jsonify({"error": "company or job_title is required"}), 400
-    # ai: claude-fable-5 | 2026-07-14
+    # ai: claude-opus-5-5 | 2026-12-10 -- the chosen status is the first stage, as
+    # LeadService.create_lead does; jobs.status is always "applied" for a sheet row.
+    first_stage = normalize_stage_status(body.status) or "applied"
     job_data: dict = {
-        k: v
-        for k, v in {
-            "company": row["company"] or None,
-            "status": row["status"] or None,
-            "source": row["source"] or None,
-            "on_sheet": 1,
-            "origin": "manual",  # ai: claude-opus-5-5 | 2026-11-11
-            "job_title": row["job_title"] or None,
-            "url": row["url"] or None,
-            "notes": row["notes"] or None,
-        }.items()
-        if v is not None
+        **body.job_fields(clear_blanks=False),
+        "status": "applied",
+        "on_sheet": 1,
+        "origin": "manual",  # ai: claude-opus-5-5 | 2026-11-11
     }
     # ai: claude-opus-5-5 | 2026-12-08 -- a typed date is a calendar date with no time;
     # left blank, found_at's column default stamps the row with now.
-    applied_date = row["date"] or datetime.now(UTC).date().isoformat()
-    if row["date"]:
-        job_data.update(found_at_for_date(row["date"]))
+    applied_date = body.date or datetime.now(UTC).date().isoformat()
+    if body.date:
+        job_data.update(found_at_for_date(body.date))
     try:
         user_id = current_user_id()
         with get_repos() as repos:
+            invalid_stage = unknown_stage_status_response(first_stage, repos)  # ai: claude-opus-5-5 | 2026-12-10
+            if invalid_stage is not None:
+                return invalid_stage
             new_job_id = repos["jobs"].insert(user_id, job_data)
             repos["stages"].insert(
                 user_id,
                 {
                     "job_id": new_job_id,
-                    "status": "applied",
+                    "status": first_stage,  # ai: claude-opus-5-5 | 2026-12-10
                     "date": applied_date,
                     "notes": None,
                 },
@@ -356,35 +403,18 @@ def add_application_sheet_row() -> ResponseReturnValue:
 def update_application_sheet_row(job_id: int) -> ResponseReturnValue:
     """Update an existing job application row in the database."""
     try:
-        body = TrackingPayloadRequest.model_validate(request.get_json(silent=True) or {})
+        body = UpdateApplicationRowRequest.model_validate(request.get_json(silent=True) or {})
     except ValidationError as exc:
         return invalid_request_response(exc)
-    row = body.model_dump()
-    if not row["company"] and not row["job_title"]:
+    if not body.company and not body.job_title:
         return jsonify({"error": "company or job_title is required"}), 400
-    fields: dict = {
-        k: v
-        for k, v in {
-            "company": row["company"] or None,
-            "status": row["status"] or None,
-            "source": row["source"] or None,
-            "job_title": row["job_title"] or None,
-            "url": row["url"] or None,
-            "notes": row["notes"] or None,
-        }.items()
-        if v is not None
-    }
+    # ai: claude-opus-5-5 | 2026-12-10 -- no status (stages own it) and found_at
+    # only from an explicit found_date; see UpdateApplicationRowRequest.
+    fields: dict = body.job_fields(clear_blanks=True)
+    if body.found_date:
+        fields.update(found_at_for_date(body.found_date))
     try:
         with get_repos() as repos:
-            # ai: claude-opus-5-5 | 2026-12-08
-            # The edit form sends the row's date back unchanged too; only a
-            # date that actually changed replaces found_at, so a real capture
-            # time isn't overwritten with noon of the same day on every edit.
-            existing = repos["jobs"].get_by_id(current_user_id(), job_id)
-            if row["date"] and existing is not None and row["date"] != found_date(existing):
-                fields.update(found_at_for_date(row["date"]))
-            if not fields:
-                return jsonify({"error": "No fields to update"}), 400
             repos["jobs"].update(current_user_id(), job_id, fields)
             repos["conn"].commit()
     except Exception as exc:
@@ -430,16 +460,9 @@ def add_application_sheet_stage(job_id: int) -> ResponseReturnValue:
         return jsonify({"error": "date is required"}), 400
     try:
         with get_repos() as repos:
-            valid_keys = {s["key"] for s in repos["stage_statuses"].get_all()}
-            if status not in valid_keys:
-                return (
-                    jsonify(
-                        {
-                            "error": f"Invalid status. Must be one of: {', '.join(sorted(valid_keys))}"
-                        }
-                    ),
-                    400,
-                )
+            invalid_stage = unknown_stage_status_response(status, repos)  # ai: claude-opus-5-5 | 2026-12-10
+            if invalid_stage is not None:
+                return invalid_stage
             # ai: claude-sonnet-5 | 2026-09-26 -- without this, any account could attach a
             # stage row to another account's job id (it would be stored under the caller's
             # own user_id, but still reference the other account's job).

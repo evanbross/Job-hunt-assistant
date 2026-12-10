@@ -65,7 +65,20 @@ class FakeStagesRepo:
 
 class FakeStageStatusesRepo:
     def get_all(self) -> list[dict[str, Any]]:
-        return [{"key": "applied", "is_terminal": False}]
+        return [
+            {"key": "applied", "is_terminal": False},
+            {"key": "recruiter_screen", "is_terminal": False},  # ai: claude-opus-5-5 | 2026-12-10
+        ]
+
+
+# ai: claude-opus-5-5 | 2026-12-10 -- POST now checks its first stage against the catalog
+def _add_row_repos(jobs_repo: FakeJobsRepo, stages_repo: FakeStagesRepo | None = None) -> dict[str, Any]:
+    return {
+        "jobs": jobs_repo,
+        "stages": stages_repo or FakeStagesRepo(),
+        "stage_statuses": FakeStageStatusesRepo(),
+        "conn": FakeConnection(),
+    }
 
 
 def _make_app(monkeypatch: pytest.MonkeyPatch, repos: dict[str, Any]) -> Flask:
@@ -86,7 +99,7 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, repos: dict[str, Any]) -> Flask:
 
 def test_add_application_row_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     jobs_repo = FakeJobsRepo()
-    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": FakeStagesRepo(), "conn": FakeConnection()})
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo))
     client = app.test_client()
 
     response = client.post(
@@ -101,9 +114,7 @@ def test_add_application_row_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_add_application_row_rejects_missing_company_and_title(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app = _make_app(
-        monkeypatch, {"jobs": FakeJobsRepo(), "stages": FakeStagesRepo(), "conn": FakeConnection()}
-    )
+    app = _make_app(monkeypatch, _add_row_repos(FakeJobsRepo()))
     client = app.test_client()
 
     response = client.post("/api/applications", json={"notes": "just notes"})
@@ -116,7 +127,7 @@ def test_add_application_row_ignores_unknown_fields(monkeypatch: pytest.MonkeyPa
     """extra="ignore" -- the frontend hands the whole edited row object
     through, which may carry bookkeeping keys like row_number."""
     jobs_repo = FakeJobsRepo()
-    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": FakeStagesRepo(), "conn": FakeConnection()})
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo))
     client = app.test_client()
 
     response = client.post(
@@ -140,7 +151,7 @@ def test_update_application_row_succeeds(monkeypatch: pytest.MonkeyPatch) -> Non
     response = client.put("/api/applications/5", json={"company": "New Co"})
 
     assert response.status_code == 200
-    assert jobs_repo.updated == {"company": "New Co"}
+    assert jobs_repo.updated == {"company": "New Co", "source": None, "job_title": None, "url": None, "notes": None}
 
 
 def test_update_application_row_rejects_empty_body(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,7 +172,7 @@ def test_add_application_row_stores_a_typed_date_as_noon_utc_without_a_time(
 ) -> None:
     jobs_repo = FakeJobsRepo()
     stages_repo = FakeStagesRepo()
-    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": stages_repo, "conn": FakeConnection()})
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo, stages_repo))
 
     response = app.test_client().post("/api/applications", json={"company": "Acme", "date": "2026-10-01"})
 
@@ -175,7 +186,7 @@ def test_add_application_row_without_a_date_leaves_found_at_to_the_column_defaul
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     jobs_repo = FakeJobsRepo()
-    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": FakeStagesRepo(), "conn": FakeConnection()})
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo))
 
     response = app.test_client().post("/api/applications", json={"company": "Acme"})
 
@@ -187,7 +198,7 @@ def test_add_application_row_rejects_a_date_that_is_not_a_calendar_date(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     jobs_repo = FakeJobsRepo()
-    app = _make_app(monkeypatch, {"jobs": jobs_repo, "stages": FakeStagesRepo(), "conn": FakeConnection()})
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo))
 
     response = app.test_client().post("/api/applications", json={"company": "Acme", "date": "10/01/2026"})
 
@@ -195,33 +206,81 @@ def test_add_application_row_rejects_a_date_that_is_not_a_calendar_date(
     assert jobs_repo.inserted is None
 
 
-def test_update_application_row_keeps_found_at_when_the_date_is_sent_back_unchanged(
+# ai: claude-opus-5-5 | 2026-12-10 -- the edit form used to send back the row's
+# Status and Date cells (the latest stage's), and the PUT wrote them into
+# jobs.status and found_at. Stages own application status; found_at changes only
+# through an explicit found_date.
+def test_update_application_row_ignores_the_stage_status_and_date_an_old_form_sends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The edit form sends the row's date with every save; a real capture time
-    must not be replaced by noon of the same day."""
     jobs_repo = FakeJobsRepo()
-    jobs_repo.rows[5]["found_at"] = "2026-12-09T01:20:10+00:00"
+    jobs_repo.rows[5]["found_at"] = "2026-12-01T15:20:10+00:00"
     app = _make_app(monkeypatch, {"jobs": jobs_repo, "conn": FakeConnection()})
 
-    response = app.test_client().put("/api/applications/5", json={"company": "New Co", "date": "2026-12-09"})
+    response = app.test_client().put(
+        "/api/applications/5",
+        json={"company": "Acme", "notes": "called back", "status": "interview_1", "date": "2026-12-08"},
+    )
 
     assert response.status_code == 200
-    assert jobs_repo.updated == {"company": "New Co"}
+    assert jobs_repo.updated == {"company": "Acme", "source": None, "job_title": None, "url": None, "notes": "called back"}
 
 
-def test_update_application_row_replaces_found_at_when_the_date_changes(
+def test_update_application_row_replaces_found_at_with_an_explicit_found_date(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     jobs_repo = FakeJobsRepo()
     jobs_repo.rows[5]["found_at"] = "2026-12-09T01:20:10+00:00"
     app = _make_app(monkeypatch, {"jobs": jobs_repo, "conn": FakeConnection()})
 
-    response = app.test_client().put("/api/applications/5", json={"company": "Acme", "date": "2026-11-30"})
+    response = app.test_client().put("/api/applications/5", json={"company": "Acme", "found_date": "2026-11-30"})
 
     assert response.status_code == 200
     assert jobs_repo.updated["found_at"] == "2026-11-30T12:00:00+00:00"
     assert jobs_repo.updated["found_at_has_time"] is False
+
+
+def test_update_application_row_rejects_a_found_date_that_is_not_a_calendar_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    app = _make_app(monkeypatch, {"jobs": jobs_repo, "conn": FakeConnection()})
+
+    response = app.test_client().put("/api/applications/5", json={"company": "Acme", "found_date": "11/30/2026"})
+
+    assert response.status_code == 400
+    assert jobs_repo.updated is None
+
+
+# ai: claude-opus-5-5 | 2026-12-10 -- the add form's status is the first stage;
+# jobs.status (the queue lifecycle) is always "applied" for a sheet row.
+def test_add_application_row_records_the_chosen_status_as_the_first_stage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    stages_repo = FakeStagesRepo()
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo, stages_repo))
+
+    response = app.test_client().post("/api/applications", json={"company": "Acme", "status": "Recruiter Screen"})
+
+    assert response.status_code == 201
+    assert jobs_repo.inserted["status"] == "applied"
+    assert stages_repo.inserted["status"] == "recruiter_screen"
+
+
+def test_add_application_row_rejects_a_status_that_is_not_a_stage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs_repo = FakeJobsRepo()
+    stages_repo = FakeStagesRepo()
+    app = _make_app(monkeypatch, _add_row_repos(jobs_repo, stages_repo))
+
+    response = app.test_client().post("/api/applications", json={"company": "Acme", "status": "Pending Thoughts"})
+
+    assert response.status_code == 400
+    assert "Invalid status" in response.get_json()["error"]
+    assert jobs_repo.inserted is None
+    assert stages_repo.inserted is None
 
 
 # ─── add_application_sheet_stage ───────────────────────────────────────────

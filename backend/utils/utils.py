@@ -403,6 +403,18 @@ def invalid_request_response(exc: ValidationError) -> ResponseReturnValue:
     return jsonify({"error": "Invalid request", "fields": fields}), 400
 
 
+# ai: claude-opus-5-5 | 2026-12-10
+def unknown_stage_status_response(status: str, repos: dict) -> ResponseReturnValue | None:
+    """A 400 naming the valid keys if *status* (already normalized with
+    normalize_stage_status) isn't a row in application_stage_statuses, else
+    None. That table is the only list of valid stage statuses; every route that
+    records a stage checks against it through here."""
+    valid_keys = {s["key"] for s in repos["stage_statuses"].get_all()}
+    if status in valid_keys:
+        return None
+    return jsonify({"error": f"Invalid status. Must be one of: {', '.join(sorted(valid_keys))}"}), 400
+
+
 def is_trusted_api_write_origin(
     source: str | None, self_origin: str, cors_origins: list[str]
 ) -> bool:

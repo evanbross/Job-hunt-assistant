@@ -47,6 +47,9 @@ import type {
   ApplicationSheetStage,
   Job,
 } from "../types/jobs.ts";
+import { jobFoundDateLabel } from "../utils/dateTimeUtils.ts"; // ai: claude-opus-5-5 | 2026-12-10
+import { applicationRowUpdateBody } from "../utils/sheetUtils.ts"; // ai: claude-opus-5-5 | 2026-12-10
+import type { ApplicationRowEditForm } from "../utils/sheetUtils.ts";
 import type {
   ApplicationStageStatus,
   GhostMarkResult,
@@ -197,12 +200,13 @@ function getCell(row: ApplicationSheetRow, column?: ApplicationSheetColumn | nul
   return row.cells[column.index] || { value: "" };
 }
 
-function formForRow(row: ApplicationSheetRow, trackingColumns: TrackingColumns): TrackingForm {
+// ai: claude-opus-5-5 | 2026-12-10 -- see ApplicationRowEditForm for why there's no
+// status and why the date comes from found_at rather than the Date cell.
+function editFormForRow(row: ApplicationSheetRow, trackingColumns: TrackingColumns): ApplicationRowEditForm {
   return {
     company: getCell(row, trackingColumns.company).value || "",
-    status: getCell(row, trackingColumns.status).value || "",
     source: getCell(row, trackingColumns.source).value || "",
-    date: getCell(row, trackingColumns.date).value || "",
+    found_date: jobFoundDateLabel(row),
     job_title: getCell(row, trackingColumns.jobTitle).value || "",
     url: getCell(row, trackingColumns.url).value || "",
     notes: getCell(row, trackingColumns.notes).value || "",
@@ -460,7 +464,7 @@ export default function ApplicationSheetPanel({ onNavigateToJobCard }: Applicati
   const [ghostDialog, setGhostDialog] = useState<GhostMarkResult | null>(null);
   const [reqClosedDialog, setReqClosedDialog] = useState<ReqClosedScanResult | null>(null);
   const [showStatusSummary, setShowStatusSummary] = useState(false);
-  const [editingRows, setEditingRows] = useState<Record<number, TrackingForm>>({});
+  const [editingRows, setEditingRows] = useState<Record<number, ApplicationRowEditForm>>({});
   const [stageRows, setStageRows] = useState<Record<number, StageForm>>({});
   const [savingKey, setSavingKey] = useState("");
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>(DEFAULT_COLUMN_WIDTHS);
@@ -713,7 +717,7 @@ export default function ApplicationSheetPanel({ onNavigateToJobCard }: Applicati
     setNewRow((previousRow) => ({ ...previousRow, [field]: value }));
   };
 
-  const updateEditRow = (rowNumber: number, field: keyof TrackingForm, value: string) => {
+  const updateEditRow = (rowNumber: number, field: keyof ApplicationRowEditForm, value: string) => {
     setEditingRows((previousRows) => ({
       ...previousRows,
       [rowNumber]: { ...previousRows[rowNumber], [field]: value },
@@ -888,17 +892,20 @@ export default function ApplicationSheetPanel({ onNavigateToJobCard }: Applicati
   const startEditing = (row: ApplicationSheetRow) => {
     setEditingRows((previousRows) => ({
       ...previousRows,
-      [row.row_number]: formForRow(row, trackingColumns),
+      [row.row_number]: editFormForRow(row, trackingColumns),
     }));
   };
 
   const saveRow = async (rowNumber: number) => {
     setSavingKey(`edit:${rowNumber}`);
     try {
+      // ai: claude-opus-5-5 | 2026-12-10
+      const sheetRow = sheet.rows.find((candidate) => candidate.row_number === rowNumber);
+      const originalFoundDate = sheetRow ? jobFoundDateLabel(sheetRow) : "";
       const res = await fetch(`/api/applications/${rowNumber}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editingRows[rowNumber]),
+        body: JSON.stringify(applicationRowUpdateBody(editingRows[rowNumber], originalFoundDate)),
       });
       if (!res.ok) {
         const data: ApiErrorBody = await res.json();
@@ -983,32 +990,6 @@ export default function ApplicationSheetPanel({ onNavigateToJobCard }: Applicati
           date: new Date().toLocaleDateString('en-CA'),
           notes: "",
         }),
-      });
-      if (!res.ok) {
-        const data: ApiErrorBody = await res.json().catch(() => ({}));
-        window.alert(data.error || `Save failed (${res.status})`);
-        return;
-      }
-      await loadSheet();
-    } finally {
-      setSavingKey("");
-    }
-  };
-
-  const confirmDuplicate = async (row: ApplicationSheetRow) => {
-    setSavingKey(`confirm-dup:${row.row_number}`);
-    try {
-      const base = formForRow(row, trackingColumns);
-      const existingNotes = base.notes.trim();
-      const rowData = {
-        ...base,
-        status: "Skipped",
-        notes: existingNotes ? `${existingNotes}; Confirmed duplicate` : "Confirmed duplicate",
-      };
-      const res = await fetch(`/api/applications/${row.row_number}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(rowData),
       });
       if (!res.ok) {
         const data: ApiErrorBody = await res.json().catch(() => ({}));
@@ -1492,13 +1473,12 @@ export default function ApplicationSheetPanel({ onNavigateToJobCard }: Applicati
                           <div style={editGridStyle}>
                             <input value={editingRows[row.row_number].company} onChange={(event) => updateEditRow(row.row_number, "company", event.target.value)} placeholder="Company" />
                             <input value={editingRows[row.row_number].job_title} onChange={(event) => updateEditRow(row.row_number, "job_title", event.target.value)} placeholder="Job title" />
-                            <select value={editingRows[row.row_number].status} onChange={(event) => updateEditRow(row.row_number, "status", event.target.value)}>
-                              {statusOptions.map((status) => (
-                                <option key={status} value={status}>{status}</option>
-                              ))}
-                            </select>
                             <input value={editingRows[row.row_number].source} onChange={(event) => updateEditRow(row.row_number, "source", event.target.value)} placeholder="Source" />
-                            <input type="date" value={editingRows[row.row_number].date} onChange={(event) => updateEditRow(row.row_number, "date", event.target.value)} />
+                            {/* ai: claude-opus-5-5 | 2026-12-10 -- no Status here: use Add Stage */}
+                            <label style={foundOnLabelStyle}>
+                              Found on
+                              <input type="date" value={editingRows[row.row_number].found_date} onChange={(event) => updateEditRow(row.row_number, "found_date", event.target.value)} />
+                            </label>
                             <input value={editingRows[row.row_number].url} onChange={(event) => updateEditRow(row.row_number, "url", event.target.value)} placeholder="URL" />
                             <textarea value={editingRows[row.row_number].notes} onChange={(event) => updateEditRow(row.row_number, "notes", event.target.value)} placeholder="Notes" rows={2} style={{ gridColumn: "1 / -1" }} />
                             <div style={buttonRowStyle}>
@@ -1539,15 +1519,6 @@ export default function ApplicationSheetPanel({ onNavigateToJobCard }: Applicati
                                 disabled={!!savingKey}
                               >
                                 {savingKey === `reject:${row.row_number}` ? "Marking…" : "Mark as Rejected"}
-                              </button>
-                            )}
-                            {normalizeStatus(getCell(row, trackingColumns.status).value) === "possible_duplicate" && (
-                              <button
-                                className="btn-danger"
-                                onClick={() => confirmDuplicate(row)}
-                                disabled={!!savingKey}
-                              >
-                                {savingKey === `confirm-dup:${row.row_number}` ? "Saving…" : "Yes, it's a duplicate — skip it"}
                               </button>
                             )}
                           </div>
@@ -1829,6 +1800,16 @@ const editGridStyle: CSSProperties = {
   marginTop: "14px",
   paddingTop: "12px",
   borderTop: "1px solid var(--border)",
+};
+
+// ai: claude-opus-5-5 | 2026-12-10 -- a date input has no placeholder to say what it is
+const foundOnLabelStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  color: "var(--text-muted)",
+  fontSize: "12px",
+  whiteSpace: "nowrap",
 };
 
 const buttonRowStyle: CSSProperties = {

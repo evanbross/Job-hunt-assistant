@@ -11,7 +11,7 @@
 // selectCompanyHistoryRows(): which rows the Company History dialog shows, including
 // duplicate_of_id chains that cross company-name variants.
 import { describe, expect, it, vi } from "vitest";
-import { selectCompanyHistoryRows } from "./sheetUtils.ts";
+import { applicationRowUpdateBody, selectCompanyHistoryRows } from "./sheetUtils.ts";
 import type { ApplicationHistoryRow } from "../types/jobs.ts";
 
 function row(id: number, companyNormalized: string, duplicateOfId: number | null = null): ApplicationHistoryRow {
@@ -95,5 +95,42 @@ describe("selectCompanyHistoryRows", () => {
     const fetchRow = fetcherFor([]);
     const result = await selectCompanyHistoryRows("acme", [row(1, "acme", 404)], new Set(), fetchRow);
     expect(ids(result)).toEqual([1]);
+  });
+});
+
+// ai: claude-opus-5-5 | 2026-12-10
+// applicationRowUpdateBody(): the Edit Row form's PUT body. found_date goes only when
+// the user changed it; sending it back unchanged would replace a real capture time
+// with noon UTC of that day on every save.
+describe("applicationRowUpdateBody", () => {
+  const form = {
+    company: "Acme",
+    job_title: "Engineer",
+    source: "LinkedIn",
+    url: "https://example.com/jobs/1",
+    notes: "Recruiter called back",
+    found_date: "2026-12-01",
+  };
+
+  it("leaves found_date out when it is unchanged", () => {
+    expect(applicationRowUpdateBody(form, "2026-12-01")).toEqual({
+      company: "Acme",
+      job_title: "Engineer",
+      source: "LinkedIn",
+      url: "https://example.com/jobs/1",
+      notes: "Recruiter called back",
+    });
+  });
+
+  it("sends found_date when the user changed it", () => {
+    expect(applicationRowUpdateBody({ ...form, found_date: "2026-11-28" }, "2026-12-01").found_date).toBe("2026-11-28");
+  });
+
+  it("never sends a cleared found date", () => {
+    expect(applicationRowUpdateBody({ ...form, found_date: "" }, "2026-12-01")).not.toHaveProperty("found_date");
+  });
+
+  it("never carries a status", () => {
+    expect(applicationRowUpdateBody(form, "2026-12-01")).not.toHaveProperty("status");
   });
 });
