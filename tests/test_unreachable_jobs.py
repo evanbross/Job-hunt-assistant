@@ -70,7 +70,7 @@ def _make_client(jobs_repo: FakeJobsRepo, monkeypatch) -> Any:
 def test_clear_unreachable_dismisses_flag_without_touching_status(monkeypatch) -> None:
     jobs_repo = FakeJobsRepo(
         [
-            {"id": 1, "company": "Acme", "job_title": "A", "status": "triage", "unreachable_since": "2026-08-01"},
+            {"id": 1, "company": "Acme", "job_title": "A", "job_queue_status": "triage", "unreachable_since": "2026-08-01"},
         ]
     )
     client = _make_client(jobs_repo, monkeypatch)
@@ -80,7 +80,7 @@ def test_clear_unreachable_dismisses_flag_without_touching_status(monkeypatch) -
     assert res.status_code == 200
     data = res.get_json()
     assert data["unreachable_since"] is None
-    assert data["status"] == "triage"
+    assert data["job_queue_status"] == "triage"
 
 
 def test_clear_unreachable_404s_for_missing_job(monkeypatch) -> None:

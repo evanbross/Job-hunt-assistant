@@ -247,7 +247,7 @@ def _drop_non_posting_urls(cur: Any) -> int:
 # Every jobs column _merge_into and the keep/worked-on rules read, plus the counts
 # they rank by. One copy, shared by the grouping pass and merge_worked_on_pair.
 _JOB_ROW_SELECT = """
-    SELECT j.id, j.user_id, j.url, j.company, j.company_normalized, j.status,
+    SELECT j.id, j.user_id, j.url, j.company, j.company_normalized, j.job_queue_status,
            j.skip_reason, j.skip_feedback, j.on_sheet, j.source,
            j.capture_label, j.sender_email, j.found_at, j.import_warnings,
            j.duplicate_of_id,
@@ -271,17 +271,17 @@ def _keep_rank(row: dict[str, Any]) -> tuple:
     """Higher sorts first: which row of a group holds the most of the user's work."""
     return (
         bool(row["on_sheet"]),
-        row["status"] == "applied",
+        row["job_queue_status"] == "applied",
         row["n_stages"] > 0,
         row["n_people"] > 0,
-        row["status"] != "skipped",
+        row["job_queue_status"] != "skipped",
         not is_auto_duplicate_skip(row),
         -row["id"],
     )
 
 
 def _worked_on(row: dict[str, Any]) -> bool:
-    return bool(row["on_sheet"]) or row["status"] == "applied" or row["n_people"] > 0
+    return bool(row["on_sheet"]) or row["job_queue_status"] == "applied" or row["n_people"] > 0
 
 
 def _same_company(row: dict[str, Any], kept: dict[str, Any]) -> bool:

@@ -93,12 +93,12 @@ function parsingReasonText(email: ScannedEmailRow): string {
 }
 
 function jobStatusBadge(job: ScannedEmailJob): BadgeInfo {
-  return JOB_STATUS_INFO[job.status || ""] || { label: job.status || "Unknown", cls: `badge-${statusTone(job.status || "")}` };
+  return JOB_STATUS_INFO[job.job_queue_status || ""] || { label: job.job_queue_status || "Unknown", cls: `badge-${statusTone(job.job_queue_status || "")}` };
 }
 
 function emailHasJobStatus(email: ScannedEmailRow, statuses: string[]): boolean {
   const childJobs = Array.isArray(email.jobs) ? email.jobs : [];
-  return childJobs.some((job) => statuses.includes(job.status || "")) || statuses.includes(email.job_status || "");
+  return childJobs.some((job) => statuses.includes(job.job_queue_status || "")) || statuses.includes(email.job_status || "");
 }
 
 interface GmailIndicator extends BadgeInfo {
@@ -346,7 +346,7 @@ function EmailDetailModal({ email, movingToScanned, onMoveToScanned, rescanning,
                 </div>
               </div>
               <div style={{ display: "flex", gap: "6px", alignItems: "center", flexShrink: 0 }}>
-                <StatusBadge status={job.status} />
+                <StatusBadge status={job.job_queue_status} />
                 {job.skip_reason && (
                   <StatusBadge status="skipped" label={skipReasonLabel(job.skip_reason)} tone="gray" />
                 )}

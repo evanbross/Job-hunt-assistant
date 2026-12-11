@@ -67,7 +67,7 @@ def test_export_includes_the_callers_own_job(client) -> None:
                 "job_title": "Engineer",
                 "url": "https://example.com/j",
                 "source": "email",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-01-01T12:00:00+00:00",
             },
         )
@@ -131,7 +131,7 @@ def test_export_is_scoped_to_the_caller_not_another_account(client) -> None:
                 "job_title": "X",
                 "url": "https://example.com/other",
                 "source": "email",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-01-01T12:00:00+00:00",
             },
         )

@@ -47,7 +47,7 @@ def attach_company_summaries(repos: dict[str, Any], user_id: int, jobs: list[dic
 
     statuses_by_key: dict[str, Counter[str]] = {}
     for entry in sheet_entries:
-        status = effective_application_status(entry["status"], stages_by_job_id[entry["id"]])
+        status = effective_application_status(entry["job_queue_status"], stages_by_job_id[entry["id"]])
         statuses_by_key.setdefault(entry["company_normalized"], Counter())[status] += 1
 
     for job in jobs:

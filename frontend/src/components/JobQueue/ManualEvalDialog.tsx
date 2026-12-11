@@ -59,7 +59,7 @@ export default function ManualEvalDialog({ submitting, result, alreadyTracked = 
   }, [submitting]);
 
   const score = result?.fit_score;
-  const status = result?.status;
+  const status = result?.job_queue_status;
   const scoreColor =
     score == null ? "var(--text-muted)"
     : score >= 70 ? "var(--green)"

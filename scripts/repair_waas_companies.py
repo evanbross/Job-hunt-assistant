@@ -82,7 +82,7 @@ def repair_companies(dry_run: bool) -> None:
 
         for job, cleaned in repairs:
             job_id = int(job["id"])
-            logger.info("job %d [%s]: %r -> %r", job_id, job.get("status"), job.get("company"), cleaned)
+            logger.info("job %d [%s]: %r -> %r", job_id, job.get("job_queue_status"), job.get("company"), cleaned)
             if dry_run:
                 continue
             repos["jobs"].update(_USER_ID, job_id, {"company": cleaned})
@@ -102,7 +102,7 @@ def refetch_missing_jds(dry_run: bool) -> None:
         candidates = [
             job
             for job in _waas_jobs(repos)
-            if job.get("status") in ACTIVE_JOB_STATUSES
+            if job.get("job_queue_status") in ACTIVE_JOB_STATUSES
             and not str(job.get(JobColumns.JOB_DESCRIPTION) or "").strip()
         ]
     logger.info("Found %d active Work at a Startup job(s) with no JD", len(candidates))
@@ -110,7 +110,7 @@ def refetch_missing_jds(dry_run: bool) -> None:
     counts = {"refreshed": 0, "to_queue": 0, "no_text": 0, "failed": 0}
     for i, job in enumerate(candidates, start=1):
         job_id = int(job["id"])
-        label = f"[{i}/{len(candidates)}] job {job_id} [{job.get('status')}] {job.get('company')} - {job.get('job_title')}"
+        label = f"[{i}/{len(candidates)}] job {job_id} [{job.get('job_queue_status')}] {job.get('company')} - {job.get('job_title')}"
         if dry_run:
             logger.info("%s: would re-fetch %s", label, job.get("url"))
             continue
@@ -127,7 +127,7 @@ def refetch_missing_jds(dry_run: bool) -> None:
             counts["no_text"] += 1
             continue
         counts["refreshed"] += 1
-        if updated.get("status") == "pending_review" and job.get("status") != "pending_review":
+        if updated.get("job_queue_status") == "pending_review" and job.get("job_queue_status") != "pending_review":
             counts["to_queue"] += 1
         logger.info(
             "%s: %d chars, fit %s -> %s, status -> %s",
@@ -135,7 +135,7 @@ def refetch_missing_jds(dry_run: bool) -> None:
             len(str(updated.get(JobColumns.JOB_DESCRIPTION) or "")),
             job.get("fit_score"),
             updated.get("fit_score"),
-            updated.get("status"),
+            updated.get("job_queue_status"),
         )
 
     logger.info(

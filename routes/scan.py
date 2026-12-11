@@ -842,7 +842,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                     or None,  # ai: claude-fable-5 | 2026-07-14
                     "fit_score": None,
                     "fit_reasoning": "",
-                    "status": status,
+                    "job_queue_status": status,
                     JobColumns.CERTAINTY_LEVEL: confidence,
                     JobColumns.CERTAINTY_REASON: parsed.get("certainty_reason", ""),
                     "duplicate_hint": duplicate_hint,
@@ -888,7 +888,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                         job_data["fit_score"] = score_result["score"]
                         job_data["fit_reasoning"] = score_result["reasoning"]
                         if score_result["score"] < 70:
-                            job_data["status"] = "triage"
+                            job_data["job_queue_status"] = "triage"
                             status = "triage"
                             outcome = "low fit score"
                             low_fit_score_jobs += 1
@@ -915,11 +915,11 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                 job_data["import_warnings"] = import_warnings_to_json(
                     import_warnings
                 )
-                if import_warnings and job_data["status"] not in (
+                if import_warnings and job_data["job_queue_status"] not in (
                     "possible_duplicate",
                     "skipped",
                 ):
-                    job_data["status"] = "triage"
+                    job_data["job_queue_status"] = "triage"
                     status = "triage"
                     if outcome not in (
                         "low fit score",
@@ -985,7 +985,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                         "job_title": parsed.get("job_title", ""),
                         "source": parsed.get("source", ""),
                         "url": parsed.get("url", ""),
-                        "status": status,
+                        "job_queue_status": status,
                         "outcome": outcome,
                         "fit_score": job_data.get("fit_score"),
                         "duplicate_hint": duplicate_hint,

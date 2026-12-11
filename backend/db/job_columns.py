@@ -43,7 +43,7 @@ class JobColumns:
     RAW_JD_SNIPPET = "raw_jd_snippet"
     FIT_SCORE = "fit_score"
     FIT_REASONING = "fit_reasoning"
-    STATUS = "status"
+    JOB_QUEUE_STATUS = "job_queue_status"
     CERTAINTY_LEVEL = "certainty_level"
     CERTAINTY_REASON = "certainty_reason"
     # ai: claude-sonnet-5 | 2026-11-28 — the posting's own date, not when we
@@ -123,7 +123,7 @@ class JobColumns:
             cls.URL,
             cls.SOURCE,
             cls.FIT_SCORE,
-            cls.STATUS,
+            cls.JOB_QUEUE_STATUS,
             cls.FOUND_AT,  # ai: claude-opus-5-5 | 2026-12-08 -- was DATE_FOUND
             cls.FOUND_AT_HAS_TIME,
         )
@@ -187,7 +187,7 @@ class JobColumns:
             cls.COMPANY_NORMALIZED,
             cls.JOB_TITLE,
             cls.URL,
-            cls.STATUS,
+            cls.JOB_QUEUE_STATUS,
             cls.SKIP_REASON,
             cls.SKIP_FEEDBACK,
             cls.ON_SHEET,
@@ -202,7 +202,7 @@ class JobColumns:
         return (
             cls.ID,
             cls.COMPANY,
-            cls.STATUS,
+            cls.JOB_QUEUE_STATUS,
             cls.SOURCE,
             cls.FOUND_AT,  # ai: claude-opus-5-5 | 2026-12-08 -- was DATE_FOUND
             cls.FOUND_AT_HAS_TIME,

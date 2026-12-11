@@ -16,7 +16,7 @@ from tests.identity_switch_sql import identity_switch_sql
 
 
 def test_simple_count_query_passes() -> None:
-    result = validate_select("SELECT COUNT(*) AS n FROM jobs WHERE status = 'triage'")
+    result = validate_select("SELECT COUNT(*) AS n FROM jobs WHERE job_queue_status = 'triage'")
     assert "SELECT COUNT(*) AS n FROM jobs" in result
     assert f"LIMIT {MAX_ROW_LIMIT + 1}" in result
 
@@ -30,12 +30,12 @@ def test_latest_application_stage_view_query_passes() -> None:
 
 
 def test_lower_function_is_allowed() -> None:
-    result = validate_select("SELECT LOWER(company) FROM jobs WHERE status = 'triage'")
+    result = validate_select("SELECT LOWER(company) FROM jobs WHERE job_queue_status = 'triage'")
     assert "LOWER" in result.upper()
 
 
 def test_explicit_small_limit_is_preserved_unchanged() -> None:
-    result = validate_select("SELECT id FROM jobs WHERE status = 'triage' LIMIT 10")
+    result = validate_select("SELECT id FROM jobs WHERE job_queue_status = 'triage' LIMIT 10")
     assert "LIMIT 10" in result
 
 
@@ -46,7 +46,7 @@ def test_explicit_oversized_limit_is_capped() -> None:
 
 
 def test_missing_limit_gets_capped_at_max_plus_one() -> None:
-    result = validate_select("SELECT id FROM jobs WHERE status = 'triage'")
+    result = validate_select("SELECT id FROM jobs WHERE job_queue_status = 'triage'")
     assert f"LIMIT {MAX_ROW_LIMIT + 1}" in result
 
 
@@ -110,9 +110,9 @@ def test_cte_is_rejected() -> None:
     [
         "INSERT INTO jobs (company) VALUES ('x')",
         "DELETE FROM jobs",
-        "UPDATE jobs SET status = 'x'",
+        "UPDATE jobs SET job_queue_status = 'x'",
         "DROP TABLE jobs",
-        "SELECT 1 FROM (UPDATE jobs SET status='x' RETURNING id) t",
+        "SELECT 1 FROM (UPDATE jobs SET job_queue_status='x' RETURNING id) t",
     ],
 )
 def test_write_and_ddl_statements_are_rejected(sql: str) -> None:

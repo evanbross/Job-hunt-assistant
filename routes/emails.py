@@ -161,7 +161,7 @@ def get_scanned_emails() -> ResponseReturnValue:
             e
             for e in emails
             if any(
-                job.get("status") in ("applied", "skipped")
+                job.get("job_queue_status") in ("applied", "skipped")
                 for job in e.get("jobs") or []
             )
             or e.get("job_status") in ("applied", "skipped")
@@ -171,7 +171,7 @@ def get_scanned_emails() -> ResponseReturnValue:
             e
             for e in emails
             if any(
-                job.get("status") in ("pending_review", "triage", "possible_duplicate")
+                job.get("job_queue_status") in ("pending_review", "triage", "possible_duplicate")
                 for job in e.get("jobs") or []
             )
             or e.get("job_status") in ("pending_review", "triage", "possible_duplicate")
@@ -399,7 +399,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
         existing_email_jobs: list[dict] = [
             job
             for job in all_jobs
-            if job.get("status") in _ACTIVE_RESCAN_STATUSES
+            if job.get("job_queue_status") in _ACTIVE_RESCAN_STATUSES
             and (
                 (job.get(JobColumns.DEDUP_KEY) or "") == email_id
                 or (job.get(JobColumns.DEDUP_KEY) or "").startswith(base_id + ":")
@@ -622,7 +622,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
             "job_description": jd_text or existing_description,
             "fit_score": None,
             "fit_reasoning": "",
-            "status": status,
+            "job_queue_status": status,
             JobColumns.CERTAINTY_LEVEL: confidence,
             JobColumns.CERTAINTY_REASON: parsed.get("certainty_reason", ""),
             "duplicate_hint": duplicate_hint,
@@ -653,7 +653,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
                 job_data["fit_score"] = result["score"]
                 job_data["fit_reasoning"] = result["reasoning"]
                 if result["score"] < 70:
-                    job_data["status"] = "triage"
+                    job_data["job_queue_status"] = "triage"
             except Exception as exc:
                 scoring_failed = True  # ai: claude-sonnet-5 | 2026-09-21
                 logger.warning("Scoring failed during rescan: %s", exc)
@@ -663,11 +663,11 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
         if scoring_failed:
             import_warnings.append(SCORING_FAILED_WARNING)
         job_data["import_warnings"] = import_warnings_to_json(import_warnings)
-        if import_warnings and job_data["status"] not in (
+        if import_warnings and job_data["job_queue_status"] not in (
             "possible_duplicate",
             "skipped",
         ):
-            job_data["status"] = "triage"
+            job_data["job_queue_status"] = "triage"
 
         jobs_to_write.append({"job_data": job_data, "matched_existing": matched_existing})
 

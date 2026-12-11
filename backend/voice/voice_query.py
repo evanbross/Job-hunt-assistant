@@ -37,17 +37,17 @@ _TAG_RE = re.compile(rf"<{_TAG}>(.*?)</{_TAG}>", re.DOTALL)
 # ai: claude-opus-5-5 | 2026-11-17 -- the stage keys come from the seed list; the
 # hand-typed copy here had fallen behind it (no recruiter or offer stages).
 _STAGE_STATUS_KEYS = ", ".join(key for key, *_ in SEED_STAGE_STATUSES)
-# ai: claude-opus-5-5 | 2026-12-10 -- jobs.status's values, from their seed list too.
+# ai: claude-opus-5-5 | 2026-12-10 -- jobs.job_queue_status's values, from their seed list too.
 _JOB_QUEUE_STATUSES = ", ".join(
     f"{key} ({description})" for key, _label, _sort_order, description in SEED_JOB_QUEUE_STATUSES
 )
 
 _SCHEMA_SUMMARY = f"""
 Tables/views you may query (read-only):
-- jobs(id, status, company, job_title, fit_score, url, source, found_at, on_sheet,
+- jobs(id, job_queue_status, company, job_title, fit_score, url, source, found_at, on_sheet,
   duplicate_hint, duplicate_of_id, skip_reason, salary_min, salary_max, industry_summary)
   found_at is a timestamptz: when the job was found.
-  status is one of: {_JOB_QUEUE_STATUSES}.
+  job_queue_status is one of: {_JOB_QUEUE_STATUSES}.
 - application_stages(id, job_id, status, date, notes, created_at) -- one row per
   application-stage transition. status is one of: {_STAGE_STATUS_KEYS}.
 - application_stage_statuses(key, label, sort_order, ghost_eligible, is_terminal) -- lookup
@@ -64,10 +64,10 @@ other than standard aggregates (COUNT, SUM, AVG, MIN, MAX) and date functions
 _FEW_SHOT = f"""
 Examples:
 Q: How many jobs are in triage?
-<{_TAG}>{{"type": "sql_query", "sql": "SELECT COUNT(*) AS n FROM jobs WHERE status = 'triage'"}}</{_TAG}>
+<{_TAG}>{{"type": "sql_query", "sql": "SELECT COUNT(*) AS n FROM jobs WHERE job_queue_status = 'triage'"}}</{_TAG}>
 
 Q: How many are waiting for review?
-<{_TAG}>{{"type": "sql_query", "sql": "SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending_review'"}}</{_TAG}>
+<{_TAG}>{{"type": "sql_query", "sql": "SELECT COUNT(*) AS n FROM jobs WHERE job_queue_status = 'pending_review'"}}</{_TAG}>
 
 Q: How many applications are already marked ghosted?
 <{_TAG}>{{"type": "sql_query", "sql": "SELECT COUNT(*) AS n FROM application_stages WHERE status = 'ghosted'"}}</{_TAG}>

@@ -72,7 +72,7 @@ class FakeMultiJobsRepo:
     ) -> dict[str, Any] | None:
         assert user_id == _TEST_USER_ID
         row = self.rows.get(job_id)
-        if row is None or row["status"] in excluded_statuses:
+        if row is None or row["job_queue_status"] in excluded_statuses:
             return None
         row.update(fields)
         return dict(row)
@@ -102,7 +102,7 @@ def test_dismiss_duplicate_resolves_when_two_jobs_fuzzy_match(
                 # jobs 2 and 3 — same seniority level, or the seniority gate would reject.
                 "job_title": "Principal SWE",
                 "url": "https://www.linkedin.com/jobs/view/1111111111/",
-                "status": "possible_duplicate",
+                "job_queue_status": "possible_duplicate",
                 "duplicate_of_id": 3,
                 "duplicate_hint": 'Possible duplicate of "Principal Software Engineer" at Workiva.',
                 "fit_score": 78,
@@ -113,7 +113,7 @@ def test_dismiss_duplicate_resolves_when_two_jobs_fuzzy_match(
                 "company": "Workiva",
                 "job_title": "Principal Software Engineer",
                 "url": "https://www.linkedin.com/jobs/view/2222222222/",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "duplicate_of_id": None,
                 "duplicate_hint": None,
                 "fit_score": 80,
@@ -124,7 +124,7 @@ def test_dismiss_duplicate_resolves_when_two_jobs_fuzzy_match(
                 "company": "Workiva",
                 "job_title": "Principal Software Engineer",
                 "url": "https://www.linkedin.com/jobs/view/3333333333/",
-                "status": "skipped",
+                "job_queue_status": "skipped",
                 "duplicate_of_id": 2,
                 "duplicate_hint": 'Already tracked as "Principal Software Engineer" at Workiva.',
                 "fit_score": None,
@@ -143,14 +143,14 @@ def test_dismiss_duplicate_resolves_when_two_jobs_fuzzy_match(
     first = client.post("/api/jobs/1/dismiss-duplicate")
     assert first.status_code == 200
     first_data = first.get_json()
-    assert first_data["status"] == "possible_duplicate"
+    assert first_data["job_queue_status"] == "possible_duplicate"
     assert first_data["duplicate_of_id"] == 2
     assert json.loads(first_data["dismissed_duplicate_ids"]) == [3]
 
     second = client.post("/api/jobs/1/dismiss-duplicate")
     assert second.status_code == 200
     second_data = second.get_json()
-    assert second_data["status"] == "pending_review"
+    assert second_data["job_queue_status"] == "pending_review"
     assert second_data["duplicate_of_id"] is None
     assert second_data["duplicate_hint"] is None
     assert json.loads(second_data["dismissed_duplicate_ids"]) == [2, 3]
@@ -185,7 +185,7 @@ class FakeRaceJobsRepo(FakeMultiJobsRepo):
             # Mutate the backing row itself (not a returned copy) so the
             # "concurrent apply" is visible both to this call's return
             # value and to the test's later assertion on jobs_repo.rows.
-            self.rows[job_id]["status"] = "applied"
+            self.rows[job_id]["job_queue_status"] = "applied"
         return super().update_if_status_not_in(user_id, job_id, fields, excluded_statuses)
 
 
@@ -203,7 +203,7 @@ def test_dismiss_duplicate_does_not_clobber_concurrent_apply(
                 "company": "Hatch",
                 "job_title": "Staff Backend Engineer",
                 "url": "https://www.linkedin.com/jobs/view/4437928307/",
-                "status": "possible_duplicate",
+                "job_queue_status": "possible_duplicate",
                 "duplicate_of_id": 2,
                 "duplicate_hint": 'Already tracked as "Staff Backend Engineer" at Hatch.',
                 "fit_score": 85,
@@ -214,7 +214,7 @@ def test_dismiss_duplicate_does_not_clobber_concurrent_apply(
                 "company": "Hatch",
                 "job_title": "Staff Backend Engineer",
                 "url": "https://www.linkedin.com/jobs/view/4437928307/?variant=2",
-                "status": "skipped",
+                "job_queue_status": "skipped",
                 "duplicate_of_id": 1,
                 "duplicate_hint": None,
                 "fit_score": None,
@@ -234,5 +234,5 @@ def test_dismiss_duplicate_does_not_clobber_concurrent_apply(
     response = client.post("/api/jobs/1/dismiss-duplicate")
 
     assert response.status_code == 200
-    assert response.get_json()["status"] == "applied"
-    assert jobs_repo.rows[1]["status"] == "applied"
+    assert response.get_json()["job_queue_status"] == "applied"
+    assert jobs_repo.rows[1]["job_queue_status"] == "applied"

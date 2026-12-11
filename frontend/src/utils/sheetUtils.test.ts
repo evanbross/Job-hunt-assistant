@@ -19,7 +19,7 @@ function row(id: number, companyNormalized: string, duplicateOfId: number | null
     id,
     company: companyNormalized,
     company_normalized: companyNormalized,
-    status: duplicateOfId ? "skipped" : "new",
+    job_queue_status: duplicateOfId ? "skipped" : "new",
     source: "",
     date: "",
     title: "Senior Software Engineer",

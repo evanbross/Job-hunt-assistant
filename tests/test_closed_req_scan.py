@@ -430,7 +430,7 @@ def _repos_as(user_id: int, dsn: str = "") -> dict:
 def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
     pg_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A job already on the Applications Sheet gets a req_closed stage, jobs.status untouched."""
+    """A job already on the Applications Sheet gets a req_closed stage, jobs.job_queue_status untouched."""
     repos, user_id = _fresh_repos(pg_dsn, monkeypatch)
     try:
         job_id = repos["jobs"].insert(
@@ -440,7 +440,7 @@ def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
                 "job_title": "Engineer",
                 "url": "https://www.linkedin.com/jobs/view/1/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "on_sheet": 1,  # ai: claude-fable-5 | 2026-07-14
             },
         )
@@ -458,7 +458,7 @@ def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
         repos["conn"].close()
 
     assert [s["status"] for s in stages] == ["req_closed"]
-    assert updated_job["status"] == "pending_review"
+    assert updated_job["job_queue_status"] == "pending_review"
 
 
 def test_record_closed_req_skips_queue_job_out_of_job_queue(
@@ -474,7 +474,7 @@ def test_record_closed_req_skips_queue_job_out_of_job_queue(
                 "job_title": "Engineer",
                 "url": "https://www.linkedin.com/jobs/view/2/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -497,7 +497,7 @@ def test_record_closed_req_skips_queue_job_out_of_job_queue(
 
     # GET /jobs (the Job Queue) filters strictly on status == "pending_review",
     # so leaving that status is what actually removes the job from the queue.
-    assert updated_job["status"] == "skipped"
+    assert updated_job["job_queue_status"] == "skipped"
     assert updated_job["skip_reason"] == "req_closed"
     assert [h["trigger"] for h in history] == ["req_closed_scan"]
 
@@ -515,7 +515,7 @@ def test_closed_req_candidates_excludes_already_skipped_queue_jobs(
                 "job_title": "Not A Fit",
                 "url": "https://www.linkedin.com/jobs/view/3/",
                 "source": "LinkedIn",
-                "status": "skipped",
+                "job_queue_status": "skipped",
                 "skip_reason": "not_a_fit",
             },
         )
@@ -526,7 +526,7 @@ def test_closed_req_candidates_excludes_already_skipped_queue_jobs(
                 "job_title": "Still Active",
                 "url": "https://www.linkedin.com/jobs/view/4/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -560,7 +560,7 @@ def test_run_req_closed_scan_prioritizes_never_checked_job_over_cap(
                     "job_title": f"Sheet Job {i}",
                     "url": f"https://www.linkedin.com/jobs/view/{100 + i}/",
                     "source": "LinkedIn",
-                    "status": "applied",
+                    "job_queue_status": "applied",
                     "on_sheet": 1,  # ai: claude-fable-5 | 2026-07-14
                 },
             )
@@ -588,7 +588,7 @@ def test_run_req_closed_scan_prioritizes_never_checked_job_over_cap(
                 "job_title": "Principal Software Engineer",
                 "url": "https://www.linkedin.com/jobs/view/1279/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -620,7 +620,7 @@ def test_run_req_closed_scan_scans_only_selected_platforms(
                 "job_title": "LinkedIn Job",
                 "url": "https://www.linkedin.com/jobs/view/9001/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["jobs"].insert(
@@ -630,7 +630,7 @@ def test_run_req_closed_scan_scans_only_selected_platforms(
                 "job_title": "Wellfound Job",
                 "url": wellfound_url,
                 "source": "Tampermonkey - Wellfound",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -662,7 +662,7 @@ def test_run_req_closed_scan_escalates_wellfound_bad_url_to_browser_check(
                 "job_title": "Staff Backend Engineer",
                 "url": "https://wellfound.com/jobs?job_listing_slug=4296010-staff-backend-engineer",
                 "source": "Tampermonkey - Wellfound",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "on_sheet": 1,  # ai: claude-fable-5 | 2026-07-14
             },
         )
@@ -704,7 +704,7 @@ def test_run_req_closed_scan_escalates_kforce_open_to_browser_check(
                 "job_title": "Senior Software Engineer",
                 "url": "https://www.kforce.com/find-work/search-jobs/#/detail/abc123/",
                 "source": "Kforce",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "on_sheet": 1,
             },
         )
@@ -750,7 +750,7 @@ def test_run_req_closed_scan_rechecks_entire_pool_in_one_run(
                         "job_title": f"Engineer {i}",
                         "url": f"https://www.linkedin.com/jobs/view/{500 + i}/",
                         "source": "LinkedIn",
-                        "status": "pending_review",
+                        "job_queue_status": "pending_review",
                     },
                 )
             )
@@ -771,7 +771,7 @@ def test_run_req_closed_scan_rechecks_entire_pool_in_one_run(
                 drain_repos["jobs"].update(
                     user_id,
                     closed_job_id,
-                    {"status": "skipped", "skip_reason": "req_closed"},
+                    {"job_queue_status": "skipped", "skip_reason": "req_closed"},
                 )
             queue_repo.mark_done_by_urls(user_id, [item["url"] for item in claimed])
             drain_repos["conn"].commit()
@@ -819,7 +819,7 @@ def test_run_req_closed_scan_sets_unreachable_since_on_direct_unreachable_result
                 "job_title": "Formal Verification Engineer",
                 "url": "https://jobgether.com/offer/unreachable-example",
                 "source": "Jobgether",
-                "status": "triage",
+                "job_queue_status": "triage",
             },
         )
         repos["conn"].commit()
@@ -832,7 +832,7 @@ def test_run_req_closed_scan_sets_unreachable_since_on_direct_unreachable_result
         repos["conn"].close()
 
     assert updated_job["unreachable_since"] is not None
-    assert updated_job["status"] == "triage"
+    assert updated_job["job_queue_status"] == "triage"
 
     check_repos = _repos_as(user_id)
     try:
@@ -858,7 +858,7 @@ def test_run_req_closed_scan_clears_unreachable_since_once_reachable_again(
                 "job_title": "Formal Verification Engineer",
                 "url": "https://jobgether.com/offer/now-reachable-example",
                 "source": "Jobgether",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "unreachable_since": "2026-08-01",
             },
         )
@@ -892,7 +892,7 @@ def test_run_req_closed_scan_sets_unreachable_since_when_browser_recheck_fails(
                 "job_title": "Founding AI Software Engineer",
                 "url": "https://wellfound.com/jobs?job_listing_slug=example-failed",
                 "source": "Wellfound",
-                "status": "possible_duplicate",
+                "job_queue_status": "possible_duplicate",
             },
         )
         repos["conn"].commit()
@@ -941,7 +941,7 @@ def test_run_req_closed_scan_stops_batching_when_extension_offline(
                     "job_title": f"Engineer {i}",
                     "url": f"https://www.linkedin.com/jobs/view/{700 + i}/",
                     "source": "LinkedIn",
-                    "status": "pending_review",
+                    "job_queue_status": "pending_review",
                 },
             )
         repos["conn"].commit()
@@ -1232,7 +1232,7 @@ def test_submit_closed_req_capture_marks_closed_job_from_authenticated_html(
                 "job_title": "Principal Software Engineer",
                 "url": "https://www.linkedin.com/jobs/view/6/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -1274,7 +1274,7 @@ def test_submit_closed_req_capture_marks_closed_job_from_authenticated_html(
     finally:
         repos["conn"].close()
 
-    assert updated_job["status"] == "skipped"
+    assert updated_job["job_queue_status"] == "skipped"
     assert updated_job["skip_reason"] == "req_closed"
     assert queue_rows[0]["status"] == "done"
 
@@ -1292,7 +1292,7 @@ def test_submit_closed_req_capture_leaves_open_job_untouched(
                 "job_title": "Engineer",
                 "url": "https://www.linkedin.com/jobs/view/7/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -1334,7 +1334,7 @@ def test_submit_closed_req_capture_leaves_open_job_untouched(
     finally:
         repos["conn"].close()
 
-    assert updated_job["status"] == "pending_review"
+    assert updated_job["job_queue_status"] == "pending_review"
     assert queue_rows[0]["status"] == "done"
 
 
@@ -1440,7 +1440,7 @@ def test_submit_closed_req_capture_cannot_touch_another_users_job(
                 "job_title": "Engineer",
                 "url": "https://www.linkedin.com/jobs/view/8/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
             },
         )
         repos["conn"].commit()
@@ -1465,5 +1465,5 @@ def test_submit_closed_req_capture_cannot_touch_another_users_job(
         untouched = repos["jobs"].get_by_id(owner_id, job_id)
     finally:
         repos["conn"].close()
-    assert untouched["status"] == "pending_review"
+    assert untouched["job_queue_status"] == "pending_review"
     assert untouched["skip_reason"] != "req_closed"

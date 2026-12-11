@@ -126,7 +126,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             known_jobs = [
                 j
                 for j in jobs_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
-                if j.get("status") not in ACTIVE_JOB_STATUSES
+                if j.get("job_queue_status") not in ACTIVE_JOB_STATUSES
             ]
             resume_row = resume_repo.get_latest(user_id)
             resume_text: str = resume_row["content"] if resume_row else ""
@@ -158,7 +158,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
                 message=f"Job {i + 1} of {total}: {label}",
             )
 
-            previous_status = str(job.get("status") or "")
+            previous_status = str(job.get("job_queue_status") or "")
             updates: dict[str, object] = {}
             score: int | None = None
 
@@ -191,12 +191,12 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             if duplicate_hint and is_near_certain_duplicate(tracking_source, match_scores):
                 updates["duplicate_hint"] = duplicate_hint
                 updates["duplicate_of_id"] = duplicate_of_id
-                updates["status"] = "skipped"
+                updates["job_queue_status"] = "skipped"
                 db_matches += 1
             elif duplicate_hint:
                 updates["duplicate_hint"] = duplicate_hint
                 updates["duplicate_of_id"] = duplicate_of_id
-                updates["status"] = "possible_duplicate"
+                updates["job_queue_status"] = "possible_duplicate"
                 db_matches += 1
             else:
                 updates["duplicate_hint"] = None
@@ -237,11 +237,11 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
                     score_for_status = None
 
             if tracked_status is None and score_for_status is not None:
-                updates["status"] = (
+                updates["job_queue_status"] = (
                     "pending_review" if score_for_status >= 70 else "triage"
                 )
 
-            if updates.get("status") and updates["status"] != previous_status:
+            if updates.get("job_queue_status") and updates["job_queue_status"] != previous_status:
                 status_changed += 1
 
             pending_updates.append((job["id"], updates))
@@ -261,7 +261,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
                 # outright and the non-status fields (score, dedup hints) are
                 # applied separately instead of silently dropping the status
                 # change and writing everything in one shot regardless.
-                if "status" in updates:
+                if "job_queue_status" in updates:
                     if (
                         jobs_repo.update_if_status_not_in(
                             user_id, job_id, updates, USER_COMMITTED_JOB_STATUSES
@@ -269,7 +269,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
                         is None
                     ):
                         non_status_updates = {
-                            k: v for k, v in updates.items() if k != "status"
+                            k: v for k, v in updates.items() if k != "job_queue_status"
                         }
                         if non_status_updates:
                             jobs_repo.update(user_id, job_id, non_status_updates)
@@ -576,7 +576,7 @@ def update_fit_classification(job_id: int) -> ResponseReturnValue:
         updates: dict[str, object] = {
             "fit_score": body.fit_score,
             "fit_reasoning": body.fit_reasoning[:2000],
-            "status": body.status,
+            "job_queue_status": body.status,
         }
         if body.status == "skipped":
             updates["skip_reason"] = "not_a_fit"
@@ -637,7 +637,7 @@ def re_evaluate_job_fit(job_id: int) -> ResponseReturnValue:
             "salary_min": result["salary_min"],
             "salary_max": result["salary_max"],
             "industry_summary": result["industry_summary"],
-            "status": "pending_review" if score >= 70 else "triage",
+            "job_queue_status": "pending_review" if score >= 70 else "triage",
             # ai: claude-sonnet-5 | 2026-09-21
             "import_warnings": remove_import_warning(
                 job.get("import_warnings"), SCORING_FAILED_WARNING
@@ -647,7 +647,7 @@ def re_evaluate_job_fit(job_id: int) -> ResponseReturnValue:
             user_id, job_id, fields, protected_statuses
         )
         if updated_job is None:
-            non_status_fields = {k: v for k, v in fields.items() if k != "status"}
+            non_status_fields = {k: v for k, v in fields.items() if k != "job_queue_status"}
             repos["jobs"].update(user_id, job_id, non_status_fields)
             updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()
@@ -712,7 +712,7 @@ def save_job_description(job_id: int) -> ResponseReturnValue:
             "salary_min": result["salary_min"],
             "salary_max": result["salary_max"],
             "industry_summary": result["industry_summary"],
-            "status": "pending_review" if score >= 70 else "triage",
+            "job_queue_status": "pending_review" if score >= 70 else "triage",
             # ai: claude-sonnet-5 | 2026-09-21
             "import_warnings": remove_import_warning(
                 job.get("import_warnings"), SCORING_FAILED_WARNING
@@ -722,7 +722,7 @@ def save_job_description(job_id: int) -> ResponseReturnValue:
             user_id, job_id, fields, protected_statuses
         )
         if updated_job is None:
-            non_status_fields = {k: v for k, v in fields.items() if k != "status"}
+            non_status_fields = {k: v for k, v in fields.items() if k != "job_queue_status"}
             repos["jobs"].update(user_id, job_id, non_status_fields)
             updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()

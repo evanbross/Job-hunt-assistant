@@ -45,7 +45,7 @@ def auto_duplicate_skip_feedback(duplicate_of_id: int | None, duplicate_hint: st
 def is_auto_duplicate_skip(job: dict) -> bool:
     """True when the app, not the user, skipped this job as a duplicate."""
     return (
-        job.get("status") == "skipped"
+        job.get("job_queue_status") == "skipped"
         and job.get("skip_reason") == "duplicate"
         and str(job.get("skip_feedback") or "").startswith(_AUTO_DUPLICATE_SKIP_FEEDBACK_PREFIX)
     )
@@ -115,7 +115,7 @@ def db_match_for_job(
         None,
     )
     if exact_match is not None:
-        tracked_status = (exact_match.get("status") or "").strip() or "Tracked"
+        tracked_status = (exact_match.get("job_queue_status") or "").strip() or "Tracked"
         duplicate_hint = (
             f"Already tracked as \"{exact_match.get('job_title') or job_title}\" "
             f"at {exact_match.get('company') or company} with status \"{tracked_status}\"."
@@ -152,7 +152,7 @@ def db_match_for_job(
         return None, None, None, None, None
 
     matched = dup["row"]  # ai: claude-opus-5-5 | 2026-10-29
-    tracked_status = (matched.get("status") or "Tracked").strip()
+    tracked_status = (matched.get("job_queue_status") or "Tracked").strip()
     duplicate_hint = (
         f"Possible duplicate of \"{dup['sheet_title']}\" "
         f"at {dup['sheet_company']} already tracked "

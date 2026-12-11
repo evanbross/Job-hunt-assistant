@@ -67,7 +67,7 @@ def _targets(all_jobs: list[dict[str, Any]], url_prefixes: list[str]) -> list[di
         for job in all_jobs
         if (
             job.get("duplicate_of_id") is not None
-            and (job.get("status") == "possible_duplicate" or is_auto_duplicate_skip(job))
+            and (job.get("job_queue_status") == "possible_duplicate" or is_auto_duplicate_skip(job))
         )
         or any(str(job.get("url") or "").startswith(prefix) for prefix in url_prefixes)
     ]
@@ -87,7 +87,7 @@ def _describe(plan: DuplicateRecheck, job: dict[str, Any], by_id: dict[int, dict
         kind = "newly flagged"
     else:
         kind = "re-pointed"
-    status = f"{job.get('status')} -> {plan.status}" if plan.status else f"{job.get('status')} (kept)"
+    status = f"{job.get('job_queue_status')} -> {plan.status}" if plan.status else f"{job.get('job_queue_status')} (kept)"
     return kind, f"{label(job)}  [{status}]  was {label(old)}  now {label(new)}"
 
 

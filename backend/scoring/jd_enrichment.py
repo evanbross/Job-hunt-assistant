@@ -143,7 +143,7 @@ class DescriptionRescore:
         jobs_repo.update(user_id, self.job_id, self.fields)
         if self.new_status is not None:
             jobs_repo.update_if_status_not_in(
-                user_id, self.job_id, {"status": self.new_status}, _RESCORE_KEEPS_STATUS
+                user_id, self.job_id, {"job_queue_status": self.new_status}, _RESCORE_KEEPS_STATUS
             )
 
 
@@ -190,7 +190,7 @@ def rescore_description(
         },
         # ai: claude-opus-5-5 | 2026-11-13 -- was its own {"skipped", "applied"}
         # copy, which let enrichment pull a possible_duplicate out of review.
-        new_status=status_after_rescore(str(job.get("status") or ""), score),
+        new_status=status_after_rescore(str(job.get("job_queue_status") or ""), score),
     )
 
 
@@ -242,7 +242,7 @@ def queue_tracking_link_jd_capture(
     no tracking-link warning, no http(s) URL to capture, or is skipped (nobody
     reads a skipped job's JD, and each capture opens a browser tab).
     """
-    if str(job.get("status") or "") == "skipped":
+    if str(job.get("job_queue_status") or "") == "skipped":
         return False
     if not has_import_warning(job.get(JobColumns.IMPORT_WARNINGS), TRACKING_LINK_JD_WARNING):
         return False
@@ -364,10 +364,10 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> dict[str, Any
                 JobColumns.CERTAINTY_REASON: None,
             },
         )
-        new_status = status_after_rescore(str(job.get("status") or ""), fit_score)
+        new_status = status_after_rescore(str(job.get("job_queue_status") or ""), fit_score)
         if new_status is not None:
             repos["jobs"].update_if_status_not_in(
-                user_id, job_id, {"status": new_status}, _RESCORE_KEEPS_STATUS
+                user_id, job_id, {"job_queue_status": new_status}, _RESCORE_KEEPS_STATUS
             )
         updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()

@@ -188,7 +188,7 @@ def _tracking_status_for_career_job(
 
     job_url = str(job.get("job_url") or "").strip()
     local_job = jobs_repo.get_by_url(user_id, job_url) if job_url else None
-    local_status = (local_job or {}).get("status")
+    local_status = (local_job or {}).get("job_queue_status")
 
     _DISMISSED = {"rejected", "skipped"}
     if (sheet_status and sheet_status.lower() in _DISMISSED) or (
@@ -816,7 +816,7 @@ def run_career_site_scan_task(
                 )
 
                 local_job = local_job_by_url.get(current_job_url)
-                local_status = (local_job or {}).get("status")
+                local_status = (local_job or {}).get("job_queue_status")
 
                 _dismissed = {"rejected", "skipped"}
                 listing_filtered = False
@@ -990,7 +990,7 @@ def run_career_site_scan_task(
                         "raw_jd_snippet": str(job.get("job_text") or "")[:RAW_JD_SNIPPET_MAX_CHARS],  # ai: claude-opus-5-5 | 2026-10-30
                         "fit_score": match_score,
                         "fit_reasoning": match_reasoning,
-                        "status": queue_status,
+                        "job_queue_status": queue_status,
                         JobColumns.CERTAINTY_LEVEL: str(
                             job.get("confidence_level") or "low"
                         ),
@@ -1009,9 +1009,9 @@ def run_career_site_scan_task(
                     )
                     if (
                         import_warnings
-                        and promote_job_dict["status"] != "possible_duplicate"
+                        and promote_job_dict["job_queue_status"] != "possible_duplicate"
                     ):
-                        promote_job_dict["status"] = "triage"
+                        promote_job_dict["job_queue_status"] = "triage"
                     known_jobs.append(promote_job_dict)
 
                 # ai: claude-opus-5-5 | 2026-11-19 -- a richer description for a job
@@ -1093,7 +1093,7 @@ def run_career_site_scan_task(
                                 promote_job_dict["job_title"],
                                 promote_job_dict["company"],
                                 promote_job_dict["fit_score"],
-                                promote_job_dict["status"],
+                                promote_job_dict["job_queue_status"],
                             )
                         except DuplicateJobUrlError:
                             # ai: claude-sonnet-5 | 2026-08-12

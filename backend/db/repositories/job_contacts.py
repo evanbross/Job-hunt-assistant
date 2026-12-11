@@ -87,12 +87,12 @@ class PostgresJobContactRepository(_BaseRepo):
 
     def list_for_contact(self, user_id: int, contact_id: int) -> list[dict[str, Any]]:
         """The jobs a contact is attached to, newest first, each with its latest
-        stage (NULL when it has none yet) and jobs.status -- callers combine the two
+        stage (NULL when it has none yet) and jobs.job_queue_status -- callers combine the two
         with effective_application_status(), the one place that rule lives."""
         cur = self._execute(
             """
             SELECT j.id AS job_id, j.company, j.job_title, j.origin, jc.role, jc.is_primary,
-                   l.latest_status AS latest_stage_status, j.status AS job_status
+                   l.latest_status AS latest_stage_status, j.job_queue_status AS job_status
             FROM job_contacts jc
             JOIN jobs j ON j.id = jc.job_id AND j.user_id = jc.user_id
             LEFT JOIN latest_application_stage l ON l.job_id = j.id

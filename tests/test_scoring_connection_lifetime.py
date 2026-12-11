@@ -90,7 +90,7 @@ def tracked(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
             user_id,
             {
                 "dedup_key": "tracked", "company": "Acme", "job_title": "Staff Engineer",
-                "url": _TRACKED_URL, "source": "Greenhouse", "status": "pending_review",
+                "url": _TRACKED_URL, "source": "Greenhouse", "job_queue_status": "pending_review",
                 "found_at": "2026-11-01T12:00:00+00:00", "job_description": _STORED_JD,
             },
         )
@@ -206,7 +206,7 @@ def test_a_richer_possible_duplicate_is_saved_for_review_and_never_overwrites_th
         original_before["fit_score"],
     )
     [duplicate] = jobs.values()
-    assert (duplicate["url"], duplicate["status"], duplicate["duplicate_of_id"]) == (
+    assert (duplicate["url"], duplicate["job_queue_status"], duplicate["duplicate_of_id"]) == (
         _NEW_URL,
         "possible_duplicate",
         job_id,
@@ -245,7 +245,7 @@ def test_approving_an_unscored_job_scores_it_with_no_connection_open(
         job_id = repos["jobs"].insert(
             user_id,
             {"dedup_key": "unscored", "company": "Acme", "job_title": "Backend Engineer",
-             "url": "https://boards.example/acme/2", "source": "Greenhouse", "status": "triage",
+             "url": "https://boards.example/acme/2", "source": "Greenhouse", "job_queue_status": "triage",
              "raw_jd_snippet": None},
         )
         repos["conn"].commit()
@@ -259,7 +259,7 @@ def test_approving_an_unscored_job_scores_it_with_no_connection_open(
     assert response.status_code == 200
     assert seen == [0]
     [job] = [j for j in _jobs(pg_dsn, user_id) if j["id"] == job_id]
-    assert (job["status"], job["fit_score"]) == ("pending_review", 77)
+    assert (job["job_queue_status"], job["fit_score"]) == ("pending_review", 77)
 
 
 def test_re_evaluating_career_results_scores_with_no_connection_open(

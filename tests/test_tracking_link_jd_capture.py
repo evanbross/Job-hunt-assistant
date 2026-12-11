@@ -147,7 +147,7 @@ def _insert_job(pg_dsn: str, user_id: int, **fields: object) -> int:
         "company": "Netflix",
         "job_title": "Software Engineer 5 - TV (Ads)",
         "source": "Wellfound",
-        "status": "triage",
+        "job_queue_status": "triage",
         "found_at": "2026-11-17T12:00:00+00:00",
         "raw_jd_snippet": _TRACKING_BODY,
         "certainty_level": "low",
@@ -222,7 +222,7 @@ def test_email_rescan_leaves_the_emails_own_skipped_row_alone_instead_of_re_addi
     user_id: int, pg_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     skipped_id = _insert_job(
-        pg_dsn, user_id, dedup_key="msg-1", url="", status="skipped", skip_reason="duplicate",
+        pg_dsn, user_id, dedup_key="msg-1", url="", job_queue_status="skipped", skip_reason="duplicate",
         company="Deepgram", job_title="Staff Software Engineer, Console",
         import_warnings='["non_posting_url", "jd_body_is_tracking_link"]',
     )
@@ -235,7 +235,7 @@ def test_email_rescan_leaves_the_emails_own_skipped_row_alone_instead_of_re_addi
         assert "1 already tracked" in result["message"]
 
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
-    assert [(job["id"], job["status"], job["url"]) for job in jobs] == [(skipped_id, "skipped", "")]
+    assert [(job["id"], job["job_queue_status"], job["url"]) for job in jobs] == [(skipped_id, "skipped", "")]
     assert queue == []
 
 
@@ -384,7 +384,7 @@ def test_import_repair_does_not_queue_a_capture_for_a_skipped_job(
     user_id: int, pg_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _insert_job(
-        pg_dsn, user_id, dedup_key="msg-1", url=_POSTING_URL, status="skipped",
+        pg_dsn, user_id, dedup_key="msg-1", url=_POSTING_URL, job_queue_status="skipped",
         skip_reason="duplicate", import_warnings=_TRACKING_WARNINGS,
     )
     monkeypatch.setattr(jobs_route, "_write_repair_findings_doc", lambda *a, **k: None)

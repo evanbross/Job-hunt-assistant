@@ -50,7 +50,7 @@ def _manual_contact(conn: Any, user_id: int, name: str, company: str = "Agency C
 
 
 def _job(conn: Any, user_id: int, **fields: Any) -> int:
-    row = {"company": "Client Co", "job_title": "Engineer", "status": "applied", "on_sheet": 1}
+    row = {"company": "Client Co", "job_title": "Engineer", "job_queue_status": "applied", "on_sheet": 1}
     row.update(fields)
     return PostgresJobRepository(conn).insert(user_id, row)
 
@@ -202,7 +202,7 @@ def test_list_leads_shows_recruiter_and_linked_jobs_with_latest_stage(pg_dsn: st
         recruiter_lead = _job(conn, user_id, origin="recruiter_contact", next_follow_up="2026-11-20")
         linked_scraped = _job(conn, user_id, company="Scraped Co", next_follow_up="2026-11-15")
         _job(conn, user_id, company="Plain Application")  # on the sheet, nobody attached
-        _job(conn, user_id, company="Queue Only", status="pending_review", on_sheet=0,
+        _job(conn, user_id, company="Queue Only", job_queue_status="pending_review", on_sheet=0,
              origin="recruiter_contact")
         PostgresJobContactRepository(conn).link(
             user_id, recruiter_lead, rita, role="agency_recruiter", is_primary=True, created_at=_TS
@@ -239,7 +239,7 @@ def test_get_lead_only_returns_the_users_tracked_jobs(pg_dsn: str) -> None:
     try:
         user_id = _new_user(conn)
         tracked = _job(conn, user_id, summary_html="<p>Summary</p>")
-        untracked = _job(conn, user_id, on_sheet=0, status="pending_review")
+        untracked = _job(conn, user_id, on_sheet=0, job_queue_status="pending_review")
         other_id = _new_user(conn, "lead-other@example.com")
         repo = PostgresLeadRepository(conn)
 

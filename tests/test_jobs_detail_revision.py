@@ -57,7 +57,7 @@ def seeded_job(pg_dsn: str) -> Any:
                 "job_title": "Software Engineer",
                 "url": "https://example.com/jobs/1",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "raw_jd_snippet": "short snippet",
                 "fit_score": 60,
                 "fit_reasoning": "No real description to judge from.",
@@ -102,7 +102,7 @@ def test_rescore_with_new_description_bumps_once_per_update(seeded_job: Any) -> 
 def test_list_only_and_unchanged_writes_leave_the_revision_alone(seeded_job: Any) -> None:
     conn, jobs, user_id, job_id = seeded_job
 
-    jobs.update(user_id, job_id, {"status": "triage", "fit_score": 61})
+    jobs.update(user_id, job_id, {"job_queue_status": "triage", "fit_score": 61})
     jobs.update(user_id, job_id, {"fit_reasoning": "No real description to judge from."})
     conn.commit()
 

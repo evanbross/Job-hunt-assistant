@@ -36,7 +36,7 @@ const COUNTS: JobQueueCounts = {
 };
 
 function job(id: number, status = "triage"): Job {
-  return { id, company: `Company ${id}`, job_title: "Engineer", status };
+  return { id, company: `Company ${id}`, job_title: "Engineer", job_queue_status: status };
 }
 
 function ok(body: unknown) {
@@ -262,7 +262,7 @@ describe("useJobQueueListing", () => {
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     act(() => bus.publish({ type: "update", job: job(1, "skipped") }));
-    expect(result.current.jobs.map((j) => [j.id, j.status])).toEqual([[1, "skipped"]]);
+    expect(result.current.jobs.map((j) => [j.id, j.job_queue_status])).toEqual([[1, "skipped"]]);
   });
 
   it("starts a new view empty instead of showing the old view's jobs", async () => {

@@ -199,7 +199,7 @@ def test_ingest_creates_pending_review_job_from_best_match() -> None:
     assert result.parsed_job_count == 2
     assert result.job["company"] == "Acme"
     assert result.job["job_title"] == "Senior Software Engineer"
-    assert result.job["status"] == "pending_review"
+    assert result.job["job_queue_status"] == "pending_review"
     assert result.job["fit_score"] == 88
     assert result.job["source"] == "Greenhouse"
 
@@ -267,7 +267,7 @@ def test_ingest_uses_manual_overrides_when_parser_is_incomplete() -> None:
 
     assert result.job["company"] == "Acme"
     assert result.job["job_title"] == "Senior Platform Engineer"
-    assert result.job["status"] == "pending_review"
+    assert result.job["job_queue_status"] == "pending_review"
 
 
 # ai: claude-opus-5-5 | 2026-11-19
@@ -392,7 +392,7 @@ def test_ingest_marks_possible_duplicate_when_sheet_match_exists() -> None:
 
     result = service.ingest("Pasted listing text")
 
-    assert result.job["status"] == "possible_duplicate"
+    assert result.job["job_queue_status"] == "possible_duplicate"
     assert "Possible duplicate" in result.job["duplicate_hint"]
     assert result.job["duplicate_of_id"] == existing_id  # what run_import_task now relies on
 
@@ -556,7 +556,7 @@ def test_ingest_from_public_job_url_without_pasted_text() -> None:
     assert result.job["job_title"] == "Principal Engineer"
     assert result.job["source"] == "Greenhouse"
     assert result.job["url"] == "https://job-boards.greenhouse.io/acme/jobs/12345"
-    assert result.job["status"] == "pending_review"
+    assert result.job["job_queue_status"] == "pending_review"
 
 
 def test_ingest_rejects_empty_text() -> None:
@@ -726,7 +726,7 @@ def test_ingest_returns_the_tracked_job_for_the_same_posting_without_inserting()
     job_repo = StubJobRepo()
     tracked_id = job_repo.insert(
         _TEST_USER_ID,
-        {"company": "Acme", "job_title": "Staff Engineer", "url": "https://www.linkedin.com/jobs/view/4455555555/", "status": "applied"},
+        {"company": "Acme", "job_title": "Staff Engineer", "url": "https://www.linkedin.com/jobs/view/4455555555/", "job_queue_status": "applied"},
     )
     captured_url = "https://www.linkedin.com/jobs/view/4455555555/?trackingId=abc"
     service = IngestHarness(

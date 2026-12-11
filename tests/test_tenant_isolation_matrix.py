@@ -48,7 +48,7 @@ _SEQUENCE = itertools.count(1)  # unique keys, since the owner-control phase re-
 # Tables that are legitimately shared or are the tenant table itself.
 # schema_state: one row recording which code last migrated the database (backend/db/schema_version.py).
 # registration_invites: emails invited to register, read before any account exists (plan 4.6).
-# job_queue_statuses: jobs.status's catalog, reference data like application_stage_statuses.
+# job_queue_statuses: jobs.job_queue_status's catalog, reference data like application_stage_statuses.
 _NOT_TENANT_SCOPED = frozenset(
     {
         "application_stage_statuses", "backup_runs", "job_queue_statuses", "registration_invites",
@@ -318,7 +318,7 @@ class Tenants:
                     "job_title": f"{_MARKER} Engineer",
                     "url": f"https://example.com/{_MARKER}-{next(_SEQUENCE)}",
                     "source": "email",
-                    "status": "pending_review",
+                    "job_queue_status": "pending_review",
                     "found_at": "2026-09-26T12:00:00+00:00",
                 },
             )
@@ -329,7 +329,7 @@ class Tenants:
                 {
                     "company": f"{_MARKER} Client",
                     "job_title": f"{_MARKER} Lead",
-                    "status": "applied",
+                    "job_queue_status": "applied",
                     "on_sheet": 1,
                     "origin": "recruiter_contact",
                     "found_at": "2026-09-26T12:00:00+00:00",

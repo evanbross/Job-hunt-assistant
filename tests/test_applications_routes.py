@@ -108,7 +108,7 @@ def test_add_application_row_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert response.status_code == 201
     assert jobs_repo.inserted["company"] == "Acme"
-    assert jobs_repo.inserted["status"] == "applied"
+    assert jobs_repo.inserted["job_queue_status"] == "applied"
 
 
 def test_add_application_row_rejects_missing_company_and_title(
@@ -208,7 +208,7 @@ def test_add_application_row_rejects_a_date_that_is_not_a_calendar_date(
 
 # ai: claude-opus-5-5 | 2026-12-10 -- the edit form used to send back the row's
 # Status and Date cells (the latest stage's), and the PUT wrote them into
-# jobs.status and found_at. Stages own application status; found_at changes only
+# jobs.job_queue_status and found_at. Stages own application status; found_at changes only
 # through an explicit found_date.
 def test_update_application_row_ignores_the_stage_status_and_date_an_old_form_sends(
     monkeypatch: pytest.MonkeyPatch,
@@ -253,7 +253,7 @@ def test_update_application_row_rejects_a_found_date_that_is_not_a_calendar_date
 
 
 # ai: claude-opus-5-5 | 2026-12-10 -- the add form's status is the first stage;
-# jobs.status (the queue lifecycle) is always "applied" for a sheet row.
+# jobs.job_queue_status (the queue lifecycle) is always "applied" for a sheet row.
 def test_add_application_row_records_the_chosen_status_as_the_first_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -264,7 +264,7 @@ def test_add_application_row_records_the_chosen_status_as_the_first_stage(
     response = app.test_client().post("/api/applications", json={"company": "Acme", "status": "Recruiter Screen"})
 
     assert response.status_code == 201
-    assert jobs_repo.inserted["status"] == "applied"
+    assert jobs_repo.inserted["job_queue_status"] == "applied"
     assert stages_repo.inserted["status"] == "recruiter_screen"
 
 

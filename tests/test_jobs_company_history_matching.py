@@ -51,11 +51,11 @@ def test_get_by_company_matches_across_corporate_suffix(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        repo.insert(user_id, {"company": "Seeq", "job_title": "Backend Engineer", "status": "applied"})
-        repo.insert(user_id, {"company": "Seeq", "job_title": "Frontend Engineer", "status": "triage"})
+        repo.insert(user_id, {"company": "Seeq", "job_title": "Backend Engineer", "job_queue_status": "applied"})
+        repo.insert(user_id, {"company": "Seeq", "job_title": "Frontend Engineer", "job_queue_status": "triage"})
         repo.insert(
             user_id,
-            {"company": "Seeq Corporation", "job_title": "Staff Engineer", "status": "pending_review"},
+            {"company": "Seeq Corporation", "job_title": "Staff Engineer", "job_queue_status": "pending_review"},
         )
         conn.commit()
 
@@ -83,7 +83,7 @@ def test_get_by_company_matches_through_a_user_declared_alias(pg_dsn: str) -> No
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
         aliases = PostgresCompanyAliasRepository(conn)
-        repo.insert(user_id, {"company": "Block", "job_title": "Payments Engineer", "status": "applied"})
+        repo.insert(user_id, {"company": "Block", "job_title": "Payments Engineer", "job_queue_status": "applied"})
         conn.commit()
         aliases.upsert(user_id, alias_company="Cash App", canonical_company="Block")
         conn.commit()
@@ -102,12 +102,12 @@ def test_count_by_company_groups_across_corporate_suffix(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        repo.insert(user_id, {"company": "Seeq", "job_title": "Backend Engineer", "status": "applied"})
+        repo.insert(user_id, {"company": "Seeq", "job_title": "Backend Engineer", "job_queue_status": "applied"})
         repo.insert(
             user_id,
-            {"company": "Seeq Corporation", "job_title": "Staff Engineer", "status": "pending_review"},
+            {"company": "Seeq Corporation", "job_title": "Staff Engineer", "job_queue_status": "pending_review"},
         )
-        repo.insert(user_id, {"company": "Acme Inc", "job_title": "Solo Role", "status": "triage"})
+        repo.insert(user_id, {"company": "Acme Inc", "job_title": "Solo Role", "job_queue_status": "triage"})
         conn.commit()
 
         counts = repo.count_by_company(user_id, ["seeq", "acme", "nobody"])  # ai: claude-opus-5-5 | 2026-10-24
@@ -123,8 +123,8 @@ def test_get_outreach_company_relevance_uses_latest_stage_view_schema(pg_dsn: st
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        repo.insert(user_id, {"company": "Acme", "job_title": "Active", "status": "triage"})
-        repo.insert(user_id, {"company": "Seeq", "job_title": "Past", "status": "applied"})
+        repo.insert(user_id, {"company": "Acme", "job_title": "Active", "job_queue_status": "triage"})
+        repo.insert(user_id, {"company": "Seeq", "job_title": "Past", "job_queue_status": "applied"})
         conn.commit()
 
         relevance = repo.get_outreach_company_relevance(
@@ -159,13 +159,13 @@ def test_get_outreach_company_relevance_through_the_latest_stage_view_and_tenant
         stages_repo = PostgresApplicationStageRepository(conn)
 
         # Active via job.status alone -- no stage history needed.
-        repo.insert(owner_id, {"company": "Delta", "job_title": "Via Status", "status": "triage"})
+        repo.insert(owner_id, {"company": "Delta", "job_title": "Via Status", "job_queue_status": "triage"})
 
         # Active via a NON-terminal stage, even though job.status itself
         # isn't in active_statuses -- this is the join the narrower test
         # above never exercises (its one non-active job has no stages at all).
         active_via_stage_id = repo.insert(
-            owner_id, {"company": "Acme", "job_title": "Via Stage", "status": "applied"}
+            owner_id, {"company": "Acme", "job_title": "Via Stage", "job_queue_status": "applied"}
         )
         stages_repo.insert(
             owner_id, {"job_id": active_via_stage_id, "status": "hr_screen_done", "date": "2026-10-01"}
@@ -173,7 +173,7 @@ def test_get_outreach_company_relevance_through_the_latest_stage_view_and_tenant
 
         # NOT active: job.status isn't active AND its latest stage is terminal.
         terminal_id = repo.insert(
-            owner_id, {"company": "Beta", "job_title": "Terminal Stage", "status": "applied"}
+            owner_id, {"company": "Beta", "job_title": "Terminal Stage", "job_queue_status": "applied"}
         )
         stages_repo.insert(
             owner_id, {"job_id": terminal_id, "status": "rejected", "date": "2026-10-01"}
@@ -181,7 +181,7 @@ def test_get_outreach_company_relevance_through_the_latest_stage_view_and_tenant
 
         # NOT active: job.status isn't active and there is no stage history
         # at all (latest.latest_status IS NULL) -- the "missing-stage" case.
-        repo.insert(owner_id, {"company": "Gamma", "job_title": "No Stage", "status": "applied"})
+        repo.insert(owner_id, {"company": "Gamma", "job_title": "No Stage", "job_queue_status": "applied"})
         conn.commit()
 
         relevance = repo.get_outreach_company_relevance(
@@ -203,7 +203,7 @@ def test_get_outreach_company_relevance_through_the_latest_stage_view_and_tenant
         set_current_user(conn.cursor(), other_id)
         conn.commit()
         other_repo = PostgresJobRepository(conn)
-        other_repo.insert(other_id, {"company": "Acme", "job_title": "Other Tenant", "status": "applied"})
+        other_repo.insert(other_id, {"company": "Acme", "job_title": "Other Tenant", "job_queue_status": "applied"})
         conn.commit()
 
         other_relevance = other_repo.get_outreach_company_relevance(
@@ -229,7 +229,7 @@ def test_migration_backfills_company_normalized_for_legacy_rows(pg_dsn: str) -> 
         user_id = _make_user(conn)
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO jobs (user_id, company, job_title, status)"
+            "INSERT INTO jobs (user_id, company, job_title, job_queue_status)"
             " VALUES (%s, %s, %s, %s) RETURNING id",
             (user_id, "Seeq Corporation", "Legacy Row", "triage"),
         )

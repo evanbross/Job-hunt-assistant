@@ -54,10 +54,10 @@ def test_match_does_not_overwrite_applied_status(pg_dsn: str) -> None:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
         candidate_id = repo.insert(
-            user_id, {"company": _COMPANY, "job_title": _TITLE, "status": "pending_review"}
+            user_id, {"company": _COMPANY, "job_title": _TITLE, "job_queue_status": "pending_review"}
         )
         fixed_job_id = repo.insert(
-            user_id, {"company": _COMPANY, "job_title": _TITLE, "status": "applied"}
+            user_id, {"company": _COMPANY, "job_title": _TITLE, "job_queue_status": "applied"}
         )
         conn.commit()
 
@@ -69,7 +69,7 @@ def test_match_does_not_overwrite_applied_status(pg_dsn: str) -> None:
 
         assert found is True
         updated = repo.get_by_id(user_id, fixed_job_id)
-        assert updated["status"] == "applied"
+        assert updated["job_queue_status"] == "applied"
         # Pointer fields are still written -- they're descriptive, not progress.
         assert updated["duplicate_of_id"] == candidate_id
         assert updated["duplicate_hint"]
@@ -83,10 +83,10 @@ def test_match_sets_possible_duplicate_when_unacted(pg_dsn: str) -> None:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
         candidate_id = repo.insert(
-            user_id, {"company": _COMPANY, "job_title": _TITLE, "status": "pending_review"}
+            user_id, {"company": _COMPANY, "job_title": _TITLE, "job_queue_status": "pending_review"}
         )
         fixed_job_id = repo.insert(
-            user_id, {"company": _COMPANY, "job_title": _TITLE, "status": "triage"}
+            user_id, {"company": _COMPANY, "job_title": _TITLE, "job_queue_status": "triage"}
         )
         conn.commit()
 
@@ -96,7 +96,7 @@ def test_match_sets_possible_duplicate_when_unacted(pg_dsn: str) -> None:
 
         assert found is True
         updated = repo.get_by_id(user_id, fixed_job_id)
-        assert updated["status"] == "possible_duplicate"
+        assert updated["job_queue_status"] == "possible_duplicate"
         assert updated["duplicate_of_id"] == candidate_id
     finally:
         conn.close()
@@ -111,24 +111,24 @@ def test_match_does_not_overwrite_a_concurrent_apply(pg_dsn: str) -> None:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
         candidate_id = repo.insert(
-            user_id, {"company": _COMPANY, "job_title": _TITLE, "status": "pending_review"}
+            user_id, {"company": _COMPANY, "job_title": _TITLE, "job_queue_status": "pending_review"}
         )
         fixed_job_id = repo.insert(
-            user_id, {"company": _COMPANY, "job_title": _TITLE, "status": "possible_duplicate"}
+            user_id, {"company": _COMPANY, "job_title": _TITLE, "job_queue_status": "possible_duplicate"}
         )
         conn.commit()
 
         # Stale snapshot taken before the concurrent apply below.
         fixed_job = repo.get_by_id(user_id, fixed_job_id)
 
-        repo.update(user_id, fixed_job_id, {"status": "applied"})
+        repo.update(user_id, fixed_job_id, {"job_queue_status": "applied"})
         conn.commit()
 
         found = post_repair_duplicate_check(user_id, repo, fixed_job)
 
         assert found is True
         updated = repo.get_by_id(user_id, fixed_job_id)
-        assert updated["status"] == "applied"
+        assert updated["job_queue_status"] == "applied"
         assert updated["duplicate_of_id"] == candidate_id
     finally:
         conn.close()
@@ -145,16 +145,16 @@ def test_a_pair_the_user_dismissed_is_not_reflagged(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        candidate_id = _insert(repo, user_id, status="pending_review")
+        candidate_id = _insert(repo, user_id, job_queue_status="pending_review")
         fixed_job_id = _insert(
-            repo, user_id, status="triage", dismissed_duplicate_ids=json.dumps([candidate_id])
+            repo, user_id, job_queue_status="triage", dismissed_duplicate_ids=json.dumps([candidate_id])
         )
         conn.commit()
 
         found = post_repair_duplicate_check(user_id, repo, repo.get_by_id(user_id, fixed_job_id))
 
         assert found is False
-        assert repo.get_by_id(user_id, fixed_job_id)["status"] == "triage"
+        assert repo.get_by_id(user_id, fixed_job_id)["job_queue_status"] == "triage"
     finally:
         conn.close()
 
@@ -167,9 +167,9 @@ def test_an_auto_skip_whose_match_no_longer_holds_returns_to_triage(pg_dsn: str)
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        toast_id = _insert(repo, user_id, company="Toast", status="applied")
+        toast_id = _insert(repo, user_id, company="Toast", job_queue_status="applied")
         coast_id = _insert(
-            repo, user_id, company="Coast", status="skipped", skip_reason="duplicate",
+            repo, user_id, company="Coast", job_queue_status="skipped", skip_reason="duplicate",
             skip_feedback=auto_duplicate_skip_feedback(toast_id, "Possible duplicate"),
             duplicate_of_id=toast_id, duplicate_hint="Possible duplicate",
         )
@@ -179,7 +179,7 @@ def test_an_auto_skip_whose_match_no_longer_holds_returns_to_triage(pg_dsn: str)
 
         assert found is True
         coast = repo.get_by_id(user_id, coast_id)
-        assert (coast["status"], coast["skip_reason"], coast["skip_feedback"]) == ("triage", None, None)
+        assert (coast["job_queue_status"], coast["skip_reason"], coast["skip_feedback"]) == ("triage", None, None)
         assert coast["duplicate_of_id"] is None
     finally:
         conn.close()
@@ -191,9 +191,9 @@ def test_a_skip_the_user_made_is_kept_even_when_the_match_is_gone(pg_dsn: str) -
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        toast_id = _insert(repo, user_id, company="Toast", status="applied")
+        toast_id = _insert(repo, user_id, company="Toast", job_queue_status="applied")
         coast_id = _insert(
-            repo, user_id, company="Coast", status="skipped", skip_reason="duplicate",
+            repo, user_id, company="Coast", job_queue_status="skipped", skip_reason="duplicate",
             skip_feedback="Same role I saw last week", duplicate_of_id=toast_id,
         )
         conn.commit()
@@ -201,7 +201,7 @@ def test_a_skip_the_user_made_is_kept_even_when_the_match_is_gone(pg_dsn: str) -
         post_repair_duplicate_check(user_id, repo, repo.get_by_id(user_id, coast_id))
 
         coast = repo.get_by_id(user_id, coast_id)
-        assert (coast["status"], coast["skip_feedback"]) == ("skipped", "Same role I saw last week")
+        assert (coast["job_queue_status"], coast["skip_feedback"]) == ("skipped", "Same role I saw last week")
         assert coast["duplicate_of_id"] is None
     finally:
         conn.close()
@@ -213,8 +213,8 @@ def test_an_unchanged_link_plans_nothing(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        candidate_id = _insert(repo, user_id, status="pending_review")
-        job_id = _insert(repo, user_id, status="possible_duplicate", duplicate_of_id=candidate_id)
+        candidate_id = _insert(repo, user_id, job_queue_status="pending_review")
+        job_id = _insert(repo, user_id, job_queue_status="possible_duplicate", duplicate_of_id=candidate_id)
         conn.commit()
 
         plan = plan_duplicate_recheck(repo.get_by_id(user_id, job_id), repo.get_all_ordered(user_id))
@@ -233,9 +233,9 @@ def test_a_link_to_one_copy_of_a_reposted_job_is_kept(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        first_id = _insert(repo, user_id, status="applied")
-        _insert(repo, user_id, status="pending_review")  # a later copy
-        job_id = _insert(repo, user_id, status="possible_duplicate", duplicate_of_id=first_id)
+        first_id = _insert(repo, user_id, job_queue_status="applied")
+        _insert(repo, user_id, job_queue_status="pending_review")  # a later copy
+        job_id = _insert(repo, user_id, job_queue_status="possible_duplicate", duplicate_of_id=first_id)
         conn.commit()
 
         plan = plan_duplicate_recheck(repo.get_by_id(user_id, job_id), repo.get_all_ordered(user_id))
@@ -251,10 +251,10 @@ def test_an_auto_skip_with_a_new_near_certain_match_stays_skipped(pg_dsn: str) -
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        toast_id = _insert(repo, user_id, company="Toast", status="applied")
-        coast_original_id = _insert(repo, user_id, company="Coast", status="applied")
+        toast_id = _insert(repo, user_id, company="Toast", job_queue_status="applied")
+        coast_original_id = _insert(repo, user_id, company="Coast", job_queue_status="applied")
         coast_id = _insert(
-            repo, user_id, company="Coast", status="skipped", skip_reason="duplicate",
+            repo, user_id, company="Coast", job_queue_status="skipped", skip_reason="duplicate",
             skip_feedback=auto_duplicate_skip_feedback(toast_id, "Possible duplicate"),
             duplicate_of_id=toast_id,
         )
@@ -263,7 +263,7 @@ def test_an_auto_skip_with_a_new_near_certain_match_stays_skipped(pg_dsn: str) -
         post_repair_duplicate_check(user_id, repo, repo.get_by_id(user_id, coast_id))
 
         coast = repo.get_by_id(user_id, coast_id)
-        assert (coast["status"], coast["duplicate_of_id"]) == ("skipped", coast_original_id)
+        assert (coast["job_queue_status"], coast["duplicate_of_id"]) == ("skipped", coast_original_id)
         assert f"job #{coast_original_id}" in coast["skip_feedback"]
     finally:
         conn.close()
@@ -277,9 +277,9 @@ def test_a_link_to_a_since_closed_original_is_kept(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        original_id = _insert(repo, user_id, status="skipped", skip_reason="req_closed")
+        original_id = _insert(repo, user_id, job_queue_status="skipped", skip_reason="req_closed")
         repost_id = _insert(
-            repo, user_id, status="skipped", skip_reason="duplicate",
+            repo, user_id, job_queue_status="skipped", skip_reason="duplicate",
             skip_feedback=auto_duplicate_skip_feedback(original_id, "Possible duplicate"),
             duplicate_of_id=original_id,
         )
@@ -300,8 +300,8 @@ def test_only_the_newer_of_a_pair_is_flagged(pg_dsn: str) -> None:
     try:
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
-        older_id = _insert(repo, user_id, status="triage")
-        newer_id = _insert(repo, user_id, status="triage")
+        older_id = _insert(repo, user_id, job_queue_status="triage")
+        newer_id = _insert(repo, user_id, job_queue_status="triage")
         conn.commit()
 
         all_jobs = repo.get_all_ordered(user_id)

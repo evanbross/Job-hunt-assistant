@@ -185,7 +185,7 @@ class PostgresJobRepository(_BaseRepo):
         # its only caller was the old triage display route.
         placeholders = ", ".join(["%s"] * len(statuses))
         cur = self._execute(
-            f"SELECT * FROM jobs WHERE user_id = %s AND status IN ({placeholders})"
+            f"SELECT * FROM jobs WHERE user_id = %s AND job_queue_status IN ({placeholders})"
             " ORDER BY found_at DESC",
             [user_id, *statuses],
         )
@@ -284,7 +284,7 @@ class PostgresJobRepository(_BaseRepo):
             f"SELECT {COMPANY_GROUP_KEY_SQL} AS company_key,"
             f" mode() WITHIN GROUP (ORDER BY {COMPANY_GROUP_LABEL_SQL}) AS label,"
             " COUNT(*) AS total,"
-            f" COUNT(*) FILTER (WHERE status IN ({queue_statuses})) AS queue_count"
+            f" COUNT(*) FILTER (WHERE job_queue_status IN ({queue_statuses})) AS queue_count"
             f" FROM jobs WHERE {where} GROUP BY 1"
             f") company_groups{groups_where} ORDER BY {keyset_order_by_sql(keys)} LIMIT %s",
             [*params, *after_params, limit + 1],
@@ -297,7 +297,7 @@ class PostgresJobRepository(_BaseRepo):
         """Every job a batch re-fetch of *kind* runs over -- the same rows its
         button's count (count_queue) counts. Only the fields the batch needs."""
         cur = self._execute(
-            "SELECT id, company, job_title, fit_score, status, url FROM jobs"
+            "SELECT id, company, job_title, fit_score, job_queue_status, url FROM jobs"
             f" WHERE user_id = %s AND {REFRESH_CANDIDATE_SQL[kind]}"
             " ORDER BY found_at DESC, id DESC",
             (user_id,),
@@ -349,7 +349,7 @@ class PostgresJobRepository(_BaseRepo):
             f" (COALESCE({JobColumns.JOB_DESCRIPTION}, '') != ''"
             f"  OR COALESCE({JobColumns.RAW_JD_SNIPPET}, '') != '') AS has_description,"
             f" {cursor_columns_sql(keys)}"
-            f" FROM jobs WHERE user_id = %s AND status IN ({placeholders}){search_clause}{after_clause}"
+            f" FROM jobs WHERE user_id = %s AND job_queue_status IN ({placeholders}){search_clause}{after_clause}"
             f" ORDER BY {keyset_order_by_sql(keys)} LIMIT %s",
             [*params, limit + 1],  # one extra row tells has_more without a COUNT
         )
@@ -379,7 +379,7 @@ class PostgresJobRepository(_BaseRepo):
             FROM jobs
             WHERE user_id = %s
               AND (dedup_key = %s OR dedup_key LIKE %s)
-              AND status IN ({placeholders})
+              AND job_queue_status IN ({placeholders})
             """,
             [user_id, base_dedup_key, f"{base_dedup_key}:%", *statuses],
         )
@@ -464,7 +464,7 @@ class PostgresJobRepository(_BaseRepo):
             " WHERE dc.duplicate_of_id IS NOT NULL AND dc.depth < 10"
             "), closed_nodes AS ("
             " SELECT j.id,"
-            " (j.status = 'skipped' AND j.skip_reason = %s) AS self_closed,"
+            " (j.job_queue_status = 'skipped' AND j.skip_reason = %s) AS self_closed,"
             " EXISTS ("
             "  SELECT 1 FROM application_stages s"
             "  WHERE s.job_id = j.id AND s.user_id = j.user_id AND s.status = %s"
@@ -522,7 +522,7 @@ class PostgresJobRepository(_BaseRepo):
         "id",
         "company",
         "job_title",
-        "status",
+        "job_queue_status",
         "source",
         "url",
         "notes",
@@ -614,7 +614,7 @@ class PostgresJobRepository(_BaseRepo):
         if not company_keys:
             return []
         cur = self._execute(
-            "SELECT id, status, company_normalized FROM jobs"
+            "SELECT id, job_queue_status, company_normalized FROM jobs"
             " WHERE user_id = %s AND on_sheet = 1 AND company_normalized = ANY(%s)",
             (user_id, company_keys),
         )
@@ -629,7 +629,7 @@ class PostgresJobRepository(_BaseRepo):
             """
             SELECT j.company_normalized,
                    BOOL_OR(
-                       j.status = ANY(%s)
+                       j.job_queue_status = ANY(%s)
                        OR (
                            latest.latest_status IS NOT NULL
                            AND NOT (latest.latest_status = ANY(%s))
@@ -672,16 +672,16 @@ class PostgresJobRepository(_BaseRepo):
             SELECT
               COUNT(*) AS total,
               COUNT(CASE WHEN NOT (
-                  status = 'possible_duplicate'
-                  OR (status = 'skipped' AND skip_reason = 'duplicate')
+                  job_queue_status = 'possible_duplicate'
+                  OR (job_queue_status = 'skipped' AND skip_reason = 'duplicate')
               ) THEN 1 END) AS unique_jobs,
               COUNT(CASE WHEN
-                  status = 'possible_duplicate'
-                  OR (status = 'skipped' AND skip_reason = 'duplicate')
+                  job_queue_status = 'possible_duplicate'
+                  OR (job_queue_status = 'skipped' AND skip_reason = 'duplicate')
               THEN 1 END) AS duplicates,
-              COUNT(CASE WHEN status = 'applied' THEN 1 END) AS applied,
-              COUNT(CASE WHEN status = 'pending_review' THEN 1 END) AS in_queue,
-              COUNT(CASE WHEN status = 'triage' THEN 1 END) AS in_triage,
+              COUNT(CASE WHEN job_queue_status = 'applied' THEN 1 END) AS applied,
+              COUNT(CASE WHEN job_queue_status = 'pending_review' THEN 1 END) AS in_queue,
+              COUNT(CASE WHEN job_queue_status = 'triage' THEN 1 END) AS in_triage,
               (SELECT COUNT(DISTINCT job_id) FROM application_stages
                WHERE user_id = %s AND status IN ('rejected', 'job_filled')) AS rejected,
               (SELECT COUNT(DISTINCT job_id) FROM application_stages
@@ -808,7 +808,7 @@ class PostgresJobRepository(_BaseRepo):
         excluded = list(excluded_statuses)
         where_extra = ""
         if excluded:
-            where_extra = f" AND status NOT IN ({', '.join(['%s'] * len(excluded))})"
+            where_extra = f" AND job_queue_status NOT IN ({', '.join(['%s'] * len(excluded))})"
         cur = self._execute(
             f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s{where_extra}"
             " RETURNING *",
@@ -859,7 +859,7 @@ class PostgresJobRepository(_BaseRepo):
         included = list(included_statuses)
         where_extra = ""
         if included:
-            where_extra = f" AND status IN ({', '.join(['%s'] * len(included))})"
+            where_extra = f" AND job_queue_status IN ({', '.join(['%s'] * len(included))})"
         cur = self._execute(
             f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s{where_extra}"
             " RETURNING *",

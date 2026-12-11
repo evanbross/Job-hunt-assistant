@@ -26,13 +26,13 @@ class PostgresLeadRepository(_BaseRepo):
     def list_leads(self, user_id: int) -> list[dict[str, Any]]:
         """Every lead -- a tracked (on_sheet) job that came from a recruiter or has
         anyone attached to it -- open or closed. Each row carries its latest stage
-        (NULL when it has none) and jobs.status for effective_application_status(),
+        (NULL when it has none) and jobs.job_queue_status for effective_application_status(),
         its primary contact, when anything was last logged, and how many people are
         attached. Sorted by next follow-up (soonest first, none last), then newest."""
         cur = self._execute(
             f"""
             SELECT j.id, j.company, j.job_title, j.url, j.origin, j.next_follow_up,
-                   j.found_at, j.status AS job_status,
+                   j.found_at, j.job_queue_status AS job_status,
                    l.latest_status AS latest_stage_status,
                    l.latest_status_date AS latest_stage_date,
                    pc.id AS primary_contact_id,
@@ -68,7 +68,7 @@ class PostgresLeadRepository(_BaseRepo):
         it becomes a lead."""
         cur = self._execute(
             """
-            SELECT id, company, job_title, url, source, origin, status AS job_status,
+            SELECT id, company, job_title, url, source, origin, job_queue_status AS job_status,
                    found_at, next_follow_up, summary_html, job_description, notes
             FROM jobs
             WHERE id = %s AND user_id = %s AND on_sheet = 1

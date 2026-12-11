@@ -74,9 +74,9 @@ export function jobToHistoryRow(job: Job & { stages?: JobHistoryStage[] }): Appl
   // ai: claude-sonnet-5 | 2026-10-19
   // Prefer the server-computed effective_status (GET /jobs/by-company;
   // effective_application_status() in backend/utils/stage_status_normalization.py)
-  // over re-deriving it here -- re-deriving it was the bug: jobs.status can go
+  // over re-deriving it here -- re-deriving it was the bug: jobs.job_queue_status can go
   // stale (POST /applications/<job_id>/stages only inserts into
-  // application_stages, never touches jobs.status), and a second copy of the
+  // application_stages, never touches jobs.job_queue_status), and a second copy of the
   // "latest stage wins" formula in the frontend silently went missing that
   // rule's exceptions as the backend one evolved. Only the bare GET /jobs/<id>
   // reference-lookup path (useCompanyHistoryLookup.ts's missingIds fetch) lacks
@@ -90,12 +90,12 @@ export function jobToHistoryRow(job: Job & { stages?: JobHistoryStage[] }): Appl
   // uses), so the latestStage/job.status fallbacks below only matter for a
   // Job-shaped object built client-side with no backend round trip at all.
   const latestStage = stages.length > 0 ? stages[stages.length - 1] : null;
-  const status = job.effective_status ?? latestStage?.status ?? job.status;
+  const status = job.effective_status ?? latestStage?.status ?? job.job_queue_status;
   return {
     id: job.id,
     company: String(job.company || "").trim(),
     company_normalized: job.company_normalized ?? null,
-    status: String(status || "").trim(),
+    job_queue_status: String(status || "").trim(),
     source: String(job.source || "").trim(),
     date: jobFoundDateLabel(job).trim(), // ai: claude-opus-5-5 | 2026-12-08
     title: String(job.job_title || "").trim(),
@@ -190,7 +190,7 @@ export async function selectCompanyHistoryRows(
 // The Applications Sheet's Edit Row form. It has no status (a row's status is its
 // latest stage; change it with Add Stage) and its date is the job's own found
 // date, never the Date cell (the latest stage's date). The old form read those
-// two cells in and saved them back, which overwrote jobs.status and found_at.
+// two cells in and saved them back, which overwrote jobs.job_queue_status and found_at.
 export interface ApplicationRowEditForm extends UpdateApplicationRowBody {
   found_date: string;
 }

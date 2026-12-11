@@ -109,7 +109,7 @@ def _seed_job(user_id: int, *, dedup_key: str, url: str, title: str) -> int:
                 "job_title": title,
                 "url": url,
                 "source": "email",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-08-21T12:00:00+00:00",
             },
         )

@@ -91,7 +91,7 @@ def stale_job(pg_dsn: str) -> Any:
                 "job_title": "Full Stack Engineer Stf",
                 "url": "https://lockheedmartin.eightfold.ai/careers/job/996477730662",
                 "source": "Browser Extension - Eightfold",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "raw_jd_snippet": "Remote. Full Time. ## Basic Qualifications",
                 "capture_label": "Browser Extension streamed job listing",
                 "certainty_level": "low",

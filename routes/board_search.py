@@ -329,7 +329,7 @@ def run_board_search_task(self, user_id: int) -> dict:
                 "raw_jd_snippet": candidate["description"][:300],
                 "fit_score": fit_score,
                 "fit_reasoning": fit_reasoning,
-                "status": status,
+                "job_queue_status": status,
                 JobColumns.CERTAINTY_LEVEL: "high",
                 JobColumns.CERTAINTY_REASON: "Loaded from a job board search result.",
                 JobColumns.DATE_POSTED: candidate["date_posted"],
@@ -340,8 +340,8 @@ def run_board_search_task(self, user_id: int) -> dict:
             }
             job_data, import_warnings = normalize_and_validate(job_data)
             job_data["import_warnings"] = import_warnings_to_json(import_warnings)
-            if import_warnings and job_data.get("status") != "possible_duplicate":
-                job_data["status"] = "triage"
+            if import_warnings and job_data.get("job_queue_status") != "possible_duplicate":
+                job_data["job_queue_status"] = "triage"
             to_insert.append(job_data)
 
             progress = 40 + int((idx + 1) / total * 55)

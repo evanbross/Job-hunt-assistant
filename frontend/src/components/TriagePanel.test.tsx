@@ -138,7 +138,7 @@ const duplicateNoop = {
 describe.each([
   [
     "DuplicateCard",
-    (job: Job) => render(<DuplicateCard job={{ ...job, status: "possible_duplicate" }} {...duplicateNoop} />),
+    (job: Job) => render(<DuplicateCard job={{ ...job, job_queue_status: "possible_duplicate" }} {...duplicateNoop} />),
   ],
   ["TriageCard", (job: Job) => render(<TriageCard job={job} {...noop} />)],
 ])("%s posted date", (_name, renderCard) => {
@@ -164,7 +164,7 @@ function openCardMenu(jobId: number): HTMLElement {
 }
 
 describe.each([
-  ["DuplicateCard", () => render(<DuplicateCard job={baseJob({ status: "possible_duplicate" })} {...duplicateNoop} />)],
+  ["DuplicateCard", () => render(<DuplicateCard job={baseJob({ job_queue_status: "possible_duplicate" })} {...duplicateNoop} />)],
   ["TriageCard", () => render(<TriageCard job={baseJob()} {...noop} />)],
 ])("%s card layout", (_name, renderCard) => {
   beforeEach(() => {
@@ -206,7 +206,7 @@ describe.each([
   [
     "DuplicateCard",
     (onReprocessed: (job: Job) => void) =>
-      render(<DuplicateCard job={baseJob({ status: "possible_duplicate" })} {...duplicateNoop} onReprocessed={onReprocessed} />),
+      render(<DuplicateCard job={baseJob({ job_queue_status: "possible_duplicate" })} {...duplicateNoop} onReprocessed={onReprocessed} />),
   ],
   ["TriageCard", (onReprocessed: (job: Job) => void) => render(<TriageCard job={baseJob()} {...noop} onReprocessed={onReprocessed} />)],
 ])("%s fit chat", (_name, renderCard) => {
@@ -215,7 +215,7 @@ describe.each([
   });
 
   it("discusses the fit and applies the suggested reclassification", async () => {
-    const updated = baseJob({ fit_score: 82, status: "pending_review" });
+    const updated = baseJob({ fit_score: 82, job_queue_status: "pending_review" });
     const fetchMock = vi.fn((url: string) => {
       if (url === "/api/jobs/1/fit-chat") {
         return Promise.resolve({

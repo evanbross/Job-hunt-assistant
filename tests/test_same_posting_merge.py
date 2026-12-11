@@ -77,7 +77,7 @@ class _Seeder:
             "job_title": "Staff Engineer",
             "url": url,
             "source": "LinkedIn",
-            "status": "skipped",
+            "job_queue_status": "skipped",
             "found_at": f"2026-10-{self._n:02d}T12:00:00+00:00",
             **fields,
         }
@@ -92,7 +92,7 @@ class _Seeder:
 
 def _auto_skip(duplicate_of_id: int) -> dict[str, Any]:
     return {
-        "status": "skipped",
+        "job_queue_status": "skipped",
         "skip_reason": "duplicate",
         "skip_feedback": auto_duplicate_skip_feedback(duplicate_of_id, "Already tracked"),
         "duplicate_of_id": duplicate_of_id,
@@ -113,7 +113,7 @@ def dirty_db(pg_dsn: str) -> Any:
     ids: dict[str, int] = {}
 
     # Posting 4411111111: the applied sheet row, and the copies digests made of it.
-    ids["kept"] = s.job(_POSTING, status="applied", on_sheet=1)
+    ids["kept"] = s.job(_POSTING, job_queue_status="applied", on_sheet=1)
     s.stage(ids["kept"], "applied", "2026-10-02")
     ids["tracking_copy"] = s.job(_TRACKING_COPY, source="LinkedIn digest", capture_label="Jobs for you", **_auto_skip(ids["kept"]))
     s.stage(ids["tracking_copy"], "req_closed", "2026-10-20")  # would outrank "applied" if moved
@@ -125,7 +125,7 @@ def dirty_db(pg_dsn: str) -> Any:
     repos["job_sightings"].record(  # recorded on the copy before the merge ran
         user_id, ids["tracking_copy"], source="Glassdoor", channel="email", seen_at="2026-11-01T00:00:00+00:00"
     )
-    ids["exact_copy"] = s.job(_POSTING, status="possible_duplicate", duplicate_of_id=ids["kept"], source="Wellfound")
+    ids["exact_copy"] = s.job(_POSTING, job_queue_status="possible_duplicate", duplicate_of_id=ids["kept"], source="Wellfound")
     cur.execute(
         "INSERT INTO browser_capture_queue (user_id, url, site_name, status, created_at, updated_at, job_id)"
         " VALUES (%s, %s, 'LinkedIn', 'done', '2026-10-04', '2026-10-04', %s)",
@@ -133,16 +133,16 @@ def dirty_db(pg_dsn: str) -> Any:
     )
     ids["points_at_copy"] = s.job("https://example.com/jobs/unrelated", company="Other", duplicate_of_id=ids["exact_copy"])
     ids["other_company"] = s.job(_POSTING, company="Roebling")
-    ids["worked_on"] = s.job(_ANOTHER_COPY, status="applied", on_sheet=1)
+    ids["worked_on"] = s.job(_ANOTHER_COPY, job_queue_status="applied", on_sheet=1)
 
     # Stale company_normalized (the 2026-10-12 backfill): still the same company.
-    ids["github_kept"] = s.job("https://www.linkedin.com/jobs/view/4422222222/", company="GitHub", status="applied", on_sheet=1)
+    ids["github_kept"] = s.job("https://www.linkedin.com/jobs/view/4422222222/", company="GitHub", job_queue_status="applied", on_sheet=1)
     ids["github_copy"] = s.job("https://www.linkedin.com/comm/jobs/view/4422222222/", company="GitHub", **_auto_skip(ids["github_kept"]))
     cur.execute("UPDATE jobs SET company_normalized = 'unitedstatesremote' WHERE id = %s", (ids["github_kept"],))
 
     # A kept row with no stages takes the copy's.
-    ids["stageless_kept"] = s.job("https://jobs.ashbyhq.com/acme?jobId=abc-123", status="applied")
-    ids["staged_copy"] = s.job("https://jobs.ashbyhq.com/acme/apply?jobId=abc-123", status="skipped", skip_reason="req_closed")
+    ids["stageless_kept"] = s.job("https://jobs.ashbyhq.com/acme?jobId=abc-123", job_queue_status="applied")
+    ids["staged_copy"] = s.job("https://jobs.ashbyhq.com/acme/apply?jobId=abc-123", job_queue_status="skipped", skip_reason="req_closed")
     s.stage(ids["staged_copy"], "req_closed", "2026-10-21")
 
     # URLs that never named a posting.
@@ -150,11 +150,11 @@ def dirty_db(pg_dsn: str) -> Any:
     ids["login_b"] = s.job("https://wellfound.com/login", company="Splash")
     ids["shared_search_a"] = s.job("https://my.greenhouse.io/jobs?date_posted=past_week", company="Leap")
     ids["shared_search_b"] = s.job("https://my.greenhouse.io/jobs?date_posted=past_week", company="Corelight")
-    ids["lone_careers"] = s.job("https://acme.example/careers", status="applied", on_sheet=1, company="Acme Robotics")
+    ids["lone_careers"] = s.job("https://acme.example/careers", job_queue_status="applied", on_sheet=1, company="Acme Robotics")
 
     # Another account's row for the same posting is never touched.
     set_current_user(cur, other_user)
-    ids["other_user"] = _Seeder(repos, other_user).job(_POSTING, status="triage")
+    ids["other_user"] = _Seeder(repos, other_user).job(_POSTING, job_queue_status="triage")
     conn.commit()
     try:
         yield repos, user_id, ids

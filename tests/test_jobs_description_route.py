@@ -78,7 +78,7 @@ class FakeJobsRepo:
             "company": "Acme",
             "job_title": "Platform Engineer",
             "raw_jd_snippet": "Brief summary",
-            "status": "triage",
+            "job_queue_status": "triage",
         }
 
     def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
@@ -102,7 +102,7 @@ class FakeJobsRepo:
     ) -> dict[str, Any] | None:
         assert user_id == _TEST_USER_ID
         assert job_id == self.row["id"]
-        if self.row["status"] in excluded_statuses:
+        if self.row["job_queue_status"] in excluded_statuses:
             return None
         self.row.update(fields)
         return dict(self.row)
@@ -219,7 +219,7 @@ def test_patch_job_rechecks_duplicate_after_company_edit(
     assert response.status_code == 200
     data = response.get_json()
     assert data["company"] == "Acme Corp"
-    assert data["status"] == "possible_duplicate"
+    assert data["job_queue_status"] == "possible_duplicate"
     assert data["duplicate_hint"].startswith("Possible duplicate")
 
 
@@ -278,7 +278,7 @@ def test_patch_job_clears_stale_duplicate_when_no_match(
         {
             "duplicate_hint": "Possible duplicate of an old company.",
             "fit_score": 86,
-            "status": "possible_duplicate",
+            "job_queue_status": "possible_duplicate",
         }
     )
     repos = {
@@ -304,7 +304,7 @@ def test_patch_job_clears_stale_duplicate_when_no_match(
     assert response.status_code == 200
     data = response.get_json()
     assert data["company"] == "Different Co"
-    assert data["status"] == "pending_review"
+    assert data["job_queue_status"] == "pending_review"
     assert data["duplicate_hint"] is None
 
 
@@ -391,7 +391,7 @@ def test_return_to_queue_restores_added_job_and_removes_auto_applied_stage(
     jobs_repo.row.update(
         {
             "on_sheet": 1,  # ai: claude-fable-5 | 2026-07-14
-            "status": "applied",
+            "job_queue_status": "applied",
             "fit_score": 86,
         }
     )
@@ -416,7 +416,7 @@ def test_return_to_queue_restores_added_job_and_removes_auto_applied_stage(
     response = client.post("/api/jobs/7/return-to-queue")
 
     assert response.status_code == 200
-    assert jobs_repo.row["status"] == "pending_review"
+    assert jobs_repo.row["job_queue_status"] == "pending_review"
     assert jobs_repo.row["on_sheet"] == 0
     assert [stage["id"] for stage in stages_repo.rows] == [12]
     assert len(history_repo.rows) == 1
@@ -430,7 +430,7 @@ def test_return_to_queue_blocks_job_with_terminal_latest_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A job whose latest stage is terminal (e.g. req_closed, auto-detected by the
-    req-closed scanner independently of jobs.status) must not be silently reset to
+    req-closed scanner independently of jobs.job_queue_status) must not be silently reset to
     an active queue status — see routes/jobs.py's return_job_to_queue docstring for
     why that previously left a stale terminal stage behind and hid the job from
     future req-closed scans."""
@@ -438,7 +438,7 @@ def test_return_to_queue_blocks_job_with_terminal_latest_stage(
     jobs_repo.row.update(
         {
             "on_sheet": 1,
-            "status": "applied",
+            "job_queue_status": "applied",
             "fit_score": 86,
         }
     )
@@ -473,7 +473,7 @@ def test_return_to_queue_blocks_job_with_terminal_latest_stage(
     assert response.status_code == 409
     assert "req_closed" in response.get_json()["error"]
     # Nothing was touched — job stays applied, all stages including req_closed remain.
-    assert jobs_repo.row["status"] == "applied"
+    assert jobs_repo.row["job_queue_status"] == "applied"
     assert jobs_repo.row["on_sheet"] == 1
     assert [stage["id"] for stage in stages_repo.rows] == [11, 12, 13]
     assert len(history_repo.rows) == 0

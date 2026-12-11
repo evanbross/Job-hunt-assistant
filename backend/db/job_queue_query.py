@@ -69,7 +69,7 @@ def view_where_sql(view: JobQueueView) -> str:
     if statuses is None:
         return "unreachable_since IS NOT NULL"
     quoted = ", ".join(f"'{status}'" for status in statuses)
-    return f"status IN ({quoted}) AND {NOT_SNOOZED_SQL}"
+    return f"job_queue_status IN ({quoted}) AND {NOT_SNOOZED_SQL}"
 
 
 # ai: claude-opus-5-5 | 2026-11-03 — sorts are SortKey tuples, so ORDER BY and the
@@ -89,7 +89,7 @@ _DATE_ASC = (SortKey("found_at"), SortKey("id"))
 # A job with no certainty score sorts as 50, except a possible duplicate
 # with none, which sorts below every scored job (-1).
 _CONFIDENCE = (
-    "COALESCE(certainty_score, CASE WHEN status = 'possible_duplicate' THEN -1 ELSE 50 END)"
+    "COALESCE(certainty_score, CASE WHEN job_queue_status = 'possible_duplicate' THEN -1 ELSE 50 END)"
 )
 _FIT_DESC = SortKey("fit_score", descending=True, nulls_last=True)
 
@@ -134,7 +134,7 @@ JOB_SEARCH_FIELDS: tuple[SearchField, ...] = (
     SearchField(
         "all",
         "All Fields",
-        "concat_ws(' ', '#' || id, company, job_title, source, url, status, capture_label,"
+        "concat_ws(' ', '#' || id, company, job_title, source, url, job_queue_status, capture_label,"
         " sender_email, duplicate_hint, to_char(found_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), fit_score::text)",
     ),
     SearchField("job_title", "Job Title", "COALESCE(job_title, '')"),
@@ -161,7 +161,7 @@ HAS_CONTACT_SQL = (
 # counts also group on.
 APPLIED_COMPANIES_SQL = (
     "SELECT company_normalized FROM jobs"
-    " WHERE user_id = %s AND status = 'applied' AND company_normalized <> ''"
+    " WHERE user_id = %s AND job_queue_status = 'applied' AND company_normalized <> ''"
 )
 # A job at one of those companies (one %s: the user id). A job with no
 # company ('' -- the column is NOT NULL) is never one, so "hide companies
@@ -180,7 +180,7 @@ COMPANY_GROUP_LABEL_SQL = _GROUP_LABEL_SQL
 # The batch "Re-fetch Triage" and "Refresh unrated" actions: jobs with a URL
 # to re-fetch. Shared by the counts their buttons show and the job lists
 # they then run over, so the two always agree.
-REFRESHABLE_TRIAGE_SQL = f"status = 'triage' AND {NOT_SNOOZED_SQL} AND COALESCE(url, '') <> ''"
+REFRESHABLE_TRIAGE_SQL = f"job_queue_status = 'triage' AND {NOT_SNOOZED_SQL} AND COALESCE(url, '') <> ''"
 UNRATED_REFRESHABLE_SQL = (
     f"{view_where_sql(JobQueueView.BOTH)} AND fit_score IS NULL AND COALESCE(url, '') <> ''"
 )

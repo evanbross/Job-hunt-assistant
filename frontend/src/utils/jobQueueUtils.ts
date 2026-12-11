@@ -82,7 +82,7 @@ export function jobCardTabForStatus(status?: string | null): string {
 
 // ai: claude-opus-5-5 | 2026-10-27 -- moved here from ApplicationSheetPanel's
 // FALLBACK_DISPLAY_NAMES (plus skipped) so StatusBadge and the stage pickers share it.
-// Statuses a job holds in the job queue (jobs.status), as opposed to
+// Statuses a job holds in the job queue (jobs.job_queue_status), as opposed to
 // application stages. Some installs' application_stage_statuses table carries
 // rows for these too, so stage pickers leave them out.
 export const JOB_QUEUE_STATUS_LABELS: Record<string, string> = {

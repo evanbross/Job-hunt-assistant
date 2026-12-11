@@ -46,7 +46,7 @@ def test_new_job_resolves_through_alias_at_insert_time(pg_dsn: str) -> None:
         aliases.upsert(user_id, alias_company="Block", canonical_company="Cash App")
         conn.commit()
 
-        job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "status": "triage"})
+        job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "job_queue_status": "triage"})
         conn.commit()
 
         job = jobs.get_by_id(user_id, job_id)
@@ -64,7 +64,7 @@ def test_upsert_backfills_existing_jobs_retroactively(pg_dsn: str) -> None:
 
         # Job 6072's actual scenario: the job already exists under "Block"
         # before the user ever declares the alias.
-        job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "status": "triage"})
+        job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "job_queue_status": "triage"})
         conn.commit()
         assert jobs.get_by_id(user_id, job_id)["company_normalized"] == normalize_company_name("Block")
 
@@ -84,8 +84,8 @@ def test_get_by_company_matches_aliased_jobs_either_direction(pg_dsn: str) -> No
         aliases = PostgresCompanyAliasRepository(conn)
         jobs = PostgresJobRepository(conn)
 
-        jobs.insert(user_id, {"company": "Cash App", "job_title": "Applied Role", "status": "applied"})
-        jobs.insert(user_id, {"company": "Block", "job_title": "Triage Role", "status": "triage"})
+        jobs.insert(user_id, {"company": "Cash App", "job_title": "Applied Role", "job_queue_status": "applied"})
+        jobs.insert(user_id, {"company": "Block", "job_title": "Triage Role", "job_queue_status": "triage"})
         conn.commit()
         aliases.upsert(user_id, alias_company="Block", canonical_company="Cash App")
         conn.commit()
@@ -105,7 +105,7 @@ def test_delete_alias_reverts_backfilled_jobs(pg_dsn: str) -> None:
         aliases = PostgresCompanyAliasRepository(conn)
         jobs = PostgresJobRepository(conn)
 
-        job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "status": "triage"})
+        job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "job_queue_status": "triage"})
         conn.commit()
         alias = aliases.upsert(user_id, alias_company="Block", canonical_company="Cash App")
         conn.commit()

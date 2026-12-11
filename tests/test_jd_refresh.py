@@ -54,7 +54,7 @@ def user_id() -> int:
 
 def _insert_job(user_id: int, **fields: Any) -> int:
     row = {"company": "PostHog", "job_title": "Site Reliability Engineer", "url": _URL,
-           "status": "triage", "raw_jd_snippet": "Digest blurb", **fields}
+           "job_queue_status": "triage", "raw_jd_snippet": "Digest blurb", **fields}
     with get_repos(user_id) as repos:
         job_id = repos["jobs"].insert(user_id, row)
         repos["conn"].commit()
@@ -113,7 +113,7 @@ def test_saves_the_fetched_jd_rescores_and_moves_a_good_fit_to_the_queue(
     stored = _job(user_id, job_id)
     assert stored["job_description"] == _JD
     assert stored["raw_jd_snippet"] == _JD
-    assert (stored["fit_score"], stored["salary_min"], stored["status"]) == (82, 150_000, "pending_review")
+    assert (stored["fit_score"], stored["salary_min"], stored["job_queue_status"]) == (82, 150_000, "pending_review")
     assert stored["certainty_level"] is None
     assert json.loads(stored["import_warnings"]) == ["homepage_url"]
 
@@ -129,21 +129,21 @@ def test_replaces_a_stale_stored_job_description(user_id: int, monkeypatch: pyte
 
     stored = _job(user_id, job_id)
     assert stored["job_description"] == _JD
-    assert stored["status"] == "triage"
+    assert stored["job_queue_status"] == "triage"
 
 
 @pytest.mark.parametrize("status", ["possible_duplicate", "skipped", "applied"])
 def test_keeps_a_status_a_rescore_must_not_override(
     user_id: int, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    job_id = _insert_job(user_id, status=status)
+    job_id = _insert_job(user_id, job_queue_status=status)
     _fake_fetch(monkeypatch)
     _fake_score(monkeypatch, 95)
 
     refresh_job_description_from_url(user_id, job_id)
 
     stored = _job(user_id, job_id)
-    assert (stored["status"], stored["fit_score"]) == (status, 95)
+    assert (stored["job_queue_status"], stored["fit_score"]) == (status, 95)
 
 
 def test_an_apply_landing_during_scoring_is_not_overwritten(
@@ -153,7 +153,7 @@ def test_an_apply_landing_during_scoring_is_not_overwritten(
 
     def user_applies() -> None:
         with get_repos(user_id) as repos:
-            repos["jobs"].update(user_id, job_id, {"status": "applied"})
+            repos["jobs"].update(user_id, job_id, {"job_queue_status": "applied"})
             repos["conn"].commit()
 
     _fake_fetch(monkeypatch)
@@ -161,7 +161,7 @@ def test_an_apply_landing_during_scoring_is_not_overwritten(
 
     refresh_job_description_from_url(user_id, job_id)
 
-    assert _job(user_id, job_id)["status"] == "applied"
+    assert _job(user_id, job_id)["job_queue_status"] == "applied"
 
 
 def test_too_little_fetched_text_writes_nothing(user_id: int, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,7 +173,7 @@ def test_too_little_fetched_text_writes_nothing(user_id: int, monkeypatch: pytes
 
     stored = _job(user_id, job_id)
     assert scored_text == []
-    assert (stored["job_description"], stored["fit_score"], stored["status"]) == (None, 20, "triage")
+    assert (stored["job_description"], stored["fit_score"], stored["job_queue_status"]) == (None, 20, "triage")
 
 
 def test_a_fetch_error_writes_nothing(user_id: int, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -223,7 +223,7 @@ def test_rescore_then_apply_saves_the_description_score_and_queue_status(
         repos["conn"].commit()
 
     stored = _job(user_id, job_id)
-    assert (stored["job_description"], stored["fit_score"], stored["status"]) == (_JD, 82, "pending_review")
+    assert (stored["job_description"], stored["fit_score"], stored["job_queue_status"]) == (_JD, 82, "pending_review")
 
 
 # ai: claude-opus-5-5 | 2026-11-19
@@ -237,7 +237,7 @@ def test_apply_keeps_an_apply_that_landed_during_the_score_call(
 
     def user_applies() -> None:
         with get_repos(user_id) as repos:
-            repos["jobs"].update(user_id, job_id, {"status": "applied"})
+            repos["jobs"].update(user_id, job_id, {"job_queue_status": "applied"})
             repos["conn"].commit()
 
     _fake_score(monkeypatch, 82, during=user_applies)
@@ -248,7 +248,7 @@ def test_apply_keeps_an_apply_that_landed_during_the_score_call(
         repos["conn"].commit()
 
     stored = _job(user_id, job_id)
-    assert (stored["job_description"], stored["fit_score"], stored["status"]) == (_JD, 82, "applied")
+    assert (stored["job_description"], stored["fit_score"], stored["job_queue_status"]) == (_JD, 82, "applied")
 
 
 # ai: claude-opus-5-5 | 2026-11-19
@@ -268,4 +268,4 @@ def test_rescore_keeps_the_richer_description_when_scoring_fails(
         repos["conn"].commit()
 
     stored = _job(user_id, job_id)
-    assert (stored["job_description"], stored["fit_score"], stored["status"]) == (_JD, 20, "triage")
+    assert (stored["job_description"], stored["fit_score"], stored["job_queue_status"]) == (_JD, 20, "triage")

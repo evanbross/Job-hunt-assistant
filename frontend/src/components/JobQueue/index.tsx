@@ -721,7 +721,7 @@ function JobQueueContent({
       newScore: data.fit_score,
       phase: "done",
       previousScore: job.fit_score,
-      status: data.status,
+      status: data.job_queue_status,
     });
 
     updateJob(data);
@@ -818,7 +818,7 @@ function JobQueueContent({
       company: updated.company || job.company || "",
       jobTitle: updated.job_title || job.job_title || "",
       newScore: updated.fit_score,
-      newStatus: updated.status,
+      newStatus: updated.job_queue_status,
       previousScore: previous.previousScore,
       previousStatus: previous.previousStatus,
     });
@@ -878,7 +878,7 @@ function JobQueueContent({
         newScore: updatedJob.fit_score,
         phase: "done",
         previousScore: job.fit_score,
-        status: updatedJob.status,
+        status: updatedJob.job_queue_status,
       });
       handleTriageReprocessed(job, updatedJob);
     } catch (err) {
@@ -919,7 +919,7 @@ function JobQueueContent({
         newScore: data.fit_score,
         phase: "done",
         previousScore: job.fit_score,
-        status: data.status,
+        status: data.job_queue_status,
       });
       handleTriageReprocessed(job, data);
       return data;
@@ -1577,7 +1577,7 @@ function JobQueueContent({
         newScore: updatedJob.fit_score,
         phase: "done",
         previousScore: originalJob.fit_score,
-        status: updatedJob.status,
+        status: updatedJob.job_queue_status,
       });
     }
     updateJob(updatedJob);

@@ -47,7 +47,7 @@ def tracked(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
             user_id,
             {
                 "dedup_key": "tracked", "company": "Acme", "job_title": "Staff Engineer", "url": _URL,
-                "source": "Greenhouse", "status": "pending_review", "found_at": "2026-11-01T12:00:00+00:00",
+                "source": "Greenhouse", "job_queue_status": "pending_review", "found_at": "2026-11-01T12:00:00+00:00",
                 "job_description": _STORED_JD,
             },
         )

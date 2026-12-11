@@ -579,14 +579,14 @@ def clear_unreachable_job(job_id: int) -> ResponseReturnValue:
 # query regardless of whether callers want one job or many. Every route that
 # returns a full Job must call this rather than re-deriving effective_status
 # inline -- that's what let get_job and get_jobs_by_company drift apart (job
-# 4111 showed stale jobs.status "Applied" via GET /jobs/<id>, "Rejected" via
+# 4111 showed stale jobs.job_queue_status "Applied" via GET /jobs/<id>, "Rejected" via
 # effective_application_status elsewhere) despite wanting the exact same
 # derived field. Mutates each job dict in place; also returns it for chaining.
 def _attach_stage_history(repos: dict, user_id: int, jobs: list[dict]) -> list[dict]:
     stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in jobs])
     for job in jobs:
         job["stages"] = stages_by_job[job["id"]]
-        job["effective_status"] = effective_application_status(job.get("status"), job["stages"])
+        job["effective_status"] = effective_application_status(job.get("job_queue_status"), job["stages"])
     return jobs
 
 
@@ -665,7 +665,7 @@ def get_job_sightings(job_id: int) -> ResponseReturnValue:
 
 
 # ai: claude-sonnet-4-6 | 2026-06-08
-# ai: claude-sonnet-5 | 2026-11-30 -- was returning jobs.status bare, with no
+# ai: claude-sonnet-5 | 2026-11-30 -- was returning jobs.job_queue_status bare, with no
 # stages/effective_status, unlike get_jobs_by_company. The Company History
 # dialog's duplicate-reference fetch (useCompanyHistoryLookup.ts's missingIds
 # path -- used when a referenced job isn't in the by-company result set, e.g.
@@ -784,7 +784,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             if not job:
                 return jsonify({"error": "Job not found"}), 404
 
-            old_status = str(job.get("status") or "")
+            old_status = str(job.get("job_queue_status") or "")
             repos["jobs"].update(user_id, job_id, fields)
 
             # ai: claude-sonnet-5 | 2026-07-29
@@ -813,9 +813,9 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             if updated_job is None:
                 return jsonify({"error": "Job not found"}), 404
 
-            new_status = str(updated_job.get("status") or "")
+            new_status = str(updated_job.get("job_queue_status") or "")
             if (
-                "status" in fields
+                "job_queue_status" in fields
                 and old_status
                 and new_status
                 and new_status != old_status
@@ -859,15 +859,15 @@ def patch_job(job_id: int) -> ResponseReturnValue:
                 if duplicate_hint:
                     duplicate_updates["duplicate_hint"] = duplicate_hint
                     duplicate_updates["duplicate_of_id"] = duplicate_of_id
-                    duplicate_updates["status"] = "possible_duplicate"
+                    duplicate_updates["job_queue_status"] = "possible_duplicate"
                 elif (
                     updated_job.get("duplicate_hint")
-                    or updated_job.get("status") == "possible_duplicate"
+                    or updated_job.get("job_queue_status") == "possible_duplicate"
                 ):
                     fit_score = int(updated_job.get("fit_score") or 0)
                     duplicate_updates["duplicate_hint"] = None
                     duplicate_updates["duplicate_of_id"] = None
-                    duplicate_updates["status"] = (
+                    duplicate_updates["job_queue_status"] = (
                         "pending_review" if fit_score >= 70 else "triage"
                     )
 
@@ -878,7 +878,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
                 # The outer `updated_job.get("status")` check above is now
                 # just a cheap pre-filter (it can be stale), not what makes
                 # this safe.
-                if duplicate_updates and updated_job.get("status") not in USER_COMMITTED_JOB_STATUSES:
+                if duplicate_updates and updated_job.get("job_queue_status") not in USER_COMMITTED_JOB_STATUSES:
                     result = repos["jobs"].update_if_status_not_in(
                         user_id, job_id, duplicate_updates, USER_COMMITTED_JOB_STATUSES
                     )
@@ -905,8 +905,8 @@ def skip_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = str(job.get("status") or "")
-        updates: dict = {"status": "skipped", "skip_reason": body.reason}
+        from_status = str(job.get("job_queue_status") or "")
+        updates: dict = {"job_queue_status": "skipped", "skip_reason": body.reason}
         if body.feedback:
             updates["skip_feedback"] = body.feedback
         if body.reason == "not_a_fit" and body.mismatch_reasons:
@@ -962,7 +962,7 @@ def undo_status_change(history_id: int) -> ResponseReturnValue:
         trigger = str(history_row["trigger"])
         extra = json.loads(history_row.get("extra_data") or "{}")
 
-        restore: dict = {"status": from_status}
+        restore: dict = {"job_queue_status": from_status}
 
         if trigger == "apply":
             # ai: claude-fable-5 | 2026-07-14
@@ -1043,11 +1043,11 @@ def apply_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = str(job.get("status") or "")
+        from_status = str(job.get("job_queue_status") or "")
         today = datetime.now(UTC).date().isoformat()
         # ai: claude-fable-5 | 2026-07-14
         # The applied date lives on the stage row; found_at keeps the discovery date.
-        repos["jobs"].update(user_id, job_id, {"status": "applied", "on_sheet": 1})
+        repos["jobs"].update(user_id, job_id, {"job_queue_status": "applied", "on_sheet": 1})
         repos["stages"].insert(
             user_id, {"job_id": job_id, "status": "applied", "date": today, "notes": None}
         )
@@ -1079,14 +1079,14 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        if job.get("status") != "applied":
+        if job.get("job_queue_status") != "applied":
             return (
                 jsonify({"error": "Only applied jobs can be returned to the queue"}),
                 409,
             )
 
         # ai: claude-sonnet-5 | 2026-07-22
-        # jobs.status stays 'applied' for the whole sheet-tracked lifecycle — real
+        # jobs.job_queue_status stays 'applied' for the whole sheet-tracked lifecycle — real
         # progress (including auto-detected outcomes like req_closed/ghosted, see
         # applications.py's _record_closed_req / mark_ghost_applications) lives only
         # in application_stages. Without this check, returning a job whose latest
@@ -1128,7 +1128,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
             user_id,
             job_id,
             {
-                "status": new_status,
+                "job_queue_status": new_status,
                 "on_sheet": 0,
             },
         )
@@ -1193,14 +1193,14 @@ def dismiss_duplicate(job_id: int) -> ResponseReturnValue:
 
         if duplicate_hint:
             updates: dict = {
-                "status": "possible_duplicate",
+                "job_queue_status": "possible_duplicate",
                 "duplicate_hint": duplicate_hint,
                 "duplicate_of_id": duplicate_of_id,
                 "dismissed_duplicate_ids": json.dumps(dismissed_ids),
             }
         else:
             updates = {
-                "status": base_status,
+                "job_queue_status": base_status,
                 "duplicate_hint": None,
                 "duplicate_of_id": None,
                 "dismissed_duplicate_ids": json.dumps(dismissed_ids),
@@ -1264,10 +1264,10 @@ def approve_triage_job(job_id: int) -> ResponseReturnValue:
             return jsonify({"error": "Job not found"}), 404
         inputs = ScoringInputs.load(repos, user_id) if job.get("fit_score") is None else None
 
-    from_status = str(job.get("status") or "")
+    from_status = str(job.get("job_queue_status") or "")
     prev_fit_score = job.get("fit_score")
     prev_fit_reasoning = job.get("fit_reasoning")
-    updates: dict = {"status": "pending_review"}
+    updates: dict = {"job_queue_status": "pending_review"}
 
     if inputs is not None:
         try:
@@ -1587,7 +1587,7 @@ def _non_terminal_jobs(user_id: int, repos: dict) -> list[dict]:
     for job in jobs:
         stages = stages_by_job.get(job["id"], [])
         latest_status = normalize_stage_status(
-            effective_application_status(job.get("status"), stages)
+            effective_application_status(job.get("job_queue_status"), stages)
         )
         if latest_status in terminal_keys:
             continue
@@ -1806,7 +1806,7 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
                 # already-tracked job (e.g. a retitled "See all top matches"
                 # CTA row). Only re-flag rows still awaiting triage — don't
                 # resurface rows the user already skipped or is tracking.
-                if job.get("status") in ("pending_review", "triage"):
+                if job.get("job_queue_status") in ("pending_review", "triage"):
                     updated_job = repos["jobs"].get_by_id(user_id, int(job["id"]))
                     if updated_job:
                         post_repair_duplicate_check(user_id, repos["jobs"], updated_job)
@@ -1923,13 +1923,13 @@ def _rescan_import_candidates(user_id: int, repos: dict) -> list[dict]:
             continue
         broken.append(job)
     # ai: claude-opus-5-5 | 2026-12-10 -- the outcome is the latest application
-    # stage. This used to test jobs.status, the queue lifecycle, which never holds
+    # stage. This used to test jobs.job_queue_status, the queue lifecycle, which never holds
     # a stage key, so the exclusion never applied.
     stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in broken])
     return [
         job
         for job in broken
-        if effective_application_status(job.get("status"), stages_by_job[job["id"]])
+        if effective_application_status(job.get("job_queue_status"), stages_by_job[job["id"]])
         not in _RESCAN_DECISIVE_TERMINAL_STATUSES
     ]
 
@@ -2094,7 +2094,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                     updates["company"] = str(parsed["company"])
                 effective_company = str(updates.get("company", company))
 
-                if row.get("status") == "applied":
+                if row.get("job_queue_status") == "applied":
                     with get_repos(user_id) as write_repos:
                         write_repos["jobs"].update(user_id, job_id, updates)
                         # ai: claude-opus-5-5 | 2026-11-17
@@ -2151,14 +2151,14 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                     new_status = "pending_review"
                 else:
                     new_status = "triage"
-                updates["status"] = new_status
+                updates["job_queue_status"] = new_status
                 updates["duplicate_hint"] = duplicate_hint
                 updates["duplicate_of_id"] = duplicate_of_id
                 if new_status != "skipped":
                     updates["skip_reason"] = None
                     updates["skip_feedback"] = None
 
-                was_hidden = row.get("status") in ("skipped", "possible_duplicate")
+                was_hidden = row.get("job_queue_status") in ("skipped", "possible_duplicate")
                 summary = {
                     "id": job_id,
                     "company": effective_company,
@@ -2211,7 +2211,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                             SCORING_FAILED_WARNING,
                         )
                         if score_result["score"] < 70:
-                            updates["status"] = "triage"
+                            updates["job_queue_status"] = "triage"
                             new_status = "triage"
                         rescored.append({**summary, "fit_score": score_result["score"]})
                         with progress.update():
@@ -2637,7 +2637,7 @@ def _run_import_repair(user_id: int, progress: TaskProgress[ImportRepairState]) 
             # though it's still technically unresolved — don't show it as stuck.
             # Without a URL to capture it is stuck, unless the job is skipped
             # (its JD is never fetched, so there is nothing to resolve).
-            jd_warning_handled = jd_capture_queued or job.get("status") == "skipped"
+            jd_warning_handled = jd_capture_queued or job.get("job_queue_status") == "skipped"
             stuck = [
                 w for w in remaining if not (jd_warning_handled and w == TRACKING_LINK_JD_WARNING)
             ]

@@ -111,9 +111,9 @@ SEED_STAGE_STATUSES: list[tuple[str, str, int, bool, bool]] = [
 ]
 
 # ai: claude-opus-5-5 | 2026-12-10
-# (key, label, sort_order, description): jobs.status, the queue lifecycle. Where
+# (key, label, sort_order, description): jobs.job_queue_status, the queue lifecycle. Where
 # an application stands is its latest application_stages row, never this.
-# migrate_schema() upserts these into job_queue_statuses, which jobs.status
+# migrate_schema() upserts these into job_queue_statuses, which jobs.job_queue_status
 # references by foreign key, so this list is authoritative for the valid values.
 SEED_JOB_QUEUE_STATUSES: list[tuple[str, str, int, str]] = [
     ("pending_review", "Job Queue", 10, "in the job queue awaiting review"),
@@ -818,7 +818,7 @@ def migrate_schema(conn: Any) -> None:
             INSERT INTO application_stages (user_id, job_id, status, date)
             SELECT user_id, id, 'applied', (found_at AT TIME ZONE 'UTC')::date::text
             FROM jobs
-            WHERE status IN ('added_to_sheet', 'applied')
+            WHERE job_queue_status IN ('added_to_sheet', 'applied')
               AND id NOT IN (SELECT DISTINCT job_id FROM application_stages)
         """)
     else:
@@ -826,10 +826,10 @@ def migrate_schema(conn: Any) -> None:
             INSERT INTO application_stages (job_id, status, date)
             SELECT id, 'applied', (found_at AT TIME ZONE 'UTC')::date::text
             FROM jobs
-            WHERE status IN ('added_to_sheet', 'applied')
+            WHERE job_queue_status IN ('added_to_sheet', 'applied')
               AND id NOT IN (SELECT DISTINCT job_id FROM application_stages)
         """)
-    cur.execute("UPDATE jobs SET status = 'applied' WHERE status = 'added_to_sheet'")
+    cur.execute("UPDATE jobs SET job_queue_status = 'applied' WHERE job_queue_status = 'added_to_sheet'")
 
     cur.execute(
         "ALTER TABLE penalty_rules ADD COLUMN IF NOT EXISTS scope TEXT DEFAULT 'any'"
@@ -1210,7 +1210,7 @@ def migrate_schema(conn: Any) -> None:
     # backend/db/repositories/jobs.py), but the only existing index on jobs was
     # user_id alone -- non-selective on a single-user instance, so queue/triage
     # fetches fell back to a full sequential scan.
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs (user_id, status)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs (user_id, job_queue_status)")
     # ai: claude-sonnet-5 | 2026-10-16 -- get_page_by_statuses() (the
     # application-history list) filters on (user_id, status) and sorts by
     # (found_at DESC, id DESC); idx_jobs_user_status covers the filter
@@ -1225,7 +1225,7 @@ def migrate_schema(conn: Any) -> None:
     # date_found index went with that column (_migrate_jobs_found_at).
     cur.execute(
         "CREATE INDEX IF NOT EXISTS idx_jobs_user_status_found_id"
-        " ON jobs (user_id, status, found_at DESC, id DESC)"
+        " ON jobs (user_id, job_queue_status, found_at DESC, id DESC)"
     )
     conn.commit()
 
@@ -1627,14 +1627,14 @@ def migrate_schema(conn: Any) -> None:
         )
     conn.commit()
     _align_application_stages_job_id(conn)  # ai: claude-opus-5-5 | 2026-11-15
-    # ai: claude-opus-5-5 | 2026-12-10 -- jobs.status gets the same enforcement
+    # ai: claude-opus-5-5 | 2026-12-10 -- jobs.job_queue_status gets the same enforcement
     # against its own catalog (2026-12-09 review finding 3).
     _remove_queue_statuses_from_stage_catalog(conn)
     _seed_job_queue_statuses(conn)
-    if not _has_unique(cur, "jobs", "jobs_status_fkey"):
+    if not _has_unique(cur, "jobs", "jobs_job_queue_status_fkey"):
         _backfill_job_queue_statuses(conn)
         cur.execute(
-            "ALTER TABLE jobs ADD CONSTRAINT jobs_status_fkey FOREIGN KEY (status)"
+            "ALTER TABLE jobs ADD CONSTRAINT jobs_job_queue_status_fkey FOREIGN KEY (job_queue_status)"
             " REFERENCES job_queue_statuses(key) ON UPDATE CASCADE"
         )
     conn.commit()
@@ -1951,7 +1951,7 @@ def _backfill_duplicate_of_id(conn: Any) -> None:
 
     cur.execute(
         "SELECT id, url, company, duplicate_hint FROM jobs"
-        " WHERE status = %s AND duplicate_of_id IS NULL",
+        " WHERE job_queue_status = %s AND duplicate_of_id IS NULL",
         ("possible_duplicate",),
     )
     rows = cur.fetchall()
@@ -2011,7 +2011,7 @@ def _rename_application_stage_statuses(conn: Any) -> None:
     it keeps its colors and (via the foreign key's ON UPDATE CASCADE) carries
     application_stages along; otherwise the stages are moved explicitly and the
     old row deleted. Labels and sort orders are then set by seed_data().
-    jobs.status and job_status_history hold queue statuses, not stage keys, so
+    jobs.job_queue_status and job_status_history hold queue statuses, not stage keys, so
     they're left alone (they used to be renamed too; 2026-12-10).
 
     Also applies _RENUMBERED_INTERVIEW_STAGES, once, to a database still on the
@@ -2033,7 +2033,7 @@ def _rename_application_stage_statuses(conn: Any) -> None:
 
 # ai: claude-opus-5-5 | 2026-11-17 -- extracted from
 # _rename_application_stage_statuses() for the interview renumbering's reuse.
-# ai: claude-opus-5-5 | 2026-12-10 -- no longer writes jobs.status or job_status_history
+# ai: claude-opus-5-5 | 2026-12-10 -- no longer writes jobs.job_queue_status or job_status_history
 def _move_application_stage_status(cur: Any, old_key: str, new_key: str) -> None:
     """Move every use of stage key *old_key* onto *new_key* and drop the old
     catalog row (see _rename_application_stage_statuses). Doesn't commit."""
@@ -2149,7 +2149,7 @@ def _seed_job_queue_statuses(conn: Any) -> None:
 
 # ai: claude-opus-5-5 | 2026-12-10
 def _backfill_job_queue_statuses(conn: Any) -> None:
-    """Bring jobs.status in line with job_queue_statuses before the foreign key
+    """Bring jobs.job_queue_status in line with job_queue_statuses before the foreign key
     is added. Runs once: migrate_schema() calls it only while the key is missing.
 
     The Applications Sheet's edit form used to write its Status cell, which shows
@@ -2164,18 +2164,18 @@ def _backfill_job_queue_statuses(conn: Any) -> None:
     cur.execute("SELECT key FROM job_queue_statuses")
     known = [row["key"] for row in cur.fetchall()]
     cur.execute(
-        "UPDATE jobs SET status = lower(replace(trim(status), ' ', '_'))"
-        " WHERE status <> ALL(%s) AND lower(replace(trim(status), ' ', '_')) = ANY(%s)",
+        "UPDATE jobs SET job_queue_status = lower(replace(trim(job_queue_status), ' ', '_'))"
+        " WHERE job_queue_status <> ALL(%s) AND lower(replace(trim(job_queue_status), ' ', '_')) = ANY(%s)",
         (known, known),
     )
     cur.execute(
-        "UPDATE jobs SET status = 'applied'"
-        " WHERE on_sheet = 1 AND status IS DISTINCT FROM 'skipped' AND status IS DISTINCT FROM 'applied'"
+        "UPDATE jobs SET job_queue_status = 'applied'"
+        " WHERE on_sheet = 1 AND job_queue_status IS DISTINCT FROM 'skipped' AND job_queue_status IS DISTINCT FROM 'applied'"
         " RETURNING id"
     )
     if cur.rowcount:
         logger.info("Set %d on-sheet job(s) to applied: %s", cur.rowcount, [row["id"] for row in cur.fetchall()])
-    cur.execute("UPDATE jobs SET status = 'triage' WHERE status <> ALL(%s) RETURNING id", (known,))
+    cur.execute("UPDATE jobs SET job_queue_status = 'triage' WHERE job_queue_status <> ALL(%s) RETURNING id", (known,))
     if cur.rowcount:
         logger.warning(
             "Moved %d job(s) with an unknown status to triage: %s",
@@ -2186,6 +2186,19 @@ def _backfill_job_queue_statuses(conn: Any) -> None:
 
 def create_tables(conn: Any) -> None:
     cur = conn.cursor()
+
+    # ai: claude-opus-5-5 | 2026-12-10
+    # jobs.status renamed to job_queue_status: "status" was also the name of the
+    # stage, task and suggestion statuses, which let a stage's status be written
+    # into the job's (2026-12-09 review finding 3). First, because every later
+    # statement, including migrate_schema()'s backfills that run on each start,
+    # uses the new name. Indexes follow the column; the foreign key is renamed
+    # to match.
+    if _has_column(cur, "jobs", "status") and not _has_column(cur, "jobs", "job_queue_status"):
+        cur.execute("ALTER TABLE jobs RENAME COLUMN status TO job_queue_status")
+        if _has_unique(cur, "jobs", "jobs_status_fkey"):
+            cur.execute("ALTER TABLE jobs RENAME CONSTRAINT jobs_status_fkey TO jobs_job_queue_status_fkey")
+        conn.commit()
 
     # ai: claude-sonnet-5 | 2026-08-26
     # app_settings renamed to user_settings: it's per-user (composite
@@ -2256,7 +2269,7 @@ def create_tables(conn: Any) -> None:
             raw_jd_snippet        TEXT,
             fit_score             INTEGER,
             fit_reasoning         TEXT,
-            status                TEXT,
+            job_queue_status                TEXT,
             certainty_level       TEXT,
             certainty_reason      TEXT,
             found_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -2579,7 +2592,7 @@ def create_tables(conn: Any) -> None:
             color_fg       TEXT
         )
         """,
-        # ai: claude-opus-5-5 | 2026-12-10 -- jobs.status's values; see SEED_JOB_QUEUE_STATUSES
+        # ai: claude-opus-5-5 | 2026-12-10 -- jobs.job_queue_status's values; see SEED_JOB_QUEUE_STATUSES
         """
         CREATE TABLE IF NOT EXISTS job_queue_statuses (
             key         TEXT PRIMARY KEY,

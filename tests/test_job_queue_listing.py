@@ -96,18 +96,18 @@ def _all_pages(repo: PostgresJobRepository, user_id: int, query: JobQueueQuery, 
 
 def test_views_select_their_statuses_hide_snoozed_and_use_display_columns(db) -> None:
     conn, repo, user_id = db
-    queue = _insert(repo, user_id, company="A", status="pending_review", job_description="JD text")
-    snooze_over = _insert(repo, user_id, company="B", status="pending_review", snoozed_until=_PAST)
-    _insert(repo, user_id, company="C", status="pending_review", snoozed_until=_FUTURE)
-    triage = _insert(repo, user_id, company="D", status="triage", fit_reasoning="Why")
-    duplicate = _insert(repo, user_id, company="E", status="possible_duplicate")
-    _insert(repo, user_id, company="F", status="applied")
-    _insert(repo, user_id, company="G", status="skipped")
+    queue = _insert(repo, user_id, company="A", job_queue_status="pending_review", job_description="JD text")
+    snooze_over = _insert(repo, user_id, company="B", job_queue_status="pending_review", snoozed_until=_PAST)
+    _insert(repo, user_id, company="C", job_queue_status="pending_review", snoozed_until=_FUTURE)
+    triage = _insert(repo, user_id, company="D", job_queue_status="triage", fit_reasoning="Why")
+    duplicate = _insert(repo, user_id, company="E", job_queue_status="possible_duplicate")
+    _insert(repo, user_id, company="F", job_queue_status="applied")
+    _insert(repo, user_id, company="G", job_queue_status="skipped")
     unreachable_applied = _insert(
-        repo, user_id, company="H", status="applied", unreachable_since="2026-10-01T00:00:00+00:00"
+        repo, user_id, company="H", job_queue_status="applied", unreachable_since="2026-10-01T00:00:00+00:00"
     )
     unreachable_snoozed = _insert(
-        repo, user_id, company="I", status="triage", snoozed_until=_FUTURE,
+        repo, user_id, company="I", job_queue_status="triage", snoozed_until=_FUTURE,
         unreachable_since="2026-10-02T00:00:00+00:00",
     )
     conn.commit()
@@ -138,7 +138,7 @@ def _expected_order(rows: list[dict[str, Any]], sort: str) -> list[int]:
     def confidence(row: dict[str, Any]) -> int:
         if row["certainty_score"] is not None:
             return row["certainty_score"]
-        return -1 if row["status"] == "possible_duplicate" else 50
+        return -1 if row["job_queue_status"] == "possible_duplicate" else 50
 
     # ai: claude-opus-5-5 | 2026-12-08 -- by found_at's full timestamp (all fixtures
     # share the +00:00 offset, so the ISO strings compare in time order)
@@ -177,11 +177,11 @@ def test_every_sort_matches_its_definition_and_pages_cover_each_row_exactly_once
     for company, fit, found_at, certainty, status in specs:
         job_id = _insert(
             repo, user_id, company=company, fit_score=fit, found_at=found_at,
-            certainty_score=certainty, status=status,
+            certainty_score=certainty, job_queue_status=status,
         )
         rows.append({
             "id": job_id, "company": company, "fit_score": fit, "found_at": found_at,
-            "certainty_score": certainty, "status": status,
+            "certainty_score": certainty, "job_queue_status": status,
         })
     conn.commit()
 
@@ -203,13 +203,13 @@ def test_search_terms_wildcards_fields_and_minimum_length(db) -> None:
     conn, repo, user_id = db
     acme = _insert(
         repo, user_id, company="Acme Robotics", job_title="Senior Backend Engineer",
-        status="pending_review", url="https://acme.example/jobs/42",
+        job_queue_status="pending_review", url="https://acme.example/jobs/42",
     )
-    beta = _insert(repo, user_id, company="Beta Labs", job_title="Frontend Developer", status="triage",
+    beta = _insert(repo, user_id, company="Beta Labs", job_title="Frontend Developer", job_queue_status="triage",
                    url="https://beta.example/1")
-    gamma = _insert(repo, user_id, company="Gamma_Co", job_title="Data Engineer", status="triage",
+    gamma = _insert(repo, user_id, company="Gamma_Co", job_title="Data Engineer", job_queue_status="triage",
                     url="https://gamma.example/1")
-    slash = _insert(repo, user_id, company="Back\\slash", job_title="Writer", status="triage",
+    slash = _insert(repo, user_id, company="Back\\slash", job_title="Writer", job_queue_status="triage",
                     url="https://slash.example/1")
     conn.commit()
 
@@ -242,26 +242,26 @@ def filter_scenario(db) -> dict[str, Any]:
     account's rows that must never leak into them."""
     conn, repo, user_id = db
     aliases = PostgresCompanyAliasRepository(conn)
-    _insert(repo, user_id, company="Cash App", status="applied", url="https://jobs.example/cash")
-    _insert(repo, user_id, company="Seeq Corporation", status="applied", url="https://jobs.example/seeq-applied")
+    _insert(repo, user_id, company="Cash App", job_queue_status="applied", url="https://jobs.example/cash")
+    _insert(repo, user_id, company="Seeq Corporation", job_queue_status="applied", url="https://jobs.example/seeq-applied")
     conn.commit()
     aliases.upsert(user_id, alias_company="Block", canonical_company="Cash App")
     conn.commit()
     ids = {
-        "acme_inc": _insert(repo, user_id, company="ACME, Inc.", status="pending_review", fit_score=None,
+        "acme_inc": _insert(repo, user_id, company="ACME, Inc.", job_queue_status="pending_review", fit_score=None,
                             url="https://jobs.example/acme"),
-        "acme_robotics": _insert(repo, user_id, company="Acme Robotics", status="triage", fit_score=70,
+        "acme_robotics": _insert(repo, user_id, company="Acme Robotics", job_queue_status="triage", fit_score=70,
                                  url="https://jobs.example/acme-robotics"),
-        "block": _insert(repo, user_id, company="Block", status="triage", fit_score=None),
-        "seeq": _insert(repo, user_id, company="Seeq", status="possible_duplicate", fit_score=60,
+        "block": _insert(repo, user_id, company="Block", job_queue_status="triage", fit_score=None),
+        "seeq": _insert(repo, user_id, company="Seeq", job_queue_status="possible_duplicate", fit_score=60,
                         url="https://jobs.example/seeq"),
-        "no_company": _insert(repo, user_id, company="", status="pending_review", fit_score=50,
+        "no_company": _insert(repo, user_id, company="", job_queue_status="pending_review", fit_score=50,
                               url="https://jobs.example/blank"),
-        "beta": _insert(repo, user_id, company="Beta", status="pending_review", fit_score=40,
+        "beta": _insert(repo, user_id, company="Beta", job_queue_status="pending_review", fit_score=40,
                         url="https://jobs.example/beta"),
     }
-    _insert(repo, user_id, company="Zed", status="triage", snoozed_until=_FUTURE, url="https://jobs.example/zed")
-    _insert(repo, user_id, company="Gone", status="applied", unreachable_since="2026-10-01T00:00:00+00:00",
+    _insert(repo, user_id, company="Zed", job_queue_status="triage", snoozed_until=_FUTURE, url="https://jobs.example/zed")
+    _insert(repo, user_id, company="Gone", job_queue_status="applied", unreachable_since="2026-10-01T00:00:00+00:00",
             url="https://jobs.example/gone")
     PostgresContactRepository(conn).sync_import(user_id, [{
         "dedup_key": "contact-acme", "full_name": "Ada Lovelace", "company_raw": "Acme Inc",
@@ -272,8 +272,8 @@ def filter_scenario(db) -> dict[str, Any]:
     conn.commit()
 
     other_user = _make_user(conn, "queue-other@example.com")
-    _insert(repo, other_user, company="Beta LLC", status="applied", url="https://jobs.example/other-beta")
-    _insert(repo, other_user, company="Acme Inc", status="pending_review", url="https://jobs.example/other-acme")
+    _insert(repo, other_user, company="Beta LLC", job_queue_status="applied", url="https://jobs.example/other-beta")
+    _insert(repo, other_user, company="Acme Inc", job_queue_status="pending_review", url="https://jobs.example/other-acme")
     conn.commit()
     _act_as(conn, user_id)
     return {"repo": repo, "user_id": user_id, "ids": ids}
@@ -328,17 +328,17 @@ def test_refresh_candidates_are_exactly_what_their_counts_count(filter_scenario)
 
     assert _ids(triage) == [ids["acme_robotics"]]
     assert _ids(unrated) == [ids["acme_inc"]]
-    assert set(triage[0]) == {"id", "company", "job_title", "fit_score", "status", "url"}
+    assert set(triage[0]) == {"id", "company", "job_title", "fit_score", "job_queue_status", "url"}
 
 
 def test_company_groups_merge_spellings_and_list_their_own_jobs(db) -> None:
     conn, repo, user_id = db
-    seeq_queue = _insert(repo, user_id, company="Seeq", status="pending_review", found_at="2026-10-03T12:00:00+00:00")
-    seeq_triage = _insert(repo, user_id, company="Seeq", status="triage", found_at="2026-10-02T12:00:00+00:00")
-    seeq_corp = _insert(repo, user_id, company="Seeq Corporation", status="triage", found_at="2026-10-01T12:00:00+00:00")
-    blank = _insert(repo, user_id, company="  ", status="triage")
-    suffix_only = _insert(repo, user_id, company="Inc.", status="pending_review")
-    _insert(repo, user_id, company="Seeq", status="applied")
+    seeq_queue = _insert(repo, user_id, company="Seeq", job_queue_status="pending_review", found_at="2026-10-03T12:00:00+00:00")
+    seeq_triage = _insert(repo, user_id, company="Seeq", job_queue_status="triage", found_at="2026-10-02T12:00:00+00:00")
+    seeq_corp = _insert(repo, user_id, company="Seeq Corporation", job_queue_status="triage", found_at="2026-10-01T12:00:00+00:00")
+    blank = _insert(repo, user_id, company="  ", job_queue_status="triage")
+    suffix_only = _insert(repo, user_id, company="Inc.", job_queue_status="pending_review")
+    _insert(repo, user_id, company="Seeq", job_queue_status="applied")
     conn.commit()
 
     company_view = JobQueueQuery(view=JobQueueView.COMPANY)
@@ -365,9 +365,9 @@ def test_company_groups_merge_spellings_and_list_their_own_jobs(db) -> None:
 
 def test_queue_position_is_the_jobs_index_in_the_listing(db) -> None:
     conn, repo, user_id = db
-    ids = [_insert(repo, user_id, company=f"C{n}", status="pending_review", found_at=f"2026-10-{n + 1:02d}T12:00:00+00:00")
+    ids = [_insert(repo, user_id, company=f"C{n}", job_queue_status="pending_review", found_at=f"2026-10-{n + 1:02d}T12:00:00+00:00")
            for n in range(5)]
-    _insert(repo, user_id, company="Applied", status="applied")
+    _insert(repo, user_id, company="Applied", job_queue_status="applied")
     conn.commit()
     query = JobQueueQuery(view=JobQueueView.QUEUE, sort="date_asc")
 
@@ -416,7 +416,7 @@ def test_page_route_rejects_invalid_parameters(client, query_string: str) -> Non
 # ai: claude-opus-5-5 | 2026-11-03
 def test_page_route_rejects_a_hand_edited_cursor_postgres_cannot_compare(client, db) -> None:
     conn, repo, user_id = db
-    _insert(repo, user_id, company="A", status="triage")
+    _insert(repo, user_id, company="A", job_queue_status="triage")
     conn.commit()
     cursor = encode_cursor("job-queue:fit_asc", ["not-a-number", "2026-10-01", "1"])
 
@@ -429,7 +429,7 @@ def test_page_route_rejects_a_hand_edited_cursor_postgres_cannot_compare(client,
 # ai: claude-opus-5-5 | 2026-11-03 — pages by next_cursor instead of offset
 def test_page_route_pages_by_cursor_and_extends_to_a_focused_job(client, db) -> None:
     conn, repo, user_id = db
-    ids = [_insert(repo, user_id, company=f"C{n}", status="triage", found_at=f"2026-10-{n + 1:02d}T12:00:00+00:00")
+    ids = [_insert(repo, user_id, company=f"C{n}", job_queue_status="triage", found_at=f"2026-10-{n + 1:02d}T12:00:00+00:00")
            for n in range(5)]
     conn.commit()
 
@@ -467,7 +467,7 @@ def _two_pages_around_a_change(
 
 def test_a_row_rescored_below_the_page_boundary_skips_nothing(db) -> None:
     conn, repo, user_id = db
-    ids = [_insert(repo, user_id, company=f"C{fit}", status="triage", fit_score=fit) for fit in (90, 80, 70, 60, 50, 40)]
+    ids = [_insert(repo, user_id, company=f"C{fit}", job_queue_status="triage", fit_score=fit) for fit in (90, 80, 70, 60, 50, 40)]
     conn.commit()
     query = JobQueueQuery(view=JobQueueView.TRIAGE, sort="fit_desc_date_desc")
 
@@ -481,7 +481,7 @@ def test_a_row_rescored_below_the_page_boundary_skips_nothing(db) -> None:
 
 def test_a_row_that_leaves_the_filter_or_the_view_skips_nothing(db) -> None:
     conn, repo, user_id = db
-    ids = [_insert(repo, user_id, company=f"C{n}", status="triage", found_at=f"2026-10-{20 - n:02d}T12:00:00+00:00")
+    ids = [_insert(repo, user_id, company=f"C{n}", job_queue_status="triage", found_at=f"2026-10-{20 - n:02d}T12:00:00+00:00")
            for n in range(6)]
     conn.commit()
 
@@ -490,18 +490,18 @@ def test_a_row_that_leaves_the_filter_or_the_view_skips_nothing(db) -> None:
     assert seen == ids
 
     triage = JobQueueQuery(view=JobQueueView.TRIAGE)
-    seen = _two_pages_around_a_change(repo, conn, user_id, triage, lambda: repo.update(user_id, ids[1], {"status": "applied"}))
+    seen = _two_pages_around_a_change(repo, conn, user_id, triage, lambda: repo.update(user_id, ids[1], {"job_queue_status": "applied"}))
     assert seen == ids
 
 
 def test_company_groups_page_by_cursor_when_a_group_disappears(db) -> None:
     conn, repo, user_id = db
-    ids = [_insert(repo, user_id, company=name, status="triage") for name in ("Acme", "Beta", "Cobalt", "Delta")]
+    ids = [_insert(repo, user_id, company=name, job_queue_status="triage") for name in ("Acme", "Beta", "Cobalt", "Delta")]
     conn.commit()
     query = JobQueueQuery(view=JobQueueView.COMPANY)
 
     first = repo.list_queue_companies(user_id, query, 2)
-    repo.update(user_id, ids[0], {"status": "applied"})  # Acme's only job leaves: its group goes
+    repo.update(user_id, ids[0], {"job_queue_status": "applied"})  # Acme's only job leaves: its group goes
     conn.commit()
     second = repo.list_queue_companies(user_id, query, 10, first.next_after)
 
@@ -511,8 +511,8 @@ def test_company_groups_page_by_cursor_when_a_group_disappears(db) -> None:
 def test_companies_and_history_routes_page_by_cursor(client, db) -> None:
     conn, repo, user_id = db
     for name in ("Acme", "Beta", "Cobalt"):
-        _insert(repo, user_id, company=name, status="triage")
-    history_ids = [_insert(repo, user_id, company=f"H{n}", status="applied", found_at=f"2026-09-{n + 1:02d}T12:00:00+00:00")
+        _insert(repo, user_id, company=name, job_queue_status="triage")
+    history_ids = [_insert(repo, user_id, company=f"H{n}", job_queue_status="applied", found_at=f"2026-09-{n + 1:02d}T12:00:00+00:00")
                    for n in range(3)]
     conn.commit()
 
@@ -533,7 +533,7 @@ def test_companies_and_history_routes_page_by_cursor(client, db) -> None:
 
 def test_options_counts_companies_and_candidates_routes(client, db) -> None:
     conn, repo, user_id = db
-    _insert(repo, user_id, company="Acme", status="triage", url="https://jobs.example/a")
+    _insert(repo, user_id, company="Acme", job_queue_status="triage", url="https://jobs.example/a")
     conn.commit()
 
     options = client.get("/api/jobs/queue/options").get_json()
@@ -565,15 +565,15 @@ def test_page_route_attaches_each_jobs_company_summary(client, db) -> None:
     plain normalized company name."""
     conn, repo, user_id = db
     stages = PostgresApplicationStageRepository(conn)
-    rejected = _insert(repo, user_id, company="Cash App", status="applied", on_sheet=1, url="https://jobs.example/c1")
+    rejected = _insert(repo, user_id, company="Cash App", job_queue_status="applied", on_sheet=1, url="https://jobs.example/c1")
     stages.insert(user_id, {"job_id": rejected, "status": "applied", "date": "2026-09-01", "notes": None})
     stages.insert(user_id, {"job_id": rejected, "status": "rejected", "date": "2026-09-10", "notes": None})
-    _insert(repo, user_id, company="Cash App", status="applied", on_sheet=1, url="https://jobs.example/c2")
-    _insert(repo, user_id, company="Cash App", status="skipped", url="https://jobs.example/c3")  # not on the sheet
+    _insert(repo, user_id, company="Cash App", job_queue_status="applied", on_sheet=1, url="https://jobs.example/c2")
+    _insert(repo, user_id, company="Cash App", job_queue_status="skipped", url="https://jobs.example/c3")  # not on the sheet
     conn.commit()
     PostgresCompanyAliasRepository(conn).upsert(user_id, alias_company="Block", canonical_company="Cash App")
-    block = _insert(repo, user_id, company="Block", status="triage", found_at="2026-10-02T12:00:00+00:00")
-    blank = _insert(repo, user_id, company="", status="triage", found_at="2026-10-01T12:00:00+00:00")
+    block = _insert(repo, user_id, company="Block", job_queue_status="triage", found_at="2026-10-02T12:00:00+00:00")
+    blank = _insert(repo, user_id, company="", job_queue_status="triage", found_at="2026-10-01T12:00:00+00:00")
     PostgresContactRepository(conn).sync_import(user_id, [{
         "dedup_key": "contact-block", "full_name": "Grace Hopper", "company_raw": "Block, Inc.",
         "company_normalized": "block", "position": "Recruiter", "normalized_title": "recruiter",
@@ -582,7 +582,7 @@ def test_page_route_attaches_each_jobs_company_summary(client, db) -> None:
     }])
     conn.commit()
     other_user = _make_user(conn, "queue-summary-other@example.com")
-    _insert(repo, other_user, company="Cash App", status="applied", on_sheet=1, url="https://jobs.example/other")
+    _insert(repo, other_user, company="Cash App", job_queue_status="applied", on_sheet=1, url="https://jobs.example/other")
     conn.commit()
     _act_as(conn, user_id)
 

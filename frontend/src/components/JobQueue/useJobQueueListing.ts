@@ -402,7 +402,7 @@ export function useJobQueueListing(
       } else if (enabled && change.type === "update") {
         const updated = change.job;
         const statuses = viewStatusesRef.current;
-        const staysInView = statuses == null || statuses.includes(updated.status || "");
+        const staysInView = statuses == null || statuses.includes(updated.job_queue_status || "");
         let companyChanged = false;
         setItems((current) => (
           staysInView

@@ -124,7 +124,7 @@ def test_manual_job_returns_existing_job_on_duplicate_url_race(
         "url": "https://example.com/jobs/dup",
         "company": "Acme",
         "job_title": "Staff Engineer",
-        "status": "pending_review",
+        "job_queue_status": "pending_review",
     }
     repos = {
         "conn": FakeConnection(),

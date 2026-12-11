@@ -71,14 +71,14 @@ def test_queue_view_omits_heavy_columns_and_computes_flags(pg_dsn: str) -> None:
             {
                 "company": "Acme",
                 "job_title": "Backend Engineer",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "job_description": "Full JD text",
                 "fit_reasoning": "Strong match on backend experience",
             },
         )
         repo.insert(
             user_id,
-            {"company": "Beta", "job_title": "No JD Role", "status": "pending_review"},
+            {"company": "Beta", "job_title": "No JD Role", "job_queue_status": "pending_review"},
         )
         conn.commit()
 
@@ -105,14 +105,14 @@ def test_triage_view_omits_heavy_columns_and_computes_flags(pg_dsn: str) -> None
             {
                 "company": "Acme",
                 "job_title": "Backend Engineer",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "raw_jd_snippet": "Captured snippet",
                 "certainty_reason": "Parser was unsure about seniority",
             },
         )
         repo.insert(
             user_id,
-            {"company": "Beta", "job_title": "Dup Candidate", "status": "possible_duplicate"},
+            {"company": "Beta", "job_title": "Dup Candidate", "job_queue_status": "possible_duplicate"},
         )
         conn.commit()
 
@@ -138,7 +138,7 @@ def test_get_by_statuses_still_returns_full_rows_for_non_display_callers(pg_dsn:
         repo = PostgresJobRepository(conn)
         repo.insert(
             user_id,
-            {"company": "Acme", "job_title": "Backend Engineer", "status": "triage", "job_description": "Full JD text"},
+            {"company": "Acme", "job_title": "Backend Engineer", "job_queue_status": "triage", "job_description": "Full JD text"},
         )
         conn.commit()
 
@@ -163,14 +163,14 @@ def test_display_queries_compute_description_unavailable_in_sql(pg_dsn: str) -> 
         user_id = _make_user(conn)
         repo = PostgresJobRepository(conn)
         no_desc_id = repo.insert(
-            user_id, {"company": "A", "job_title": "No description", "status": "triage"}
+            user_id, {"company": "A", "job_title": "No description", "job_queue_status": "triage"}
         )
         bare_url_id = repo.insert(
             user_id,
             {
                 "company": "B",
                 "job_title": "Bare URL only",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "raw_jd_snippet": "https://example.com/jobs/123",
             },
         )
@@ -179,7 +179,7 @@ def test_display_queries_compute_description_unavailable_in_sql(pg_dsn: str) -> 
             {
                 "company": "C",
                 "job_title": "Tracking pixel link",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "raw_jd_snippet": "Click here: https://track.customer.io/e/c/abc123",
             },
         )
@@ -188,7 +188,7 @@ def test_display_queries_compute_description_unavailable_in_sql(pg_dsn: str) -> 
             {
                 "company": "D",
                 "job_title": "Real JD",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "job_description": "We are looking for a backend engineer " * 20,
             },
         )
@@ -220,7 +220,7 @@ def test_get_sheet_entries_omits_columns_the_sheet_route_never_uses(pg_dsn: str)
             {
                 "company": "Acme",
                 "job_title": "Backend Engineer",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "on_sheet": 1,
                 "job_description": "Full JD text",
                 "fit_reasoning": "Strong match",
@@ -229,7 +229,7 @@ def test_get_sheet_entries_omits_columns_the_sheet_route_never_uses(pg_dsn: str)
         )
         repo.insert(
             user_id,
-            {"company": "Beta", "job_title": "Not On Sheet", "status": "triage"},
+            {"company": "Beta", "job_title": "Not On Sheet", "job_queue_status": "triage"},
         )
         conn.commit()
 

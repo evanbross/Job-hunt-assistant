@@ -124,7 +124,7 @@ def test_checker_returns_the_row_it_matched_not_a_same_titled_neighbour() -> Non
 
 
 def test_same_requisition_under_another_slug_is_an_exact_match() -> None:
-    known = [{"id": 7, "company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767"), "status": "triage"}]
+    known = [{"id": 7, "company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767"), "job_queue_status": "triage"}]
     _status, source, _hint, matched_id, _scores = db_match_for_job(
         job_title=_TITLE,
         company="CVS Health",
@@ -152,7 +152,7 @@ def test_recheck_clears_a_flag_between_two_requisitions(pg_dsn: str) -> None:
         repo = PostgresJobRepository(conn)
         original_id = repo.insert(
             user_id,
-            {"company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767"), "status": "triage"},
+            {"company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767"), "job_queue_status": "triage"},
         )
         flagged_id = repo.insert(
             user_id,
@@ -160,7 +160,7 @@ def test_recheck_clears_a_flag_between_two_requisitions(pg_dsn: str) -> None:
                 "company": "CVS Health",
                 "job_title": _TITLE,
                 "url": _cvs_url("R1079811"),
-                "status": "possible_duplicate",
+                "job_queue_status": "possible_duplicate",
                 "duplicate_of_id": original_id,
                 "duplicate_hint": "Possible duplicate of ...",
                 "fit_score": 80,
@@ -173,7 +173,7 @@ def test_recheck_clears_a_flag_between_two_requisitions(pg_dsn: str) -> None:
 
         assert changed is True
         cleared = repo.get_by_id(user_id, flagged_id)
-        assert cleared["status"] == "pending_review"
+        assert cleared["job_queue_status"] == "pending_review"
         assert cleared["duplicate_of_id"] is None
         assert cleared["duplicate_hint"] is None
     finally:

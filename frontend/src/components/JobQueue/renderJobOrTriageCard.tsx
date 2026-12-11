@@ -38,7 +38,7 @@ export default function renderJobOrTriageCard(
   onNavigateToJobCard: ((id: number | null, status: string) => void) | null | undefined,
   defaultSnoozeDays: number,
 ) {
-  if (job.status === "pending_review") {
+  if (job.job_queue_status === "pending_review") {
     // queueHandlers is only ever null for callers that never render a
     // pending_review job through this path (e.g. the triage-only view) — see
     // types/jobQueue.ts's QueueHandlers.
@@ -58,7 +58,7 @@ export default function renderJobOrTriageCard(
       />
     );
   }
-  if (job.status === "possible_duplicate") {
+  if (job.job_queue_status === "possible_duplicate") {
     return (
       <DuplicateCard
         key={job.id}

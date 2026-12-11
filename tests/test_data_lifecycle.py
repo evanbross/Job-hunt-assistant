@@ -154,7 +154,7 @@ def test_deleting_the_account_cascades_to_its_data(pg_dsn: str) -> None:
         set_current_user(conn.cursor(), user_id)
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO jobs (user_id, dedup_key, company, job_title, url, source, status, found_at)"
+            "INSERT INTO jobs (user_id, dedup_key, company, job_title, url, source, job_queue_status, found_at)"
             " VALUES (%s, 'k', 'Acme', 'Eng', 'https://example.com/j', 'email', 'pending_review', '2026-01-01')",
             (user_id,),
         )
@@ -270,7 +270,7 @@ def test_run_data_lifecycle_sweep_leaves_rls_armed_afterward(pg_dsn: str) -> Non
         user_a = _new_user(conn)
         set_current_user(conn.cursor(), user_a)
         conn.cursor().execute(
-            "INSERT INTO jobs (user_id, dedup_key, company, job_title, url, source, status, found_at)"
+            "INSERT INTO jobs (user_id, dedup_key, company, job_title, url, source, job_queue_status, found_at)"
             " VALUES (%s, 'k2', 'Acme', 'Eng', 'https://example.com/j2', 'email', 'pending_review', '2026-01-01')",
             (user_a,),
         )

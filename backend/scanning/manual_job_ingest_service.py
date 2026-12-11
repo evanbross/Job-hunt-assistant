@@ -430,14 +430,14 @@ class ManualJobIngestService:
 
         job_dict: dict = {
             **fields,
-            "status": status,
+            "job_queue_status": status,
             "duplicate_hint": duplicate_hint,
             "duplicate_of_id": duplicate_of_id,
         }
         job_dict, import_warnings = normalize_and_validate(job_dict)
         job_dict["import_warnings"] = import_warnings_to_json(import_warnings)
-        if import_warnings and job_dict["status"] != "possible_duplicate":
-            job_dict["status"] = "triage"
+        if import_warnings and job_dict["job_queue_status"] != "possible_duplicate":
+            job_dict["job_queue_status"] = "triage"
 
         # ai: claude-opus-5-5 | 2026-11-15
         # The same posting is already a job: hand that job back for the caller to

@@ -100,6 +100,6 @@ def is_req_closed_job_row(job: dict) -> bool:
     """
     if job.get(REQ_CLOSED_ROW_FLAG):
         return True
-    return (job.get("status") or "").strip() == "skipped" and (
+    return (job.get("job_queue_status") or "").strip() == "skipped" and (
         job.get("skip_reason") or ""
     ).strip() == REQ_CLOSED_SKIP_REASON

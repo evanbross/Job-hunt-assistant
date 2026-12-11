@@ -75,7 +75,7 @@ def test_postgres_backend_initializes_and_supports_repositories(pg_dsn: str) -> 
                 "job_title": "Senior Engineer",
                 "url": "https://example.com/jobs/1",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-05-01T12:00:00+00:00",
             },
         )
@@ -131,7 +131,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
                 "job_title": "Principal Backend Engineer",
                 "url": "https://www.linkedin.com/jobs/view/4471961609/",
                 "source": "LinkedIn",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-10-14T12:00:00+00:00",
                 "linkedin_ai_insight": "You'd be a top applicant, based on your skills, experience, and chances of hearing back",
             },
@@ -151,7 +151,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/ai-insight-2",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-10-14T12:00:00+00:00",
             },
         )
@@ -184,7 +184,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
                 "job_title": "Staff Engineer",
                 "url": "https://example.com/jobs/date-posted-1",
                 "source": "career_site",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-11-28T12:00:00+00:00",
                 "date_posted": "2026-11-20",
             },
@@ -203,7 +203,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/date-posted-2",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-11-28T12:00:00+00:00",
             },
         )
@@ -237,7 +237,7 @@ def test_jobs_found_at_is_stamped_by_the_database_on_insert(pg_dsn: str) -> None
                 "job_title": "Staff Engineer",
                 "url": "https://example.com/jobs/found-at-1",
                 "source": "manual",
-                "status": "triage",
+                "job_queue_status": "triage",
             },
         )
         repos["conn"].commit()
@@ -271,7 +271,7 @@ def test_migrate_converts_a_legacy_date_found_column_to_found_at(pg_dsn: str) ->
         cur.execute("ALTER TABLE jobs ALTER COLUMN found_at_has_time DROP NOT NULL")
         cur.execute("ALTER TABLE jobs ADD COLUMN date_found TEXT")
         cur.execute(
-            "INSERT INTO jobs (user_id, dedup_key, company, job_title, status, date_found,"
+            "INSERT INTO jobs (user_id, dedup_key, company, job_title, job_queue_status, date_found,"
             " found_at, found_at_has_time)"
             " VALUES (%s, 'legacy-date-only', 'Acme', 'Eng', 'triage', '2026-11-14', NULL, NULL),"
             " (%s, 'legacy-stamped', 'Acme', 'Eng', 'triage', '2026-12-09',"
@@ -320,7 +320,7 @@ def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None
                 "job_title": "Backend Engineer",
                 "url": "https://example.com/jobs/2",
                 "source": "email",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-05-01T12:00:00+00:00",
                 "sender_email": "jobs@example.com",
             },
@@ -644,7 +644,7 @@ def test_update_if_status_not_in_rejects_when_status_is_excluded(pg_dsn: str) ->
                 "job_title": "Senior Engineer",
                 "url": "https://example.com/jobs/status-guard-1",
                 "source": "manual",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "found_at": "2026-10-05T12:00:00+00:00",
             },
         )
@@ -653,22 +653,22 @@ def test_update_if_status_not_in_rejects_when_status_is_excluded(pg_dsn: str) ->
         # The job is already "applied" (a user-committed status) -- a
         # re-score computed from stale data must not be allowed to revert it.
         blocked = repos["jobs"].update_if_status_not_in(
-            user_id, job_id, {"status": "triage", "fit_score": 40}, {"applied", "skipped"}
+            user_id, job_id, {"job_queue_status": "triage", "fit_score": 40}, {"applied", "skipped"}
         )
         repos["conn"].commit()
 
         assert blocked is None
-        assert repos["jobs"].get_by_id(user_id, job_id)["status"] == "applied"
+        assert repos["jobs"].get_by_id(user_id, job_id)["job_queue_status"] == "applied"
 
         # A job NOT in the excluded set is updated normally, and the row
         # comes back directly from RETURNING * -- no second SELECT needed.
         allowed = repos["jobs"].update_if_status_not_in(
-            user_id, job_id, {"status": "triage", "fit_score": 40}, {"possible_duplicate"}
+            user_id, job_id, {"job_queue_status": "triage", "fit_score": 40}, {"possible_duplicate"}
         )
         repos["conn"].commit()
 
         assert allowed is not None
-        assert allowed["status"] == "triage"
+        assert allowed["job_queue_status"] == "triage"
         assert allowed["fit_score"] == 40
     finally:
         repos["conn"].close()
@@ -821,7 +821,7 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
                 "job_title": "Backend Engineer",
                 "url": "https://example.com/jobs/3",
                 "source": "email",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "found_at": "2026-05-01T12:00:00+00:00",
                 "fit_score": 82,
             },
@@ -834,7 +834,7 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
                 "job_title": "Frontend Engineer",
                 "url": "https://example.com/jobs/4",
                 "source": "email",
-                "status": "skipped",
+                "job_queue_status": "skipped",
                 "found_at": "2026-05-01T12:00:00+00:00",
                 "skip_reason": "duplicate",
             },
@@ -847,7 +847,7 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
         assert emails[0]["job_count"] == 2
         assert emails[0]["job_id"] == first_job_id
         assert [job["id"] for job in emails[0]["jobs"]] == [first_job_id, second_job_id]
-        assert emails[0]["jobs"][0]["status"] == "applied"
+        assert emails[0]["jobs"][0]["job_queue_status"] == "applied"
         assert emails[0]["jobs"][1]["skip_reason"] == "duplicate"
     finally:
         repos["conn"].close()
@@ -944,7 +944,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/race",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
@@ -959,7 +959,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
                     "job_title": "Engineer (second capture of the same posting)",
                     "url": "https://example.com/jobs/race",
                     "source": "manual",
-                    "status": "pending_review",
+                    "job_queue_status": "pending_review",
                     "found_at": "2026-08-12T12:00:00+00:00",
                 },
             )
@@ -976,7 +976,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
                 "job_title": "Unrelated job, different URL",
                 "url": "https://example.com/jobs/not-a-race",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
@@ -1182,7 +1182,7 @@ def test_jobs_url_unique_index_allows_multiple_empty_urls(pg_dsn: str) -> None:
                 "job_title": "Engineer",
                 "url": "",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
@@ -1194,7 +1194,7 @@ def test_jobs_url_unique_index_allows_multiple_empty_urls(pg_dsn: str) -> None:
                 "job_title": "Other Engineer",
                 "url": "",
                 "source": "manual",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-08-12T12:00:00+00:00",
             },
         )
@@ -1248,7 +1248,7 @@ def test_migrate_skips_url_unique_index_when_legacy_duplicates_exist(
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/legacy-dup",
                 "source": "manual",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "on_sheet": 1,
                 "found_at": "2026-08-12T12:00:00+00:00",
             },
@@ -1261,7 +1261,7 @@ def test_migrate_skips_url_unique_index_when_legacy_duplicates_exist(
                 "job_title": "Engineer (duplicate capture, predates the fix)",
                 "url": "https://example.com/jobs/legacy-dup",
                 "source": "manual",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "on_sheet": 1,
                 "found_at": "2026-08-12T12:00:00+00:00",
             },
@@ -1340,7 +1340,7 @@ def test_history_page_query_paginates_searches_and_batches_stages(pg_dsn: str) -
                     "job_title": "Engineer",
                     "url": f"https://example.com/hist/{index}",
                     "source": "manual",
-                    "status": "applied",
+                    "job_queue_status": "applied",
                     "found_at": "2026-05-01T12:00:00+00:00",
                 },
             )
@@ -1396,7 +1396,7 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
     """An install from before the interview stages: eval_1 exists without
     hr_screen_done (renamed in place, keeping its colors), while eval_test sits
     beside an already-seeded code_eval (merged into it). The stages follow, and
-    the seed then fixes labels and sort order. jobs.status holds the queue
+    the seed then fixes labels and sort order. jobs.job_queue_status holds the queue
     lifecycle, not stage keys, so it is left alone."""
     conn = get_connection(pg_dsn)
     try:
@@ -1424,7 +1424,7 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/eval-rename",
                 "source": "manual",
-                "status": "applied",  # ai: claude-opus-5-5 | 2026-12-10 -- a queue status now
+                "job_queue_status": "applied",  # ai: claude-opus-5-5 | 2026-12-10 -- a queue status now
                 "found_at": "2026-10-01T12:00:00+00:00",
             },
         )
@@ -1449,8 +1449,8 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
             interview_stage: "hr_screen_done",
             test_stage: "code_eval",
         }
-        cur.execute("SELECT status FROM jobs WHERE id = %s", (job_id,))
-        assert cur.fetchone()["status"] == "applied"
+        cur.execute("SELECT job_queue_status FROM jobs WHERE id = %s", (job_id,))
+        assert cur.fetchone()["job_queue_status"] == "applied"
     finally:
         conn.close()
 
@@ -1465,7 +1465,7 @@ def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
     conn = get_connection(pg_dsn)
     try:
         cur = conn.cursor()
-        cur.execute("ALTER TABLE jobs DROP CONSTRAINT jobs_status_fkey")
+        cur.execute("ALTER TABLE jobs DROP CONSTRAINT jobs_job_queue_status_fkey")
         cur.execute(
             "INSERT INTO application_stage_statuses (key, label, sort_order)"
             " VALUES ('possible_duplicate', 'Possible Duplicate', 999)"
@@ -1480,7 +1480,7 @@ def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
         def job(name: str, status: str | None, on_sheet: int) -> int:
             return jobs.insert(
                 user_id,
-                {"dedup_key": name, "company": name, "job_title": "Engineer", "status": status, "on_sheet": on_sheet},
+                {"dedup_key": name, "company": name, "job_title": "Engineer", "job_queue_status": status, "on_sheet": on_sheet},
             )
 
         ids = {
@@ -1500,8 +1500,8 @@ def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
         migrate_database(pg_dsn, runtime_database_url(pg_dsn))
         migrate_database(pg_dsn, runtime_database_url(pg_dsn))
 
-        cur.execute("SELECT company, status FROM jobs WHERE id = ANY(%s)", (list(ids.values()),))
-        assert {row["company"]: row["status"] for row in cur.fetchall()} == {
+        cur.execute("SELECT company, job_queue_status FROM jobs WHERE id = ANY(%s)", (list(ids.values()),))
+        assert {row["company"]: row["job_queue_status"] for row in cur.fetchall()} == {
             "stage_key_on_sheet": "applied",
             "free_text_on_sheet": "applied",
             "triage_on_sheet": "applied",
@@ -1523,6 +1523,45 @@ def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
 
         with pytest.raises(psycopg2.errors.ForeignKeyViolation):
             job("after", "Applied", 1)
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def test_migrate_renames_jobs_status_to_job_queue_status(pg_dsn: str) -> None:
+    """A database from before the rename: the column is jobs.status and the
+    foreign key carries the old name. Both are renamed and the rows kept, and a
+    second migration (an app restart) leaves them alone."""
+    conn = get_connection(pg_dsn)
+    try:
+        cur = conn.cursor()
+        cur.execute("ALTER TABLE jobs RENAME COLUMN job_queue_status TO status")
+        cur.execute("ALTER TABLE jobs RENAME CONSTRAINT jobs_job_queue_status_fkey TO jobs_status_fkey")
+        user_id = PostgresUserAccountRepository(conn).create_pending(
+            "rename@example.com", "seed-rename@example.com", "2099-01-01"
+        )["id"]
+        set_current_user(cur, user_id)
+        cur.execute(
+            "INSERT INTO jobs (user_id, dedup_key, company, job_title, status) VALUES (%s, 'r', 'Acme', 'Engineer', 'triage')"
+            " RETURNING id",
+            (user_id,),
+        )
+        job_id = cur.fetchone()["id"]
+        conn.commit()
+
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'jobs'"
+            " AND column_name IN ('status', 'job_queue_status')"
+        )
+        assert [row["column_name"] for row in cur.fetchall()] == ["job_queue_status"]
+        cur.execute("SELECT conname FROM pg_constraint WHERE conname LIKE 'jobs_%%status_fkey'")
+        assert [row["conname"] for row in cur.fetchall()] == ["jobs_job_queue_status_fkey"]
+        set_current_user(cur, user_id)
+        assert PostgresJobRepository(conn).get_by_id(user_id, job_id)["job_queue_status"] == "triage"
     finally:
         conn.rollback()
         conn.close()
@@ -1597,7 +1636,7 @@ def test_migrate_renumbers_interview_stages(
                 "job_title": "Engineer",
                 "url": "https://example.com/jobs/renumber",
                 "source": "manual",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "found_at": "2026-10-01T12:00:00+00:00",
             },
         )

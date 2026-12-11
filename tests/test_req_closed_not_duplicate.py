@@ -61,7 +61,7 @@ def _tapcart_row(**overrides: object) -> dict:
         "job_title": "Sr. React Native Engineer",
         "company": "Tapcart",
         "url": _TAPCART_URL,
-        "status": "pending_review",
+        "job_queue_status": "pending_review",
         "skip_reason": None,
     }
     row.update(overrides)
@@ -77,14 +77,14 @@ def test_open_job_still_fuzzy_matches() -> None:
 
 
 def test_req_closed_job_is_not_a_fuzzy_duplicate_destination() -> None:
-    row = _tapcart_row(status="skipped", skip_reason="req_closed")
+    row = _tapcart_row(job_queue_status="skipped", skip_reason="req_closed")
     assert _match([row]) == (None, None, None, None, None)
 
 
 def test_other_skip_reasons_still_match() -> None:
     """Only req_closed is excluded — a job skipped for any other reason is
     still a live thing the user chose to pass on, and remains match-worthy."""
-    row = _tapcart_row(status="skipped", skip_reason="not_interested")
+    row = _tapcart_row(job_queue_status="skipped", skip_reason="not_interested")
     _tracked, source, _hint, matched_id, _scores = _match([row])
     assert source == "db_fuzzy"
     assert matched_id == 2665
@@ -93,7 +93,7 @@ def test_other_skip_reasons_still_match() -> None:
 def test_req_closed_job_still_matches_on_exact_url() -> None:
     """jobs.url is uniquely indexed, so the same posting must stay recognisable
     regardless of status or a re-import would hit DuplicateJobUrlError."""
-    row = _tapcart_row(status="skipped", skip_reason="req_closed")
+    row = _tapcart_row(job_queue_status="skipped", skip_reason="req_closed")
     _tracked, source, _hint, matched_id, _scores = _match([row], job_url=_TAPCART_URL)
     assert source == "db_url"
     assert matched_id == 2665
@@ -143,12 +143,12 @@ def test_dismissed_duplicate_ids_tolerates_unset_and_corrupt_values() -> None:
 def test_on_sheet_req_closed_flag_excludes_fuzzy_match() -> None:
     """Sheet jobs record a closed req as a stage row, not on the jobs row, so the
     row alone says 'applied'. get_all_ordered folds the stage into is_req_closed."""
-    row = _tapcart_row(status="applied", is_req_closed=True)
+    row = _tapcart_row(job_queue_status="applied", is_req_closed=True)
     assert _match([row]) == (None, None, None, None, None)
 
 
 def test_on_sheet_job_without_flag_still_matches() -> None:
-    row = _tapcart_row(status="applied", is_req_closed=False)
+    row = _tapcart_row(job_queue_status="applied", is_req_closed=False)
     _tracked, source, _hint, matched_id, _scores = _match([row])
     assert source == "db_fuzzy"
     assert matched_id == 2665
@@ -158,8 +158,8 @@ def test_duplicate_checker_itself_skips_req_closed_rows() -> None:
     """The exclusion lives in DuplicateChecker.check, so callers that bypass
     db_match_for_job (ingest, board search, repair) get it too."""
     checker = DuplicateChecker()
-    closed = _tapcart_row(status="skipped", skip_reason="req_closed")
-    flagged = _tapcart_row(id=2670, status="applied", is_req_closed=True)
+    closed = _tapcart_row(job_queue_status="skipped", skip_reason="req_closed")
+    flagged = _tapcart_row(id=2670, job_queue_status="applied", is_req_closed=True)
     open_row = _tapcart_row(id=2671)
     kwargs = {"job_title": "Sr. Full Stack Engineer", "company": "Tapcart", "job_url": ""}
     assert checker.check(sheet_jobs=[closed, flagged], **kwargs) is None
@@ -171,7 +171,7 @@ def _new_job(title: str, **overrides: object) -> dict:
         "job_title": title,
         "company": "Tapcart",
         "url": f"https://example.com/{title.replace(' ', '-').lower()}",
-        "status": "pending_review",
+        "job_queue_status": "pending_review",
     }
     job.update(overrides)
     return job
@@ -189,19 +189,19 @@ def test_get_all_ordered_flags_both_req_closed_shapes(pg_dsn: str) -> None:
         stages = PostgresApplicationStageRepository(conn)
 
         queue_closed = jobs.insert(
-            user_id, _new_job("queue closed", status="skipped", skip_reason="req_closed")
+            user_id, _new_job("queue closed", job_queue_status="skipped", skip_reason="req_closed")
         )
-        sheet_closed = jobs.insert(user_id, _new_job("sheet closed", status="applied"))
+        sheet_closed = jobs.insert(user_id, _new_job("sheet closed", job_queue_status="applied"))
         stages.insert(
             user_id,
             {"job_id": sheet_closed, "status": "req_closed", "date": "2026-09-01"},
         )
-        sheet_open = jobs.insert(user_id, _new_job("sheet open", status="applied"))
+        sheet_open = jobs.insert(user_id, _new_job("sheet open", job_queue_status="applied"))
         stages.insert(
             user_id, {"job_id": sheet_open, "status": "applied", "date": "2026-09-01"}
         )
         skipped_other = jobs.insert(
-            user_id, _new_job("skipped other", status="skipped", skip_reason="not_a_fit")
+            user_id, _new_job("skipped other", job_queue_status="skipped", skip_reason="not_a_fit")
         )
         conn.commit()
 
@@ -237,7 +237,7 @@ def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> Non
         stages = PostgresApplicationStageRepository(conn)
 
         # original: applied, then its req closes via a stage row
-        original = jobs.insert(user_id, _new_job("original posting", status="applied"))
+        original = jobs.insert(user_id, _new_job("original posting", job_queue_status="applied"))
         stages.insert(
             user_id,
             {"job_id": original, "status": "req_closed", "date": "2026-09-01"},
@@ -247,7 +247,7 @@ def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> Non
             user_id,
             _new_job(
                 "repost 1",
-                status="skipped",
+                job_queue_status="skipped",
                 skip_reason="duplicate",
                 duplicate_of_id=original,
             ),
@@ -258,7 +258,7 @@ def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> Non
             user_id,
             _new_job(
                 "repost 2",
-                status="possible_duplicate",
+                job_queue_status="possible_duplicate",
                 duplicate_of_id=duplicate_of_original,
             ),
         )
@@ -295,12 +295,12 @@ def test_get_duplicate_candidates_matches_get_all_ordered_without_text(pg_dsn: s
 
         original = jobs.insert(
             user_id,
-            _new_job("original posting", status="applied", raw_jd_snippet="x" * 5000),
+            _new_job("original posting", job_queue_status="applied", raw_jd_snippet="x" * 5000),
         )
         stages.insert(user_id, {"job_id": original, "status": "req_closed", "date": "2026-09-01"})
         jobs.insert(
             user_id,
-            _new_job("repost", status="skipped", skip_reason="duplicate", duplicate_of_id=original),
+            _new_job("repost", job_queue_status="skipped", skip_reason="duplicate", duplicate_of_id=original),
         )
         jobs.insert(user_id, _new_job("unrelated posting", job_description="y" * 5000))
         conn.commit()

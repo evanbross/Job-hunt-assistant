@@ -48,7 +48,7 @@ export interface Job {
   raw_jd_snippet?: string | null;
   fit_score?: number | null;
   fit_reasoning?: string | null;
-  status?: string | null;
+  job_queue_status?: string | null; // ai: claude-opus-5-5 | 2026-12-10 -- was status
   certainty_level?: string | null;
   certainty_reason?: string | null;
   certainty_score?: number | null;
@@ -107,7 +107,7 @@ export interface Job {
   // ai: claude-sonnet-5 | 2026-11-30 — also present on plain GET /jobs/<id>
   // as of routes/jobs.py's get_job, for the same reason: that endpoint's
   // only other caller of this field (useCompanyHistoryLookup.ts's missingIds
-  // fallback) was rendering raw jobs.status, which goes stale the moment a
+  // fallback) was rendering raw jobs.job_queue_status, which goes stale the moment a
   // later stage is added without it (job 4111: showed "Applied" there,
   // "Rejected" on the Applications Sheet). Still absent on every other
   // Job-shaped response.
@@ -207,7 +207,7 @@ export interface JobQueueCompaniesPage {
 }
 
 /** GET /api/jobs/queue/refresh-candidates: just what a batch re-fetch needs. */
-export type JobQueueRefreshCandidate = Pick<Job, "id" | "company" | "job_title" | "fit_score" | "status" | "url">;
+export type JobQueueRefreshCandidate = Pick<Job, "id" | "company" | "job_title" | "fit_score" | "job_queue_status" | "url">;
 
 /** A single stage entry attached to a Company History row (see sheetUtils.jobToHistoryRow). */
 export interface ApplicationStage {
@@ -230,7 +230,7 @@ export interface ApplicationHistoryRow {
   // re-normalizing + re-resolving aliases client-side (see rowMatchesCompany
   // in sheetUtils.ts, and the companyAliasMap removal this field replaced).
   company_normalized: string | null;
-  status: string;
+  job_queue_status: string; // ai: claude-opus-5-5 | 2026-12-10 -- was status
   source: string;
   date: string;
   title: string;
@@ -328,7 +328,7 @@ export interface JobHistorySummary {
   url?: string | null;
   source?: string | null;
   fit_score?: number | null;
-  status?: string | null;
+  job_queue_status?: string | null; // ai: claude-opus-5-5 | 2026-12-10 -- was status
   found_at?: string | null; // ai: claude-opus-5-5 | 2026-12-08 -- replaced date_found
   found_at_has_time?: boolean | null;
   has_description: boolean;

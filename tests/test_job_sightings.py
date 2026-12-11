@@ -44,7 +44,7 @@ def _job(dedup_key: str, url: str = _URL, **overrides: Any) -> dict[str, Any]:
         "job_title": "Staff Engineer",
         "url": url,
         "source": "LinkedIn",
-        "status": "pending_review",
+        "job_queue_status": "pending_review",
         "found_at": "2026-11-15T12:00:00+00:00",
     }
     row.update(overrides)
@@ -187,7 +187,7 @@ def test_sightings_route_and_queue_count(client_and_user: tuple[Any, int], pg_ds
 
 def test_lead_detail_includes_sightings(client_and_user: tuple[Any, int], pg_dsn: str) -> None:
     client, user_id = client_and_user
-    job_id = _seed_job_with_sightings(pg_dsn, user_id, status="applied", on_sheet=1)
+    job_id = _seed_job_with_sightings(pg_dsn, user_id, job_queue_status="applied", on_sheet=1)
 
     detail = client.get(f"/api/leads/{job_id}").get_json()
     assert [s["source"] for s in detail["sightings"]] == ["Wellfound", "LinkedIn"]

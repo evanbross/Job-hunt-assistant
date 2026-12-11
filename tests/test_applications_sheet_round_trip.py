@@ -11,7 +11,7 @@
 """The Applications Sheet's read -> edit -> write round trip against real
 Postgres (2026-12-09 review finding 3). The sheet's Status and Date cells show
 the latest *stage*; the edit form used to send them back, and the PUT wrote them
-into jobs.status (the queue lifecycle) and found_at. These tests drive GET
+into jobs.job_queue_status (the queue lifecycle) and found_at. These tests drive GET
 /api/applications, build the PUT body exactly as ApplicationSheetPanel.tsx's
 edit form does, and check what Postgres holds afterwards."""
 
@@ -78,7 +78,7 @@ def _tracked_job_with_a_later_stage(pg_dsn: str, user_id: int) -> int:
             {
                 "company": "Acme",
                 "job_title": "Engineer",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "on_sheet": 1,
                 "found_at": _FOUND_AT,
                 "found_at_has_time": True,
@@ -143,7 +143,7 @@ def test_saving_only_notes_keeps_found_at_and_the_queue_status(
     assert job["notes"] == "Recruiter called back"
     assert _instant(job["found_at"]) == _instant(_FOUND_AT)
     assert job["found_at_has_time"] is True
-    assert job["status"] == "applied"
+    assert job["job_queue_status"] == "applied"
 
 
 def test_a_stale_tab_sending_the_old_form_shape_changes_neither(
@@ -169,7 +169,7 @@ def test_a_stale_tab_sending_the_old_form_shape_changes_neither(
     assert response.status_code == 200
     job = _job(pg_dsn, user_id, job_id)
     assert _instant(job["found_at"]) == _instant(_FOUND_AT)
-    assert job["status"] == "applied"
+    assert job["job_queue_status"] == "applied"
 
 
 def test_an_explicit_found_date_replaces_found_at_with_a_date_only_value(
@@ -195,7 +195,7 @@ def test_adding_a_row_with_a_status_label_records_it_as_the_first_stage(
     pg_dsn: str, client_and_user: tuple[Any, int]
 ) -> None:
     """The add form sends a stage *label*; it must land as the stage key in
-    application_stages, with jobs.status left at the queue's "applied"."""
+    application_stages, with jobs.job_queue_status left at the queue's "applied"."""
     client, user_id = client_and_user
 
     response = client.post(
@@ -208,7 +208,7 @@ def test_adding_a_row_with_a_status_label_records_it_as_the_first_stage(
     [row] = [row for row in response.get_json()["rows"] if row["stages"]]
     assert [stage["status"] for stage in row["stages"]] == ["recruiter_screen"]
     job = _job(pg_dsn, user_id, row["row_number"])
-    assert job["status"] == "applied"
+    assert job["job_queue_status"] == "applied"
     assert _instant(job["found_at"]) == _instant("2026-12-05T12:00:00+00:00")
 
 

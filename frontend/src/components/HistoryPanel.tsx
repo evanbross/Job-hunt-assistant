@@ -385,7 +385,7 @@ export default function HistoryPanel() {
           ) : jobs.map((job) => {
             const stages = job.stages || [];
             const latestStage = stages[stages.length - 1];
-            const displayStatus = latestStage ? latestStage.status : job.status;
+            const displayStatus = latestStage ? latestStage.status : job.job_queue_status;
             const isOpen = expanded.has(job.id);
             const hasStages = stages.length > 0;
             const rawDesc = descriptions[job.id];

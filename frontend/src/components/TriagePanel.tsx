@@ -1234,7 +1234,7 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
       }
       onDescriptionUpdated(data, {
         previousScore: job.fit_score,
-        previousStatus: job.status,
+        previousStatus: job.job_queue_status,
       });
       setUndoEdit({
         label: "job description",
@@ -1345,7 +1345,7 @@ function TriageCardImpl({ job, onApprove, onSkip, onMarkApplied, onReEvaluate, o
         }
         onDescriptionUpdated(data, {
           previousScore: job.fit_score,
-          previousStatus: job.status,
+          previousStatus: job.job_queue_status,
         });
       }
       setUndoEdit(null);

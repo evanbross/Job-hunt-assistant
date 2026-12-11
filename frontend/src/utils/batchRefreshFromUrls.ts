@@ -83,7 +83,7 @@ export async function runBatchRefreshFromUrls(
           jobTitle: updatedJob.job_title || job.job_title || "",
           newScore: updatedJob.fit_score ?? null,
           previousScore: job.fit_score,
-          status: updatedJob.status || "",
+          status: updatedJob.job_queue_status || "",
         });
         onRefreshed(job, updatedJob);
       }

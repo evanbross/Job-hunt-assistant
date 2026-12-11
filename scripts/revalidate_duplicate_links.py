@@ -104,11 +104,11 @@ def main() -> None:
                 "job %d (%s @ %s): stale link to #%d (%s @ %s) -- CLEAR pointer/hint%s",
                 job_id, job.get("job_title"), job.get("company"),
                 target_id, target.get("job_title"), target.get("company"),
-                " + reset status" if job.get("status") == "possible_duplicate" else "",
+                " + reset status" if job.get("job_queue_status") == "possible_duplicate" else "",
             )
             if args.dry_run:
                 pointer_cleared += 1
-                if job.get("status") == "possible_duplicate":
+                if job.get("job_queue_status") == "possible_duplicate":
                     status_reset += 1
                 continue
 
@@ -124,7 +124,7 @@ def main() -> None:
             updated = repos["jobs"].update_if_status_in(
                 _USER_ID,
                 job_id,
-                {"status": "pending_review" if fit_score >= 70 else "triage"},
+                {"job_queue_status": "pending_review" if fit_score >= 70 else "triage"},
                 {"possible_duplicate"},
             )
             if updated is not None:

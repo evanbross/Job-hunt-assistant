@@ -110,7 +110,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
         "raw_jd_snippet": EMAIL_SNIPPET,
         "fit_reasoning": "Strong infra background.",
         "url": "https://example.com/job/7",
-        "status": "triage",
+        "job_queue_status": "triage",
     }
     repos = {
         "jobs": FakeJobsRepo(job_row),

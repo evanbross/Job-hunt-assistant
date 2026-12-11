@@ -99,7 +99,7 @@ describe("JobQueue", () => {
     ["both", "possible_duplicate", /^Skip/],
   ])("takes a skipped job off the %s view's list (%s card)", async (view, status, skipButton) => {
     window.localStorage.setItem("jha.jobQueue.viewMode", view);
-    page = [{ ...JOB, status }];
+    page = [{ ...JOB, job_queue_status: status }];
     render(<JobQueue isAuthenticated onNavigateToHistory={() => {}} />);
     await screen.findByText(TITLE);
 
@@ -115,7 +115,7 @@ describe("JobQueue", () => {
   // fabricated sender_email too, so every Approve was rejected with a 400.
   it("approves a triage job with only the subject pattern the route accepts", async () => {
     window.localStorage.setItem("jha.jobQueue.viewMode", "both");
-    page = [{ ...JOB, status: "triage" }];
+    page = [{ ...JOB, job_queue_status: "triage" }];
     render(<JobQueue isAuthenticated onNavigateToHistory={() => {}} />);
     await screen.findByText(TITLE);
 
@@ -130,11 +130,11 @@ describe("JobQueue", () => {
   // scoring and repair finished, until the page was reloaded by hand.
   it("re-reads the list when the server signals that jobs changed", async () => {
     vi.stubGlobal("EventSource", FakeEventSource);
-    page = [{ ...JOB, status: "pending_review" }];
+    page = [{ ...JOB, job_queue_status: "pending_review" }];
     render(<JobQueue isAuthenticated onNavigateToHistory={() => {}} />);
     await screen.findByText(TITLE);
 
-    page = [{ ...JOB, status: "pending_review", job_title: "Scored In The Background" }];
+    page = [{ ...JOB, job_queue_status: "pending_review", job_title: "Scored In The Background" }];
     act(() => FakeEventSource.instances[0].emit("jobs"));
 
     await screen.findByText("Scored In The Background");

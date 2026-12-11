@@ -254,7 +254,7 @@ def plan_duplicate_recheck(
     )
     if matched_id == current_link:
         return None
-    status = str(job.get("status") or "")
+    status = str(job.get("job_queue_status") or "")
     auto_skipped = is_auto_duplicate_skip(job)
     if matched_id is None:
         restore = status == "possible_duplicate" or auto_skipped
@@ -309,16 +309,16 @@ def apply_duplicate_recheck(
         jobs_repo.update_if_status_in(
             user_id,
             plan.job_id,
-            {"status": plan.status, "skip_reason": None, "skip_feedback": None},
+            {"job_queue_status": plan.status, "skip_reason": None, "skip_feedback": None},
             {"skipped"},
         )
     elif plan.status == "possible_duplicate":
         jobs_repo.update_if_status_not_in(
-            user_id, plan.job_id, {"status": plan.status}, USER_COMMITTED_JOB_STATUSES
+            user_id, plan.job_id, {"job_queue_status": plan.status}, USER_COMMITTED_JOB_STATUSES
         )
     else:
         jobs_repo.update_if_status_in(
-            user_id, plan.job_id, {"status": plan.status}, {"possible_duplicate"}
+            user_id, plan.job_id, {"job_queue_status": plan.status}, {"possible_duplicate"}
         )
 
 

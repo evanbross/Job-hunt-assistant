@@ -550,7 +550,7 @@ def test_rescore_writes_scores_without_a_caller_connection(
                 "job_title": "Engineer",
                 "url": "https://example.com/j",
                 "source": "email",
-                "status": "pending_review",
+                "job_queue_status": "pending_review",
                 "found_at": "2026-10-28T12:00:00+00:00",
             },
         )

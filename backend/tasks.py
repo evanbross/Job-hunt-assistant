@@ -798,7 +798,7 @@ def run_import_task(
                     i + 1,
                     total,
                     time.monotonic() - t_ingest,
-                    new_job.get("status"),
+                    new_job.get("job_queue_status"),
                     new_job.get("id"),
                     str(new_job.get("job_title") or "")[:60],
                 )

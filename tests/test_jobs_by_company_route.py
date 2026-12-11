@@ -90,8 +90,8 @@ class FakeStagesRepo:
 def test_by_company_attaches_each_jobs_own_stages(monkeypatch: pytest.MonkeyPatch) -> None:
     jobs_repo = FakeJobsRepo(
         [
-            {"id": 7, "company": "Acme", "job_title": "Platform Engineer", "status": "applied"},
-            {"id": 8, "company": "Acme", "job_title": "SRE", "status": "triage"},
+            {"id": 7, "company": "Acme", "job_title": "Platform Engineer", "job_queue_status": "applied"},
+            {"id": 8, "company": "Acme", "job_title": "SRE", "job_queue_status": "triage"},
         ]
     )
     stages_repo = FakeStagesRepo(

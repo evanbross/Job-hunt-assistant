@@ -77,7 +77,7 @@ class FakeJobsRepo:
             "fit_score": None,
             "job_title": "Platform Engineer",
             "raw_jd_snippet": "Full enough platform engineering job description.",
-            "status": "possible_duplicate",
+            "job_queue_status": "possible_duplicate",
         }
 
     def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
@@ -101,7 +101,7 @@ class FakeJobsRepo:
     ) -> dict[str, Any] | None:
         assert user_id == _FAKE_USER_ID
         assert job_id == self.row["id"]
-        if self.row["status"] in excluded_statuses:
+        if self.row["job_queue_status"] in excluded_statuses:
             return None
         self.row.update(fields)
         return dict(self.row)
@@ -174,7 +174,7 @@ def test_re_evaluate_fit_preserves_possible_duplicate_status(
     data = response.get_json()
     assert data["fit_score"] == 92
     assert data["fit_reasoning"] == "Strong platform engineering match."
-    assert data["status"] == "possible_duplicate"
+    assert data["job_queue_status"] == "possible_duplicate"
     assert conn.committed
     assert conn.closed
 
@@ -185,7 +185,7 @@ def test_re_evaluate_fit_clears_scoring_failed_warning_and_promotes_job(
 ) -> None:
     conn = FakeConnection()
     jobs_repo = FakeJobsRepo()
-    jobs_repo.row["status"] = "triage"
+    jobs_repo.row["job_queue_status"] = "triage"
     jobs_repo.row["import_warnings"] = json.dumps(
         ["homepage_url", SCORING_FAILED_WARNING]
     )
@@ -207,7 +207,7 @@ def test_re_evaluate_fit_clears_scoring_failed_warning_and_promotes_job(
 
     assert response.status_code == 200
     data = response.get_json()
-    assert data["status"] == "pending_review"
+    assert data["job_queue_status"] == "pending_review"
     assert json.loads(data["import_warnings"]) == ["homepage_url"]
 
 
@@ -221,7 +221,7 @@ def test_save_job_description_replaces_text_and_rescores(
 ) -> None:
     conn = FakeConnection()
     jobs_repo = FakeJobsRepo()
-    jobs_repo.row["status"] = "triage"
+    jobs_repo.row["job_queue_status"] = "triage"
     repos = {
         "conn": conn,
         "jobs": jobs_repo,
@@ -250,7 +250,7 @@ def test_save_job_description_replaces_text_and_rescores(
     assert response.status_code == 200
     data = response.get_json()
     assert data["fit_score"] == 92
-    assert data["status"] == "pending_review"
+    assert data["job_queue_status"] == "pending_review"
     assert "platform engineering" in data["job_description"].lower()
     assert conn.committed
 
@@ -303,7 +303,7 @@ def test_update_fit_classification_saves_and_returns_updated_job(
     assert response.status_code == 200
     data = response.get_json()
     assert data["fit_score"] == 88
-    assert data["status"] == "pending_review"
+    assert data["job_queue_status"] == "pending_review"
     assert conn.committed
 
 
@@ -459,7 +459,7 @@ class FakeReEvaluateJobsRepo:
 
     def get_by_statuses(self, user_id: int, statuses: list[str]) -> list[dict[str, Any]]:
         assert user_id == _FAKE_USER_ID
-        return [dict(j) for j in self.jobs_by_id.values() if j["status"] in statuses]
+        return [dict(j) for j in self.jobs_by_id.values() if j["job_queue_status"] in statuses]
 
     def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]:
         assert user_id == _FAKE_USER_ID
@@ -493,7 +493,7 @@ class FakeReEvaluateJobsRepo:
     ) -> dict[str, Any] | None:
         assert user_id == _FAKE_USER_ID
         job = self.jobs_by_id.get(job_id)
-        if job is None or job["status"] in excluded_statuses:
+        if job is None or job["job_queue_status"] in excluded_statuses:
             return None
         job.update(fields)
         self.updates_by_id[job_id] = fields
@@ -517,7 +517,7 @@ def test_re_evaluate_queue_auto_skips_exact_url_duplicate_of_applied_job(
                 "company": "Acme",
                 "job_title": "Platform Engineer",
                 "url": "https://boards.greenhouse.io/acme/jobs/12345",
-                "status": "applied",
+                "job_queue_status": "applied",
                 "fit_score": 80,
             },
             {
@@ -525,7 +525,7 @@ def test_re_evaluate_queue_auto_skips_exact_url_duplicate_of_applied_job(
                 "company": "Acme",
                 "job_title": "Platform Engineer",
                 "url": "https://boards.greenhouse.io/acme/jobs/12345",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "fit_score": 55,
                 "raw_jd_snippet": "Full enough platform engineering job description.",
                 "import_warnings": None,
@@ -545,7 +545,7 @@ def test_re_evaluate_queue_auto_skips_exact_url_duplicate_of_applied_job(
     result = run_re_evaluate_task.apply(args=(_FAKE_USER_ID,)).result
 
     rescored_job = jobs_repo.jobs_by_id[2]
-    assert rescored_job["status"] == "skipped"
+    assert rescored_job["job_queue_status"] == "skipped"
     assert rescored_job["duplicate_of_id"] == 1
     assert "Acme" in rescored_job["duplicate_hint"]
     assert result["result"]["db_matches"] == 1
@@ -581,7 +581,7 @@ class FakeReEvaluateJobsRepoWithRace(FakeReEvaluateJobsRepo):
             # Mutate the backing row itself (not a returned copy) so the
             # "concurrent apply" is visible both to this call's return value
             # and to the test's later assertion on jobs_repo.jobs_by_id.
-            self.jobs_by_id[job_id]["status"] = "applied"
+            self.jobs_by_id[job_id]["job_queue_status"] = "applied"
         return super().update_if_status_not_in(user_id, job_id, fields, excluded_statuses)
 
 
@@ -600,7 +600,7 @@ def test_re_evaluate_queue_does_not_clobber_status_applied_mid_run(
                 "company": "Acme",
                 "job_title": "Platform Engineer",
                 "url": "https://boards.greenhouse.io/acme/jobs/999",
-                "status": "triage",
+                "job_queue_status": "triage",
                 "fit_score": 40,
                 "raw_jd_snippet": "Full enough platform engineering job description.",
                 "import_warnings": None,
@@ -620,4 +620,4 @@ def test_re_evaluate_queue_does_not_clobber_status_applied_mid_run(
 
     run_re_evaluate_task.apply(args=(_FAKE_USER_ID,)).result
 
-    assert jobs_repo.jobs_by_id[7]["status"] == "applied"
+    assert jobs_repo.jobs_by_id[7]["job_queue_status"] == "applied"

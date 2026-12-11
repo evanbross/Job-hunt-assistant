@@ -9,7 +9,7 @@
 
 """Recruiter lead tracking (docs: "Recruiter Lead Tracking -- Plan", phase 1).
 
-A lead is a tracked job (jobs.on_sheet = 1, jobs.status = 'applied' -- the same
+A lead is a tracked job (jobs.on_sheet = 1, jobs.job_queue_status = 'applied' -- the same
 pair every other part of the app already reads as "a job the user is tracking")
 that came from a recruiter (jobs.origin = 'recruiter_contact') or has people
 attached through job_contacts. Where it stands is its latest application stage,
@@ -268,7 +268,7 @@ class LeadService:
             "company": new.company,
             "job_title": new.job_title,
             "source": LEAD_SOURCE_LABEL,
-            "status": "applied",
+            "job_queue_status": "applied",
             "on_sheet": 1,
             "origin": "recruiter_contact",
             **found_at_for_date(new.stage_date),  # ai: claude-opus-5-5 | 2026-12-08

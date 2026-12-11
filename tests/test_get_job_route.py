@@ -28,12 +28,12 @@
 # ai: claude-sonnet-5 | 2026-11-30
 """GET /jobs/<id> route tests.
 
-This bare single-job lookup used to return jobs.status with no stages or
+This bare single-job lookup used to return jobs.job_queue_status with no stages or
 effective_status, unlike GET /jobs/by-company. useCompanyHistoryLookup.ts's
 missingIds fallback (fetching a duplicate-reference job the by-company query
 didn't return) calls this endpoint and falls back to raw job.status whenever
 effective_status is absent -- so a job with a later stage that never touched
-jobs.status (e.g. a "Rejected" stage added after the job was marked applied)
+jobs.job_queue_status (e.g. a "Rejected" stage added after the job was marked applied)
 showed its stale pipeline status here while the Applications sheet, which
 always derives through effective_application_status, showed the real one.
 Confirmed live: job 4111 showed "Applied" via this path while Applications
@@ -102,7 +102,7 @@ def _client(repos: dict, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def test_get_job_prefers_latest_stage_over_stale_jobs_status(monkeypatch: pytest.MonkeyPatch) -> None:
-    jobs_repo = FakeJobsRepo({4111: {"id": 4111, "company": "Veeva", "status": "applied"}})
+    jobs_repo = FakeJobsRepo({4111: {"id": 4111, "company": "Veeva", "job_queue_status": "applied"}})
     stages_repo = FakeStagesRepo(
         {4111: [
             {"id": 1, "job_id": 4111, "status": "applied", "date": "2026-10-01", "notes": None},
@@ -115,14 +115,14 @@ def test_get_job_prefers_latest_stage_over_stale_jobs_status(monkeypatch: pytest
 
     assert response.status_code == 200
     data = response.get_json()
-    assert data["status"] == "applied"  # jobs.status is left stale, as elsewhere
+    assert data["job_queue_status"] == "applied"  # jobs.job_queue_status is left stale, as elsewhere
     assert data["effective_status"] == "rejected"
     assert stages_repo.last_job_ids_arg == [4111]
     assert [s["status"] for s in data["stages"]] == ["applied", "rejected"]
 
 
 def test_get_job_falls_back_to_jobs_status_with_no_stages(monkeypatch: pytest.MonkeyPatch) -> None:
-    jobs_repo = FakeJobsRepo({8875: {"id": 8875, "company": "Veeva", "status": "triage"}})
+    jobs_repo = FakeJobsRepo({8875: {"id": 8875, "company": "Veeva", "job_queue_status": "triage"}})
     stages_repo = FakeStagesRepo({})
     repos = {"conn": FakeConnection(), "jobs": jobs_repo, "stages": stages_repo}
 

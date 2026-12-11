@@ -33,12 +33,12 @@ ALLOWED_TABLES: frozenset[str] = frozenset(
 # narrower than the full schema (e.g. excludes jobs.raw_jd_snippet and
 # jobs.job_description: not sensitive, just not useful to speak or count on).
 # Checked as one flat set rather than per-table since a few names (e.g.
-# "status", "created_at") legitimately appear in more than one allowed table.
+# "created_at") legitimately appear in more than one allowed table.
 ALLOWED_COLUMNS: frozenset[str] = frozenset(
     {
         # jobs
         "id",
-        "status",
+        "job_queue_status",  # ai: claude-opus-5-5 | 2026-12-10 -- was status
         "company",
         "job_title",
         "fit_score",
@@ -53,6 +53,7 @@ ALLOWED_COLUMNS: frozenset[str] = frozenset(
         "salary_max",
         "industry_summary",
         # application_stages
+        "status",
         "job_id",
         "date",
         "notes",

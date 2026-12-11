@@ -82,10 +82,10 @@ applications_bp = Blueprint("applications", __name__)
 
 # ai: claude-opus-5-5 | 2026-12-10 -- split from one shared TrackingPayloadRequest.
 # The edit form used to send back the row's displayed Status and Date cells, which
-# are the latest *stage's* status and date, and the PUT wrote them into jobs.status
+# are the latest *stage's* status and date, and the PUT wrote them into jobs.job_queue_status
 # (the queue lifecycle: triage/pending_review/.../applied/skipped) and found_at.
 # A save that only changed Notes could move found_at to the stage date and put
-# a stage key such as "interview_1" into jobs.status. Application progress lives
+# a stage key such as "interview_1" into jobs.job_queue_status. Application progress lives
 # only in application_stages now: the PUT takes neither field, and the found
 # date has its own explicitly named field.
 #
@@ -307,7 +307,7 @@ def get_application_sheet() -> ResponseReturnValue:
         status_date = (latest_stage or {}).get("date") or found_date(job)  # ai: claude-opus-5-5 | 2026-12-08
         values = [
             job.get("company") or "",
-            effective_application_status(job.get("status"), stages),
+            effective_application_status(job.get("job_queue_status"), stages),
             job.get("source") or "",
             status_date,
             job.get("job_title") or "",
@@ -355,11 +355,11 @@ def add_application_sheet_row() -> ResponseReturnValue:
     if not body.company and not body.job_title:
         return jsonify({"error": "company or job_title is required"}), 400
     # ai: claude-opus-5-5 | 2026-12-10 -- the chosen status is the first stage, as
-    # LeadService.create_lead does; jobs.status is always "applied" for a sheet row.
+    # LeadService.create_lead does; jobs.job_queue_status is always "applied" for a sheet row.
     first_stage = normalize_stage_status(body.status) or "applied"
     job_data: dict = {
         **body.job_fields(clear_blanks=False),
-        "status": "applied",
+        "job_queue_status": "applied",
         "on_sheet": 1,
         "origin": "manual",  # ai: claude-opus-5-5 | 2026-11-11
     }
@@ -506,7 +506,7 @@ def run_mark_ghosts() -> tuple[dict, int]:
                 stages = stages_by_job_id.get(job["id"], [])
                 latest_stage = stages[-1] if stages else None
                 latest_status = normalize_stage_status(
-                    effective_application_status(job.get("status"), stages)
+                    effective_application_status(job.get("job_queue_status"), stages)
                 )
                 latest_date = str(
                     (latest_stage or {}).get("date") or found_date(job)  # ai: claude-opus-5-5 | 2026-12-08
@@ -767,14 +767,14 @@ def _closed_req_candidates(repos: dict, user_id: int) -> list[tuple[dict, str, s
         stages = stages_by_job_id.get(job["id"], [])
         latest_stage = stages[-1] if stages else None
         latest_status = normalize_stage_status(
-            effective_application_status(job.get("status"), stages)
+            effective_application_status(job.get("job_queue_status"), stages)
         )
         if latest_status in terminal_keys:
             continue
         # A queue job already skipped for another reason (not_a_fit, duplicate,
         # etc.) is no longer active — checking it would risk overwriting its
         # real skip_reason with "req_closed" if the posting later expires.
-        if not latest_stage and job.get("status") == "skipped":
+        if not latest_stage and job.get("job_queue_status") == "skipped":
             continue
         candidates.append((job, url, platform))
     return candidates
@@ -839,7 +839,7 @@ def _record_closed_req(user_id: int, job: dict, platform_label: str, today: str)
     Applications Sheet renders status from the latest stage.
 
     Jobs still sitting in the pre-triage Job Queue have no stage history yet;
-    the Job Queue instead filters strictly on jobs.status == 'pending_review'
+    the Job Queue instead filters strictly on jobs.job_queue_status == 'pending_review'
     (see GET /jobs), which application_stages rows never touch. For these,
     skip the job the same way the manual triage skip button does, so it
     actually leaves the queue.
@@ -856,11 +856,11 @@ def _record_closed_req(user_id: int, job: dict, platform_label: str, today: str)
                 },
             )
         else:
-            from_status = str(job.get("status") or "")
+            from_status = str(job.get("job_queue_status") or "")
             repos["jobs"].update(
                 user_id,
                 job["id"],
-                {"status": "skipped", "skip_reason": REQ_CLOSED_SKIP_REASON},
+                {"job_queue_status": "skipped", "skip_reason": REQ_CLOSED_SKIP_REASON},
             )
             maybe_mark_source_email_read(user_id, job, repos["jobs"])
             repos["job_status_history"].insert(

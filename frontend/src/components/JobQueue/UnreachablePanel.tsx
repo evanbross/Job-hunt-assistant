@@ -84,7 +84,7 @@ export default function UnreachablePanel({ jobs, loading, onNavigateToJobCard, o
               {job.company && <span style={{ color: "var(--text-muted)", fontWeight: 500 }}> at {job.company}</span>}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "6px" }}>
-              <StatusBadge status={job.status} />
+              <StatusBadge status={job.job_queue_status} />
               {job.source && <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>{job.source}</span>}
               <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>
                 Unreachable since {formatSince(job.unreachable_since)}
@@ -104,7 +104,7 @@ export default function UnreachablePanel({ jobs, loading, onNavigateToJobCard, o
           <div style={{ display: "flex", flexDirection: "column", gap: "6px", flexShrink: 0 }}>
             <button
               className="btn-secondary"
-              onClick={() => onNavigateToJobCard(job.id, job.status || "")}
+              onClick={() => onNavigateToJobCard(job.id, job.job_queue_status || "")}
               style={{ fontSize: "12px", padding: "6px 12px", whiteSpace: "nowrap" }}
             >
               View Card

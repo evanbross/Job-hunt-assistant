@@ -46,7 +46,7 @@ def main() -> None:
                 continue
             print(
                 f"deleting {job_id}: {job.get('company')} — {job.get('job_title')} "
-                f"[{job.get('status')}]"
+                f"[{job.get('job_queue_status')}]"
             )
             repos["jobs"].delete(job_id)
 

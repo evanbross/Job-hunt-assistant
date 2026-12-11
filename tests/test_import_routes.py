@@ -263,7 +263,7 @@ def test_fix_unknown_companies_repairs_jobgether_row_via_live_page_fetch(
                 "job_title": "Senior Engineer",
                 "url": "https://jobgether.com/offer/abc123-senior-engineer",
                 "source": "browser_ext@local",
-                "status": "triage",
+                "job_queue_status": "triage",
             },
         )
         conn.commit()
@@ -310,7 +310,7 @@ def test_fix_unknown_companies_still_repairs_non_jobgether_rows(
                 "job_title": "Engineer",
                 "url": "https://boards.greenhouse.io/acmeco/jobs/1",
                 "source": "browser_ext@local",
-                "status": "triage",
+                "job_queue_status": "triage",
             },
         )
         conn.commit()
@@ -355,7 +355,7 @@ def test_fix_unknown_companies_does_not_overwrite_concurrent_user_correction(
                 "job_title": "Senior Engineer",
                 "url": "https://jobgether.com/offer/abc123-senior-engineer",
                 "source": "browser_ext@local",
-                "status": "triage",
+                "job_queue_status": "triage",
             },
         )
         conn.commit()

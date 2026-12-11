@@ -35,14 +35,14 @@ import type { ApplicationHistoryRow } from "../../types/jobs.ts";
 
 // ai: claude-sonnet-4-6 | 2026-06-10
 function rowStatusLabel(row: ApplicationHistoryRow): string {
-  if (row.status === "possible_duplicate") return possibleDuplicateLabel(row);
-  if (row.status === "skipped") return skippedLabel(row);
-  return row.status || "No status";
+  if (row.job_queue_status === "possible_duplicate") return possibleDuplicateLabel(row);
+  if (row.job_queue_status === "skipped") return skippedLabel(row);
+  return row.job_queue_status || "No status";
 }
 
 // ai: claude-sonnet-4-6 | 2026-06-12
 function isDeclaredDuplicate(row: ApplicationHistoryRow): boolean {
-  return row.status === "skipped" && row.skip_reason === "duplicate";
+  return row.job_queue_status === "skipped" && row.skip_reason === "duplicate";
 }
 
 interface HistoryRowProps {
@@ -76,7 +76,7 @@ function HistoryRow({ row, effectiveRow, currentJobId, navigable, skippingId, di
         padding: "10px 12px",
       }}
       title={navigable ? "Click to go to this job card" : undefined}
-      onClick={navigable ? () => { onNavigateToJobCard?.(row.id, row.status); onClose(); } : undefined}
+      onClick={navigable ? () => { onNavigateToJobCard?.(row.id, row.job_queue_status); onClose(); } : undefined}
     >
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ alignItems: "center", color: "var(--text)", display: "flex", flexWrap: "wrap", fontSize: "13px", fontWeight: 700, gap: "7px", overflowWrap: "anywhere" }}>
@@ -135,10 +135,10 @@ function HistoryRow({ row, effectiveRow, currentJobId, navigable, skippingId, di
       </div>
       <div style={{ alignItems: "flex-end", display: "flex", flexDirection: "column", flexShrink: 0, gap: "6px" }}>
         <StatusBadge
-          status={effectiveRow.status}
-          label={effectiveRow.status === "possible_duplicate" || effectiveRow.status === "skipped" ? rowStatusLabel(effectiveRow) : undefined}
+          status={effectiveRow.job_queue_status}
+          label={effectiveRow.job_queue_status === "possible_duplicate" || effectiveRow.job_queue_status === "skipped" ? rowStatusLabel(effectiveRow) : undefined}
         />
-        {effectiveRow.status === "possible_duplicate" && onSkipDuplicate && (
+        {effectiveRow.job_queue_status === "possible_duplicate" && onSkipDuplicate && (
           <button
             type="button"
             className="btn-danger btn-sm"
@@ -148,7 +148,7 @@ function HistoryRow({ row, effectiveRow, currentJobId, navigable, skippingId, di
             {skippingId === row.id ? "Skipping…" : "Yes, Same Job - Skip It"}
           </button>
         )}
-        {effectiveRow.status === "possible_duplicate" && onDismissDuplicate && (
+        {effectiveRow.job_queue_status === "possible_duplicate" && onDismissDuplicate && (
           <button
             type="button"
             className="btn-success btn-sm"
@@ -244,14 +244,14 @@ export default function CompanyHistoryDialog({ company, currentJobId, currentJob
       : (a, b) => (b.id || 0) - (a.id || 0)
   );
   const currentRows = rows.filter((row) => row.id === currentJobId);
-  const appliedCount = previousRows.filter((row) => isAppliedStatus(row.status)).length;
+  const appliedCount = previousRows.filter((row) => isAppliedStatus(row.job_queue_status)).length;
   const duplicateHints = previousRows.filter((row) => titleLooksSimilar(row.title, currentJobTitle)).length;
   // ai: claude-sonnet-4-6 | 2026-06-12
   const declaredDuplicateCount = previousRows.filter(isDeclaredDuplicate).length;
   const duplicateFilteredRows = showDuplicates ? previousRows : previousRows.filter((row) => !isDeclaredDuplicate(row));
   // ai: claude-sonnet-5 | 2026-08-22
-  const skippedCount = previousRows.filter((row) => row.status === "skipped").length;
-  const visiblePreviousRows = showSkipped ? duplicateFilteredRows : duplicateFilteredRows.filter((row) => row.status !== "skipped");
+  const skippedCount = previousRows.filter((row) => row.job_queue_status === "skipped").length;
+  const visiblePreviousRows = showSkipped ? duplicateFilteredRows : duplicateFilteredRows.filter((row) => row.job_queue_status !== "skipped");
   // ai: claude-sonnet-5 | 2026-07-26
   const trimmedSearch = search.trim().toLowerCase();
   const searchedPreviousRows = trimmedSearch
@@ -270,7 +270,7 @@ export default function CompanyHistoryDialog({ company, currentJobId, currentJob
   // status is filtered out.
   const rawPinnedMatchRow = duplicateOfId != null ? previousRows.find((row) => row.id === duplicateOfId) : null;
   const pinnedMatchHiddenByFilter = rawPinnedMatchRow
-    ? (!showSkipped && rawPinnedMatchRow.status === "skipped")
+    ? (!showSkipped && rawPinnedMatchRow.job_queue_status === "skipped")
       || (!showDuplicates && isDeclaredDuplicate(rawPinnedMatchRow))
     : false;
   const pinnedMatchRow = pinnedMatchHiddenByFilter ? null : rawPinnedMatchRow;
@@ -357,7 +357,7 @@ export default function CompanyHistoryDialog({ company, currentJobId, currentJob
           </div>
           {/* ai: claude-sonnet-4-6 | 2026-06-28 */}
           {currentRows.map((row) => {
-            const effectiveRow: ApplicationHistoryRow = skippedIds.has(row.id) ? { ...row, status: "skipped" } : row;
+            const effectiveRow: ApplicationHistoryRow = skippedIds.has(row.id) ? { ...row, job_queue_status: "skipped" } : row;
             return (
               <div
                 key={row.id}
@@ -388,8 +388,8 @@ export default function CompanyHistoryDialog({ company, currentJobId, currentJob
           })}
           {/* ai: claude-sonnet-5 | 2026-08-11 */}
           {pinnedMatchRow && (() => {
-            const effectiveRow: ApplicationHistoryRow = skippedIds.has(pinnedMatchRow.id) ? { ...pinnedMatchRow, status: "skipped" } : pinnedMatchRow;
-            const navigable = Boolean(onNavigateToJobCard && pinnedMatchRow.id && jobCardTabForStatus(pinnedMatchRow.status));
+            const effectiveRow: ApplicationHistoryRow = skippedIds.has(pinnedMatchRow.id) ? { ...pinnedMatchRow, job_queue_status: "skipped" } : pinnedMatchRow;
+            const navigable = Boolean(onNavigateToJobCard && pinnedMatchRow.id && jobCardTabForStatus(pinnedMatchRow.job_queue_status));
             return (
               <div style={{ marginBottom: "8px" }}>
                 <div style={{ color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.03em", marginBottom: "4px", textTransform: "uppercase" }}>
@@ -429,8 +429,8 @@ export default function CompanyHistoryDialog({ company, currentJobId, currentJob
               </div>
             )}
             {remainingPreviousRows.map((row) => {
-              const navigable = Boolean(onNavigateToJobCard && row.id && jobCardTabForStatus(row.status));
-              const effectiveRow: ApplicationHistoryRow = skippedIds.has(row.id) ? { ...row, status: "skipped" } : row;
+              const navigable = Boolean(onNavigateToJobCard && row.id && jobCardTabForStatus(row.job_queue_status));
+              const effectiveRow: ApplicationHistoryRow = skippedIds.has(row.id) ? { ...row, job_queue_status: "skipped" } : row;
               return (
                 <HistoryRow
                   key={row.id || `${row.company}-${row.title}-${row.date}`}

@@ -52,7 +52,7 @@ def _insert(repo: PostgresJobRepository, user_id: int, **fields: Any) -> int:
     fields.setdefault("company", "Acme")
     fields.setdefault("job_title", "Engineer")
     fields.setdefault("found_at", "2026-11-20T12:00:00+00:00")
-    fields.setdefault("status", "pending_review")
+    fields.setdefault("job_queue_status", "pending_review")
     return repo.insert(user_id, fields)
 
 
@@ -148,7 +148,7 @@ def test_a_guarded_write_that_did_not_apply_does_not_signal(
     db: tuple[Any, PostgresJobRepository, int], isolated_user_events: RecordingUserEvents
 ) -> None:
     conn, repo, user_id = db
-    job_id = _insert(repo, user_id, status="applied")
+    job_id = _insert(repo, user_id, job_queue_status="applied")
     conn.commit()
     before = _jobs_signals(isolated_user_events, user_id)
 

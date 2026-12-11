@@ -121,7 +121,7 @@ class PostgresScannedEmailRepository(_BaseRepo):
                 j.company AS child_company,
                 j.job_title AS child_job_title,
                 j.url AS child_url,
-                j.status AS child_job_status,
+                j.job_queue_status AS child_job_status,
                 j.fit_score AS child_fit_score,
                 j.skip_reason AS child_skip_reason,
                 j.certainty_level AS child_certainty_level,
@@ -178,7 +178,7 @@ class PostgresScannedEmailRepository(_BaseRepo):
                 "company": email_job_row["child_company"],
                 "job_title": email_job_row["child_job_title"],
                 "url": email_job_row["child_url"],
-                "status": email_job_row["child_job_status"],
+                "job_queue_status": email_job_row["child_job_status"],
                 "fit_score": email_job_row["child_fit_score"],
                 "skip_reason": email_job_row["child_skip_reason"],
                 "certainty_level": email_job_row["child_certainty_level"],
@@ -194,7 +194,7 @@ class PostgresScannedEmailRepository(_BaseRepo):
                 email_record["job_id"] = child_job["id"]
                 email_record["company"] = child_job["company"]
                 email_record["job_title"] = child_job["job_title"]
-                email_record["job_status"] = child_job["status"]
+                email_record["job_status"] = child_job["job_queue_status"]
                 email_record["fit_score"] = child_job["fit_score"]
                 email_record["skip_reason"] = child_job["skip_reason"]
 
