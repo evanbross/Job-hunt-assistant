@@ -12,7 +12,7 @@
 
 ## Running tests
 
-The full suite (`uv run pytest`, ~2,050 tests against real Postgres) takes almost an hour.
+The full suite (`uv run pytest`, ~2,650 tests against real Postgres) takes about 25 minutes.
 Follow `../Dev-Standards/TESTING_STANDARDS.md` "Run Targeted Tests While Iterating; the
 Full Suite Once" on **every** edit, not only test changes: targeted test files or the
 narrowest direct check while iterating, the full suite once before committing (or CI).
