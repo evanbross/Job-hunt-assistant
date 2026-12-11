@@ -23,7 +23,7 @@ import type { Contact, ContactEmailInput, ContactsListResponse } from "../../typ
 import type { ContactRole, Interaction, LeadDetail, LeadPerson } from "../../types/leads.ts";
 import { CHANNEL_LABELS, KIND_LABELS, ORIGIN_LABELS, ROLE_LABELS } from "../../types/leads.ts";
 import { responseErrorText, safeHttpUrl, sendJson } from "../../utils/contactsUtils.ts";
-import { formatLocalDate, formatLocalDateTime } from "../../utils/dateTimeUtils.ts";
+import { formatJobFoundDate, formatLocalDate, formatLocalDateTime } from "../../utils/dateTimeUtils.ts";
 import { ContactPicker, NewContactFields } from "./ContactFields.tsx";
 import InteractionModal from "./InteractionModal.tsx";
 import { emptyNewContact, getJson, localToday, newContactBody, stageLabel } from "./leadsShared.ts";
@@ -278,7 +278,7 @@ export default function LeadDrawer({ jobId, catalog, contacts, onChanged, onClos
   return (
     <Modal
       title={`${lead.company || "Unknown company"}${lead.job_title ? ` — ${lead.job_title}` : ""}`}
-      subtitle={`${ORIGIN_LABELS[lead.origin]} · ${stageLabel(catalog, lead.stage)}${lead.found_at ? ` · since ${formatLocalDate(lead.found_at)}` : ""}`}
+      subtitle={`${ORIGIN_LABELS[lead.origin]} · ${stageLabel(catalog, lead.stage)}${lead.found_at ? ` · since ${formatJobFoundDate(lead)}` : ""}`} // ai: claude-opus-5-5 | 2026-12-11
       onClose={onClose}
       maxWidth="960px"
     >

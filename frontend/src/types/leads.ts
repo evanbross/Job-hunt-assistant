@@ -139,6 +139,7 @@ export interface LeadDetail {
     origin: JobOrigin;
     stage: string;
     found_at: string | null; // ai: claude-opus-5-5 | 2026-12-08 -- was date_found
+    found_at_has_time: boolean; // ai: claude-opus-5-5 | 2026-12-11 -- see dateTimeUtils.ts jobFoundDateLabel
     next_follow_up: string | null;
     summary_html: string | null;
     job_description: string | null;

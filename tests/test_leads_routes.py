@@ -102,6 +102,8 @@ def test_create_lead_builds_job_stage_contact_link_and_first_call(client_and_use
         "Client Co", "Staff Engineer", "recruiter_contact", "Recruiter",
     )
     assert lead["stage"] == "recruiter_reached_out"
+    # ai: claude-opus-5-5 | 2026-12-11 -- a lead is dated, not timed; the drawer needs the flag to show it unshifted
+    assert lead["found_at_has_time"] is False
     assert lead["summary_html"] == "<p>Contract-to-hire</p>"  # the <img> is stripped
     assert [(p["full_name"], p["role"], p["is_primary"], p["phone"]) for p in detail["people"]] == [
         ("Rita Recruiter", "agency_recruiter", True, "555-0100")

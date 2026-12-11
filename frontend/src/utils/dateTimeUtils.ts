@@ -53,15 +53,28 @@ export function formatLocalDate(value?: string | null): string {
   return value || "—";
 }
 
-// ai: claude-opus-5-5 | 2026-12-08
-// The local date (YYYY-MM-DD) a job was found, from found_at -- a timestamp since
-// it replaced the date-only, UTC date_found, which showed a job found at 8 pm
+// ai: claude-opus-5-5 | 2026-12-11
+// The date (YYYY-MM-DD) a job was found, from found_at. A timed found_at shows
+// its local date: the old date-only, UTC date_found showed a job found at 8 pm
 // Eastern as the next day. A job whose date is all that's known holds noon UTC
-// of that date (found_at_has_time false; backend/utils/job_dates.py), which is
-// the same calendar date in every timezone from UTC-11 to UTC+11.
-export function jobFoundDateLabel(job: { found_at?: string | null }): string {
+// of that date with found_at_has_time false (backend/utils/job_dates.py); that
+// date is the stored UTC calendar date, never shifted by the viewer's timezone,
+// which would show it a day later from UTC+12 or a day earlier at UTC-12.
+export function jobFoundDateLabel(job: { found_at?: string | null; found_at_has_time?: boolean | null }): string {
   const foundAt = parseUtcTimestamp(job.found_at);
-  return foundAt ? toLocalDateTimeInputValue(foundAt).slice(0, 10) : "";
+  if (!foundAt) return "";
+  if (job.found_at_has_time === false) return foundAt.toISOString().slice(0, 10);
+  return toLocalDateTimeInputValue(foundAt).slice(0, 10);
+}
+
+// ai: claude-opus-5-5 | 2026-12-11
+// jobFoundDateLabel()'s date in the viewer's locale format, for prose such as
+// "since 12/9/2026". Built from the calendar date itself, so it can't shift.
+export function formatJobFoundDate(job: { found_at?: string | null; found_at_has_time?: boolean | null }): string {
+  const label = jobFoundDateLabel(job);
+  if (!label) return "";
+  const [year, month, day] = label.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString();
 }
 
 // ai: claude-sonnet-5 | 2026-09-25
