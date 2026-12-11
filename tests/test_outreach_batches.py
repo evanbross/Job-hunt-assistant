@@ -35,6 +35,8 @@ from backend.db import (
 )
 from backend.db.repositories.interactions import PostgresInteractionRepository
 from backend.db.row_level_security import set_current_user
+from web import extension_listener
+from web.extension_listener import advance_linkedin_outreach_batch
 
 _NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 _NOW_ISO = _NOW.isoformat(timespec="seconds")
@@ -107,9 +109,7 @@ def test_outcome_sent_logs_outreach_and_stages_the_next_contact(pg_dsn: str) -> 
         assert step.template_draft == "Hi Bob"
         assert step.use_ai is False
 
-        result = stage_next_in_batch(
-            user_id, ids["Jane Doe"], step.next_contact, step.template_draft, step.remaining_contact_ids, repos, _NOW
-        )
+        result = stage_next_in_batch(user_id, ids["Jane Doe"], step, step.template_draft, repos, _NOW)
         conn.commit()
         assert result.accepted is True
         assert result.next_contact_id == ids["Bob Roe"]
@@ -136,9 +136,7 @@ def test_outcome_cancelled_does_not_log_outreach(pg_dsn: str) -> None:
         conn.commit()
 
         step = outreach_batch_outcome(user_id, ids["Jane Doe"], "cancelled", repos, _NOW)
-        stage_next_in_batch(
-            user_id, ids["Jane Doe"], step.next_contact, step.template_draft, step.remaining_contact_ids, repos, _NOW
-        )
+        stage_next_in_batch(user_id, ids["Jane Doe"], step, step.template_draft, repos, _NOW)
         conn.commit()
 
         assert repos["interactions"].list_for_contact(user_id, ids["Jane Doe"]) == []
@@ -238,5 +236,174 @@ def test_batches_are_scoped_to_their_owner(pg_dsn: str) -> None:
         set_current_user(conn.cursor(), other_id)
         assert repos["outreach_batches"].get_active(other_id) is None
         assert stop_batch(other_id, repos, _NOW) is False
+    finally:
+        conn.close()
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+# Review 2026-12-09 #1/#2: the listener commits the outcome, releases its
+# connection for the AI call, then stages the next contact in a second
+# transaction. These cover what can happen in between.
+def _sent_count(repos: dict, user_id: int, contact_id: int) -> int:
+    return len(repos["interactions"].list_for_contact(user_id, contact_id))
+
+
+def test_stop_between_the_phases_stages_nothing_and_opens_no_next_tab(pg_dsn: str) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe", "Cy Noe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe", "Cy Noe"])
+        conn.commit()
+
+        step = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
+        conn.commit()
+        assert stop_batch(user_id, repos, _NOW) is True
+        conn.commit()
+        result = stage_next_in_batch(user_id, ids["Jane Doe"], step, step.template_draft, repos, _NOW)
+        conn.commit()
+
+        assert result.accepted is False and result.next_profile_url is None
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] is None
+        assert repos["outreach_batches"].get_active(user_id) is None
+        assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1  # the claimed send is kept
+    finally:
+        conn.close()
+
+
+def test_a_duplicate_report_mid_step_logs_one_message_and_one_next_step(pg_dsn: str) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe"])
+        conn.commit()
+
+        first = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
+        conn.commit()
+        second = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
+        conn.commit()
+        assert second.accepted is True and second.next_contact["id"] == ids["Bob Roe"]  # resumes
+        assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
+
+        won = stage_next_in_batch(user_id, ids["Jane Doe"], second, "Second draft", repos, _NOW)
+        conn.commit()
+        lost = stage_next_in_batch(user_id, ids["Jane Doe"], first, "First draft", repos, _NOW)
+        conn.commit()
+
+        assert (won.accepted, lost.accepted) == (True, False)
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] == "Second draft"
+        active = repos["outreach_batches"].get_active(user_id)
+        assert (active["current_contact_id"], active["completed_count"]) == (ids["Bob Roe"], 1)
+        # Once the step is finished, a third delivery is just stale.
+        assert outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW).accepted is False
+        assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
+    finally:
+        conn.close()
+
+
+def test_a_next_contact_deleted_mid_step_is_skipped_on_resume(pg_dsn: str) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe", "Cy Noe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe", "Cy Noe"])
+        conn.commit()
+
+        step = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
+        conn.commit()
+        conn.cursor().execute("DELETE FROM contacts WHERE id = %s", (ids["Bob Roe"],))
+        conn.commit()
+
+        assert stage_next_in_batch(user_id, ids["Jane Doe"], step, step.template_draft, repos, _NOW) is None
+        conn.commit()
+        resumed = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
+        result = stage_next_in_batch(user_id, ids["Jane Doe"], resumed, resumed.template_draft, repos, _NOW)
+        conn.commit()
+
+        assert result.accepted is True and result.next_contact_id == ids["Cy Noe"]
+        assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
+    finally:
+        conn.close()
+
+
+class _DraftWriterThat:
+    """Stands in for OutreachDraftWriter so a test can act while the listener
+    has no connection open -- the window between its two transactions."""
+
+    during_write: list = []
+
+    def __init__(self, user_id: int) -> None:
+        self.user_id = user_id
+
+    def write(self, contact: dict, draft: str, candidate_profile: str) -> str:
+        if self.during_write:
+            self.during_write.pop(0)()
+        return f"AI: {draft}"
+
+
+@pytest.fixture
+def draft_writer(monkeypatch: pytest.MonkeyPatch) -> type[_DraftWriterThat]:
+    monkeypatch.setattr(_DraftWriterThat, "during_write", [])
+    monkeypatch.setattr(extension_listener, "OutreachDraftWriter", _DraftWriterThat)
+    return _DraftWriterThat
+
+
+def test_listener_stop_during_ai_personalization_ends_the_batch(
+    pg_dsn: str, draft_writer: type[_DraftWriterThat]
+) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe"], use_ai=True)
+        conn.commit()
+
+        def stop() -> None:
+            stop_batch(user_id, repos, _NOW)
+            conn.commit()
+
+        draft_writer.during_write.append(stop)
+        result = advance_linkedin_outreach_batch(user_id, ids["Jane Doe"], "sent")
+
+        assert result["accepted"] is False and result["next_profile_url"] is None
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] is None
+        assert repos["outreach_batches"].get_active(user_id) is None
+    finally:
+        conn.close()
+
+
+def test_listener_duplicate_report_during_ai_personalization_advances_once(
+    pg_dsn: str, draft_writer: type[_DraftWriterThat]
+) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe"], use_ai=True)
+        conn.commit()
+
+        duplicate: list[dict] = []
+        draft_writer.during_write.append(
+            lambda: duplicate.append(advance_linkedin_outreach_batch(user_id, ids["Jane Doe"], "sent"))
+        )
+        original = advance_linkedin_outreach_batch(user_id, ids["Jane Doe"], "sent")
+
+        assert [duplicate[0]["accepted"], original["accepted"]] == [True, False]
+        assert duplicate[0]["next_contact_id"] == ids["Bob Roe"]
+        assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] == "AI: Hi Bob"
+    finally:
+        conn.close()
+
+
+def test_listener_skips_a_next_contact_deleted_during_ai_personalization(
+    pg_dsn: str, draft_writer: type[_DraftWriterThat]
+) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe", "Cy Noe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe", "Cy Noe"], use_ai=True)
+        conn.commit()
+
+        def delete_bob() -> None:
+            conn.cursor().execute("DELETE FROM contacts WHERE id = %s", (ids["Bob Roe"],))
+            conn.commit()
+
+        draft_writer.during_write.append(delete_bob)
+        result = advance_linkedin_outreach_batch(user_id, ids["Jane Doe"], "sent")
+
+        assert result["accepted"] is True and result["next_contact_id"] == ids["Cy Noe"]
+        assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
+        assert repos["contacts"].get_by_id(user_id, ids["Cy Noe"])["outreach_draft"] == "AI: Hi Cy"
     finally:
         conn.close()

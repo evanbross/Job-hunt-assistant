@@ -648,10 +648,13 @@ class IOutreachBatchRepository(Protocol):
         now: str,
     ) -> dict[str, Any]: ...
     def get_active(self, user_id: int) -> dict[str, Any] | None: ...
-    def set_current(
+    # ai: claude-opus-5-5 | 2026-12-10
+    def claim_outcome(self, user_id: int, finished_contact_id: int, now: str) -> dict[str, Any] | None: ...
+    def finish_advance(
         self,
         user_id: int,
-        expected_current_contact_id: int,
+        batch_id: int,
+        claimed_contact_id: int,
         next_contact_id: int,
         remaining_contact_ids: list[int],
         now: str,

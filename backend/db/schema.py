@@ -1816,6 +1816,11 @@ def migrate_schema(conn: Any) -> None:
             "ALTER TABLE contacts ADD CONSTRAINT contacts_source_check"
             " CHECK (source IN ('linkedin_import', 'manual'))"
         )
+    # ai: claude-opus-5-5 | 2026-12-10
+    # Outreach batch step claim (see the outreach_batches CREATE TABLE comment).
+    # No FK: it is only the identity of the step being finished, and deleting
+    # that contact mid-step must not erase the claim.
+    cur.execute("ALTER TABLE outreach_batches ADD COLUMN IF NOT EXISTS obt_claimed_contact_id INTEGER")
     # ai: claude-opus-5-5 | 2026-11-17
     # Answer-bank usage: how many applications the extension filled a saved answer
     # into, and when it last did. Kept apart from updated_at, which is the last edit.
@@ -2911,6 +2916,9 @@ def create_tables(conn: Any) -> None:
         # stale/duplicate report from the extension is a safe no-op.
         # remaining_contact_ids is the rest of the queue, in order, after the
         # current one; see backend/contacts/outreach_batches.py.
+        # ai: claude-opus-5-5 | 2026-12-10 -- obt_claimed_contact_id (column
+        # prefix obt_) is set while an outcome has been claimed and logged but
+        # the next contact isn't staged yet; current_contact_id is NULL then.
         """
         CREATE TABLE IF NOT EXISTS outreach_batches (
             id                    SERIAL PRIMARY KEY,
@@ -2919,6 +2927,7 @@ def create_tables(conn: Any) -> None:
             use_ai                BOOLEAN NOT NULL DEFAULT FALSE,
             current_contact_id    INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
             remaining_contact_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+            obt_claimed_contact_id INTEGER,
             total_count           INTEGER NOT NULL,
             completed_count       INTEGER NOT NULL DEFAULT 0,
             started_at            TEXT NOT NULL,

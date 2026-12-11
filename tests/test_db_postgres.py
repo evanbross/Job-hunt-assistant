@@ -1567,6 +1567,28 @@ def test_migrate_renames_jobs_status_to_job_queue_status(pg_dsn: str) -> None:
         conn.close()
 
 
+# ai: claude-opus-5-5 | 2026-12-10
+def test_migrate_adds_the_outreach_batch_step_claim_column(pg_dsn: str) -> None:
+    """A database from before outreach batches claimed each step gains
+    obt_claimed_contact_id, which every batch read selects."""
+    conn = get_connection(pg_dsn)
+    try:
+        cur = conn.cursor()
+        cur.execute("ALTER TABLE outreach_batches DROP COLUMN obt_claimed_contact_id")
+        conn.commit()
+
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+
+        cur.execute(
+            "SELECT is_nullable FROM information_schema.columns"
+            " WHERE table_name = 'outreach_batches' AND column_name = 'obt_claimed_contact_id'"
+        )
+        assert [row["is_nullable"] for row in cur.fetchall()] == ["YES"]
+    finally:
+        conn.rollback()
+        conn.close()
+
+
 # ai: claude-opus-5-5 | 2026-11-17
 # The catalog keys an install on the old interview numbering carries, beyond
 # the stages unrelated to the change: before the HR screen split, interview_1

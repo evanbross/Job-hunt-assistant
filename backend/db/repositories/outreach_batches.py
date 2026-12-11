@@ -21,6 +21,12 @@ from psycopg2.extras import Json
 from ..base import _BaseRepo
 from ..connection import _row_to_dict
 
+# ai: claude-opus-5-5 | 2026-12-10
+_COLUMNS = (
+    "id, user_id, template_id, use_ai, current_contact_id, remaining_contact_ids,"
+    " obt_claimed_contact_id, total_count, completed_count, started_at, updated_at"
+)
+
 
 # ai: claude-sonnet-5 | 2026-12-01
 class DuplicateOutreachBatchError(Exception):
@@ -40,14 +46,13 @@ class PostgresOutreachBatchRepository(_BaseRepo):
         now: str,
     ) -> dict[str, Any]:
         cur = self._execute(
-            """
+            f"""
             INSERT INTO outreach_batches
                 (user_id, template_id, use_ai, current_contact_id,
                  remaining_contact_ids, total_count, started_at, updated_at)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (user_id) DO NOTHING
-            RETURNING id, user_id, template_id, use_ai, current_contact_id,
-                      remaining_contact_ids, total_count, completed_count, started_at, updated_at
+            RETURNING {_COLUMNS}
             """,
             (
                 user_id, template_id, use_ai, current_contact_id,
@@ -60,37 +65,62 @@ class PostgresOutreachBatchRepository(_BaseRepo):
         return _row_to_dict(row)
 
     def get_active(self, user_id: int) -> dict[str, Any] | None:
+        cur = self._execute(f"SELECT {_COLUMNS} FROM outreach_batches WHERE user_id = %s", (user_id,))
+        row = cur.fetchone()
+        return _row_to_dict(row) if row else None
+
+    # ai: claude-opus-5-5 | 2026-12-10
+    def claim_outcome(self, user_id: int, finished_contact_id: int, now: str) -> dict[str, Any] | None:
+        """Claims the outcome report for finished_contact_id, the step the batch
+        is waiting on, and returns the batch as it now stands. The single
+        conditional UPDATE is the claim: of two reports for the same step (a
+        retried call, two tabs), only one matches current_contact_id, so only
+        one goes on to log a sent message. The row then holds the claim in
+        obt_claimed_contact_id with current_contact_id NULL until
+        finish_advance() stages the next contact. None if no batch is waiting
+        on that contact."""
         cur = self._execute(
-            "SELECT id, user_id, template_id, use_ai, current_contact_id,"
-            " remaining_contact_ids, total_count, completed_count, started_at, updated_at"
-            " FROM outreach_batches WHERE user_id = %s",
-            (user_id,),
+            f"""
+            UPDATE outreach_batches
+            SET obt_claimed_contact_id = current_contact_id, current_contact_id = NULL,
+                completed_count = completed_count + 1, updated_at = %s
+            WHERE user_id = %s AND current_contact_id = %s
+            RETURNING {_COLUMNS}
+            """,
+            (now, user_id, finished_contact_id),
         )
         row = cur.fetchone()
         return _row_to_dict(row) if row else None
 
-    def set_current(
+    # ai: claude-opus-5-5 | 2026-12-10
+    def finish_advance(
         self,
         user_id: int,
-        expected_current_contact_id: int,
+        batch_id: int,
+        claimed_contact_id: int,
         next_contact_id: int,
         remaining_contact_ids: list[int],
         now: str,
     ) -> bool:
-        """Advances to next_contact_id only if the batch is still waiting on
-        expected_current_contact_id -- the guard that makes a stale or
-        duplicate outcome report (two tabs, a retried call) a safe no-op, and
-        that a concurrent Stop (which clears current_contact_id) wins the race
-        instead of being silently overwritten."""
+        """Moves the batch on to next_contact_id, only if it is still the same
+        batch and still holds the claim for claimed_contact_id. False if a Stop
+        deleted the batch since the claim, another delivery of the same report
+        already finished the step, or next_contact_id no longer exists (deleted
+        since the caller looked it up)."""
         cur = self._execute(
             """
-            UPDATE outreach_batches
-            SET current_contact_id = %s, remaining_contact_ids = %s,
-                completed_count = completed_count + 1, updated_at = %s
-            WHERE user_id = %s AND current_contact_id = %s
-            RETURNING id
+            UPDATE outreach_batches b
+            SET current_contact_id = %s, obt_claimed_contact_id = NULL,
+                remaining_contact_ids = %s, updated_at = %s
+            WHERE b.id = %s AND b.user_id = %s
+              AND b.obt_claimed_contact_id = %s AND b.current_contact_id IS NULL
+              AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = %s AND c.user_id = b.user_id)
+            RETURNING b.id
             """,
-            (next_contact_id, Json(remaining_contact_ids), now, user_id, expected_current_contact_id),
+            (
+                next_contact_id, Json(remaining_contact_ids), now,
+                batch_id, user_id, claimed_contact_id, next_contact_id,
+            ),
         )
         return cur.fetchone() is not None
 
@@ -100,11 +130,14 @@ class PostgresOutreachBatchRepository(_BaseRepo):
 
     def truncate_remaining_or_delete(self, user_id: int, now: str) -> bool:
         """Stop: if a contact is currently open (its tab may still report an
-        outcome), empty the remaining queue so advance_batch ends the batch
-        once that report lands, without losing or misreporting it. Otherwise
-        (the in-flight contact was deleted, nulling current_contact_id via its
-        FK) there is nothing left to wait on, so delete outright. Returns
-        False only if there was no active batch to stop."""
+        outcome), empty the remaining queue so the batch ends once that report
+        lands, without losing or misreporting it. Otherwise there is nothing
+        left to wait on, so delete outright: either the open contact was
+        deleted (its FK nulled current_contact_id), or an outcome is claimed
+        and the next contact not yet staged (claim_outcome() nulled it), and
+        deleting the row is what makes that step's finish_advance() fail, so
+        no next tab opens. Returns False only if there was no active batch to
+        stop."""  # ai: claude-opus-5-5 | 2026-12-10
         cur = self._execute(
             "UPDATE outreach_batches SET remaining_contact_ids = '[]'::jsonb, updated_at = %s"
             " WHERE user_id = %s AND current_contact_id IS NOT NULL RETURNING id",
