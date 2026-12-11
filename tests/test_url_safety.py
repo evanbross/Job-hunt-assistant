@@ -39,6 +39,7 @@ import backend.utils.url_safety as url_safety
 from backend.utils.url_safety import (
     UnsafeUrlError,
     _ValidatingRedirectHandler,
+    require_safe_outbound_url,
     safe_urlopen,
     validate_outbound_url,
 )
@@ -83,6 +84,19 @@ def test_rejects_link_local_metadata_ip(monkeypatch: pytest.MonkeyPatch) -> None
 def test_allows_public_ip_on_default_port(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("93.184.216.34"))
     validate_outbound_url("https://example.com/")  # must not raise
+
+
+# ai: claude-opus-5-5 | 2026-12-11 -- the shared request-field check (review finding #7)
+def test_require_safe_outbound_url_returns_an_accepted_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("93.184.216.34"))
+    assert require_safe_outbound_url("https://example.com/jobs") == "https://example.com/jobs"
+
+
+def test_require_safe_outbound_url_words_a_rejection_for_the_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("10.0.0.5"))
+    with pytest.raises(ValueError, match=r"^url rejected: Resolved address 10\.0\.0\.5 ") as caught:
+        require_safe_outbound_url("http://internal.example.com/")
+    assert isinstance(caught.value.__cause__, UnsafeUrlError)
 
 
 def test_rejects_public_ip_on_nonstandard_port_without_allow_loopback(

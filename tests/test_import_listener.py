@@ -806,7 +806,7 @@ def test_capture_is_submitted_for_the_authenticated_user(running_listener: Any) 
 def test_a_career_site_is_added_for_the_authenticated_user(
     running_listener: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(import_listener, "validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     listener, recorder, _ = running_listener
     status, body, _ = _post_json(
         listener,
@@ -826,7 +826,7 @@ def test_a_career_site_is_added_for_the_authenticated_user(
 def test_adding_an_already_added_career_site_reports_ok_not_created(
     running_listener: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(import_listener, "validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     listener, _, _ = running_listener
     status, body, _ = _post_json(
         listener, "/career-sites", {"name": "Dup Co", "url": "https://dup.example/jobs-existing"}
@@ -854,7 +854,7 @@ def test_adding_a_career_site_rejects_bad_bodies(running_listener: Any, payload:
 
 
 def test_adding_a_career_site_unavailable_without_a_callback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(import_listener, "validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     listener = JobImportListener(
         host="127.0.0.1", port=0, max_bytes=1000,
         authenticate=lambda token: 1, submit_capture=lambda user_id, body: ({}, 200),

@@ -120,7 +120,7 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, repos: dict[str, Any]) -> Flask:
 def test_create_career_site_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     sites_repo = FakeCareerSitesRepo()
     app = _make_app(monkeypatch, {"career_sites": sites_repo, "conn": FakeConnection()})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     client = app.test_client()
 
     response = client.post(
@@ -140,7 +140,7 @@ def test_create_career_site_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_create_career_site_rejects_a_url_already_added(monkeypatch: pytest.MonkeyPatch) -> None:
     sites_repo = FakeCareerSitesRepo()
     app = _make_app(monkeypatch, {"career_sites": sites_repo, "conn": FakeConnection()})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     client = app.test_client()
 
     response = client.post(
@@ -189,7 +189,7 @@ def test_create_career_site_rejects_invalid_collection_mode(
     app = _make_app(
         monkeypatch, {"career_sites": FakeCareerSitesRepo(), "conn": FakeConnection()}
     )
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     client = app.test_client()
 
     response = client.post(
@@ -259,6 +259,17 @@ def test_update_career_site_rejects_unsafe_url(monkeypatch: pytest.MonkeyPatch) 
     assert "url rejected" in response.get_json()["error"]
 
 
+# ai: claude-opus-5-5 | 2026-12-11 -- an edit's own blank rule runs before the shared url check
+@pytest.mark.parametrize("url", ["", "   ", None])
+def test_update_career_site_rejects_a_blank_url(monkeypatch: pytest.MonkeyPatch, url: str | None) -> None:
+    app = _make_app(monkeypatch, {"career_sites": FakeCareerSitesRepo(), "conn": FakeConnection()})
+
+    response = app.test_client().put("/api/career-sites/5", json={"url": url})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "url cannot be empty"
+
+
 def test_update_career_site_404_for_unknown_id(monkeypatch: pytest.MonkeyPatch) -> None:
     sites_repo = FakeCareerSitesRepo()
     app = _make_app(monkeypatch, {"career_sites": sites_repo, "conn": FakeConnection()})
@@ -290,7 +301,7 @@ class _FakeScanner:
 
 def test_test_career_site_url_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _make_app(monkeypatch, {})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     outcome = {
         "jobs": [{"job_title": "Senior Engineer", "confidence_level": "high"}],
         "detected_platform": "greenhouse",
@@ -319,7 +330,7 @@ def test_test_career_site_url_reports_no_jobs_found(monkeypatch: pytest.MonkeyPa
     sign-in wall or an unsupported layout) is still a 200 -- ok=False with a
     reason, not an HTTP error."""
     app = _make_app(monkeypatch, {})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     outcome = {"jobs": [], "detected_platform": "generic", "next_scan_offset": 0}
     monkeypatch.setattr(
         "routes.career_sites.CareerSiteScanner", lambda: _FakeScanner(outcome=outcome)
@@ -339,7 +350,7 @@ def test_test_career_site_url_reports_no_jobs_found(monkeypatch: pytest.MonkeyPa
 
 def test_test_career_site_url_reports_fetch_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _make_app(monkeypatch, {})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
     monkeypatch.setattr(
         "routes.career_sites.CareerSiteScanner",
         lambda: _FakeScanner(exc=ValueError("not a public job board")),
@@ -389,7 +400,7 @@ def test_test_career_site_url_skips_direct_fetch_for_automatic_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app = _make_app(monkeypatch, {})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
 
     def _must_not_be_called() -> _FakeScanner:
         raise AssertionError(
@@ -422,7 +433,7 @@ def test_test_career_site_url_skips_direct_fetch_for_bot_blocked_host(
     form still says collection_mode="automatic" -- matches
     run_career_site_scan_task's own _MANUAL_CAPTURE_ONLY_HOSTS check."""
     app = _make_app(monkeypatch, {})
-    monkeypatch.setattr("routes.career_sites.validate_outbound_url", lambda url: None)
+    monkeypatch.setattr("backend.utils.url_safety.validate_outbound_url", lambda url: None)
 
     def _must_not_be_called() -> _FakeScanner:
         raise AssertionError("direct scan_site() must not be attempted for a bot-blocked host")

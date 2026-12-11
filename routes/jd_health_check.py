@@ -57,7 +57,7 @@ from backend.security.task_ownership import get_task_ownership
 from backend.task_liveness import get_worker_liveness
 from backend.task_progress import WORKER_STOPPED_MESSAGE
 from backend.tasks import JD_HEALTH_CHECK_TASK_KIND, run_jd_health_check_task
-from backend.utils.url_safety import UnsafeUrlError, validate_outbound_url
+from backend.utils.url_safety import require_safe_outbound_url
 from backend.utils.utils import (
     current_user_id,
     get_repos,
@@ -143,11 +143,7 @@ class JdHealthCheckTargetCreate(BaseModel):
     def _validate_url(cls, value: str) -> str:
         if not value:
             return value
-        try:
-            validate_outbound_url(value)
-        except UnsafeUrlError as exc:
-            raise ValueError(f"url rejected: {exc}") from exc
-        return value
+        return require_safe_outbound_url(value)  # ai: claude-opus-5-5 | 2026-12-11 -- shared url check
 
     @field_validator("enabled", mode="before")
     @classmethod
@@ -195,11 +191,7 @@ class JdHealthCheckTargetUpdate(BaseModel):
         value = str(value or "").strip()
         if not value:
             raise ValueError("url cannot be empty")
-        try:
-            validate_outbound_url(value)
-        except UnsafeUrlError as exc:
-            raise ValueError(f"url rejected: {exc}") from exc
-        return value
+        return require_safe_outbound_url(value)  # ai: claude-opus-5-5 | 2026-12-11 -- shared url check
 
     @field_validator("enabled", mode="before")
     @classmethod

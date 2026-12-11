@@ -80,7 +80,7 @@ from backend.scoring.job_validator import (
     normalize_and_validate,
 )
 from backend.task_progress import failure_reason
-from backend.utils.url_safety import UnsafeUrlError, validate_outbound_url
+from backend.utils.url_safety import require_safe_outbound_url
 from backend.utils.utils import (
     current_user_id,
     get_repos,
@@ -1237,11 +1237,7 @@ class CareerSiteCreate(BaseModel):
     def _validate_url_safety(cls, value: str) -> str:
         if not value:
             return value
-        try:
-            validate_outbound_url(value)
-        except UnsafeUrlError as exc:
-            raise ValueError(f"url rejected: {exc}") from exc
-        return value
+        return require_safe_outbound_url(value)  # ai: claude-opus-5-5 | 2026-12-11 -- shared url check
 
     @field_validator("enabled", mode="before")
     @classmethod
@@ -1294,11 +1290,7 @@ class CareerSiteUpdate(BaseModel):
         value = str(value or "").strip()
         if not value:
             raise ValueError("url cannot be empty")
-        try:
-            validate_outbound_url(value)
-        except UnsafeUrlError as exc:
-            raise ValueError(f"url rejected: {exc}") from exc
-        return value
+        return require_safe_outbound_url(value)  # ai: claude-opus-5-5 | 2026-12-11 -- shared url check
 
     @field_validator("enabled", mode="before")
     @classmethod
@@ -1347,11 +1339,7 @@ class TestCareerSiteUrlRequest(BaseModel):
     def _validate_url_safety(cls, value: str) -> str:
         if not value:
             return value
-        try:
-            validate_outbound_url(value)
-        except UnsafeUrlError as exc:
-            raise ValueError(f"url rejected: {exc}") from exc
-        return value
+        return require_safe_outbound_url(value)  # ai: claude-opus-5-5 | 2026-12-11 -- shared url check
 
     @field_validator("collection_mode", mode="before")
     @classmethod

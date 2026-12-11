@@ -75,7 +75,7 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, targets_repo: FakeTargetsRepo) ->
 
 def test_create_target_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "routes.jd_health_check.validate_outbound_url", lambda url: None
+        "backend.utils.url_safety.validate_outbound_url", lambda url: None
     )
     app = _make_app(monkeypatch, FakeTargetsRepo())
     client = app.test_client()
@@ -168,6 +168,17 @@ def test_update_target_rejects_unsafe_url(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert response.status_code == 400
     assert "url rejected" in response.get_json()["error"]
+
+
+# ai: claude-opus-5-5 | 2026-12-11 -- an edit's own blank rule runs before the shared url check
+@pytest.mark.parametrize("url", ["", "   ", None])
+def test_update_target_rejects_a_blank_url(monkeypatch: pytest.MonkeyPatch, url: str | None) -> None:
+    app = _make_app(monkeypatch, FakeTargetsRepo())
+
+    response = app.test_client().put("/api/jd-health-check/targets/3", json={"url": url})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "url cannot be empty"
 
 
 def test_update_target_404_for_unknown_id(monkeypatch: pytest.MonkeyPatch) -> None:

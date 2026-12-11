@@ -68,7 +68,7 @@ from backend.security.rate_limiter import (
     hash_identifier,
 )
 from backend.settings_service import get_setting, get_setting_bool, get_setting_int
-from backend.utils.url_safety import UnsafeUrlError, validate_outbound_url
+from backend.utils.url_safety import require_safe_outbound_url
 from backend.utils.utils import get_repos
 
 logger = logging.getLogger(__name__)
@@ -264,11 +264,7 @@ class AddCareerSiteRequest(BaseModel):
         stripped = value.strip()
         if not stripped:
             raise ValueError("must not be blank")
-        try:
-            validate_outbound_url(stripped)
-        except UnsafeUrlError as exc:
-            raise ValueError(str(exc)) from exc
-        return stripped
+        return require_safe_outbound_url(stripped)  # ai: claude-opus-5-5 | 2026-12-11 -- shared url check
 
 
 # ai: claude-sonnet-5 | 2026-11-28

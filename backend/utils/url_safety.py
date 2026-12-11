@@ -116,6 +116,19 @@ def validate_outbound_url(
             )
 
 
+# ai: claude-opus-5-5 | 2026-12-11
+def require_safe_outbound_url(value: str) -> str:
+    """The body of a request model's url field validator: returns *value* when
+    validate_outbound_url accepts it, else raises ValueError("url rejected: ..."),
+    which invalid_request_response shows the user as is. Blank input is each
+    model's own rule (required, or "cannot be empty"), so check it first."""
+    try:
+        validate_outbound_url(value)
+    except UnsafeUrlError as exc:
+        raise ValueError(f"url rejected: {exc}") from exc
+    return value
+
+
 class _ValidatingRedirectHandler(HTTPRedirectHandler):
     """Re-validates every redirect target before following it."""
 
