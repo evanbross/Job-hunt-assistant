@@ -28,7 +28,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import Any
 from urllib.parse import urlparse
 
@@ -696,22 +696,7 @@ class PostgresJobRepository(_BaseRepo):
 
     # ai: claude-sonnet-5 | 2026-08-12
     def insert(self, user_id: int, job: dict[str, Any]) -> int:
-        unknown = set(job.keys()) - self._ALLOWED_COLUMNS
-        if unknown:
-            raise ValueError(f"Attempt to insert unknown columns: {unknown}")
-        # ai: claude-sonnet-5 | 2026-10-01
-        # Derive company_normalized here -- the one place every insert path
-        # (email scan, manual paste, browser extension, career-site import,
-        # applications-sheet "add row") funnels through -- instead of relying
-        # on each caller to remember it. See get_by_company()/get_company_counts()
-        # below, which depend on this column staying in sync with `company`.
-        if JobColumns.COMPANY in job:
-            job = {
-                **job,
-                JobColumns.COMPANY_NORMALIZED: self._canonical_company_normalized(
-                    user_id, job.get(JobColumns.COMPANY)
-                ),
-            }
+        job = self._writable_fields(user_id, job, "insert")  # ai: claude-opus-5-5 | 2026-12-11
         columns = ["user_id", *job.keys()]
         placeholders = ", ".join(["%s"] * len(columns))
         # ai: claude-opus-5-5 | 2026-11-15
@@ -747,20 +732,82 @@ class PostgresJobRepository(_BaseRepo):
         announce_jobs_changed_after_commit(self._conn, user_id)  # ai: claude-opus-5-5 | 2026-11-20
         return new_id
 
+    # ai: claude-opus-5-5 | 2026-12-11 -- was copied into insert() and all four update methods
+    def _writable_fields(self, user_id: int, fields: dict[str, Any], action: str) -> dict[str, Any]:
+        """*fields* checked against the column allowlist (the keys become SQL
+        identifiers), plus company_normalized whenever company is written.
+        Deriving it here, where every insert and update funnels through
+        (email scan, manual paste, browser extension, career-site import,
+        applications-sheet "add row", repairs), keeps it in sync with
+        company without each caller remembering; get_by_company() and
+        get_company_counts() depend on that."""
+        unknown = set(fields.keys()) - self._ALLOWED_COLUMNS
+        if unknown:
+            raise ValueError(f"Attempt to {action} unknown columns: {unknown}")
+        if JobColumns.COMPANY not in fields:
+            return fields
+        return {
+            **fields,
+            JobColumns.COMPANY_NORMALIZED: self._canonical_company_normalized(
+                user_id, fields.get(JobColumns.COMPANY)
+            ),
+        }
+
+    # ai: claude-opus-5-5 | 2026-12-11
+    def _guarded_update(
+        self,
+        user_id: int,
+        job_id: int,
+        fields: dict[str, Any],
+        condition_sql: str,
+        condition_params: Sequence[Any],
+    ) -> dict[str, Any] | None:
+        """One atomic UPDATE of *job_id* that applies only while *condition_sql*
+        (a SQL boolean over the jobs row) holds -- the check and the write in one
+        statement, so nothing can land between them. Returns the updated row, or
+        None if the condition didn't hold or the job doesn't exist; only a write
+        that applied announces a jobs change."""
+        fields = self._writable_fields(user_id, fields, "update")
+        set_clause = ", ".join(f"{k} = %s" for k in fields)
+        cur = self._execute(
+            f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s AND ({condition_sql})"
+            " RETURNING *",
+            [*fields.values(), job_id, user_id, *condition_params],
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        announce_jobs_changed_after_commit(self._conn, user_id)
+        return _row_to_dict(row)
+
+    # ai: claude-opus-5-5 | 2026-12-11
+    def _update_if_status(
+        self,
+        user_id: int,
+        job_id: int,
+        fields: dict[str, Any],
+        statuses: Collection[str],
+        *,
+        status_in: bool,
+    ) -> dict[str, Any] | None:
+        """update_if_status_in (status_in=True) and update_if_status_not_in.
+        An empty inclusion list matches no status, so nothing is written; an
+        empty exclusion list excludes none, so the write is unguarded."""
+        listed = list(statuses)
+        if not listed:
+            if status_in:
+                return None
+            return self._guarded_update(user_id, job_id, fields, "TRUE", [])
+        placeholders = ", ".join(["%s"] * len(listed))
+        operator = "IN" if status_in else "NOT IN"
+        return self._guarded_update(
+            user_id, job_id, fields, f"job_queue_status {operator} ({placeholders})", listed
+        )
+
     def update(self, user_id: int, job_id: int, fields: dict[str, Any]) -> None:
         if not fields:
             return
-        unknown = set(fields.keys()) - self._ALLOWED_COLUMNS
-        if unknown:
-            raise ValueError(f"Attempt to update unknown columns: {unknown}")
-        # ai: claude-sonnet-5 | 2026-10-01 — see insert()'s matching comment.
-        if JobColumns.COMPANY in fields:
-            fields = {
-                **fields,
-                JobColumns.COMPANY_NORMALIZED: self._canonical_company_normalized(
-                    user_id, fields.get(JobColumns.COMPANY)
-                ),
-            }
+        fields = self._writable_fields(user_id, fields, "update")  # ai: claude-opus-5-5 | 2026-12-11
         set_clause = ", ".join(f"{k} = %s" for k in fields)
         self._execute(
             f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s",
@@ -790,34 +837,13 @@ class PostgresJobRepository(_BaseRepo):
         job's live status was already one of excluded_statuses (the caller's
         computed update is stale and must not be applied) or the job doesn't
         exist. The caller should treat None as "re-fetch and return the
-        current row instead" -- never retry the same write.
+        current row instead" -- never retry the same write. An empty
+        *excluded_statuses* leaves the write unguarded.
         """
         if not fields:
             return self.get_by_id(user_id, job_id)
-        unknown = set(fields.keys()) - self._ALLOWED_COLUMNS
-        if unknown:
-            raise ValueError(f"Attempt to update unknown columns: {unknown}")
-        if JobColumns.COMPANY in fields:
-            fields = {
-                **fields,
-                JobColumns.COMPANY_NORMALIZED: self._canonical_company_normalized(
-                    user_id, fields.get(JobColumns.COMPANY)
-                ),
-            }
-        set_clause = ", ".join(f"{k} = %s" for k in fields)
-        excluded = list(excluded_statuses)
-        where_extra = ""
-        if excluded:
-            where_extra = f" AND job_queue_status NOT IN ({', '.join(['%s'] * len(excluded))})"
-        cur = self._execute(
-            f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s{where_extra}"
-            " RETURNING *",
-            [*fields.values(), job_id, user_id, *excluded],
-        )
-        row = cur.fetchone()
-        if row:
-            announce_jobs_changed_after_commit(self._conn, user_id)  # ai: claude-opus-5-5 | 2026-11-20
-        return _row_to_dict(row) if row else None
+        # ai: claude-opus-5-5 | 2026-12-11
+        return self._update_if_status(user_id, job_id, fields, excluded_statuses, status_in=False)
 
     # ai: claude-sonnet-5 | 2026-10-08
     def update_if_status_in(
@@ -841,34 +867,14 @@ class PostgresJobRepository(_BaseRepo):
 
         Returns the updated row if the write was applied, or None if the
         job's live status was not one of included_statuses or the job
-        doesn't exist.
+        doesn't exist. An empty *included_statuses* matches no status, so it
+        writes nothing and returns None (it used to drop the guard and write
+        regardless).
         """
         if not fields:
             return self.get_by_id(user_id, job_id)
-        unknown = set(fields.keys()) - self._ALLOWED_COLUMNS
-        if unknown:
-            raise ValueError(f"Attempt to update unknown columns: {unknown}")
-        if JobColumns.COMPANY in fields:
-            fields = {
-                **fields,
-                JobColumns.COMPANY_NORMALIZED: self._canonical_company_normalized(
-                    user_id, fields.get(JobColumns.COMPANY)
-                ),
-            }
-        set_clause = ", ".join(f"{k} = %s" for k in fields)
-        included = list(included_statuses)
-        where_extra = ""
-        if included:
-            where_extra = f" AND job_queue_status IN ({', '.join(['%s'] * len(included))})"
-        cur = self._execute(
-            f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s{where_extra}"
-            " RETURNING *",
-            [*fields.values(), job_id, user_id, *included],
-        )
-        row = cur.fetchone()
-        if row:
-            announce_jobs_changed_after_commit(self._conn, user_id)  # ai: claude-opus-5-5 | 2026-11-20
-        return _row_to_dict(row) if row else None
+        # ai: claude-opus-5-5 | 2026-12-11
+        return self._update_if_status(user_id, job_id, fields, included_statuses, status_in=True)
 
     # ai: claude-sonnet-5 | 2026-10-09
     def update_if_company_missing(
@@ -891,33 +897,15 @@ class PostgresJobRepository(_BaseRepo):
         """
         if not fields:
             return None
-        unknown = set(fields.keys()) - self._ALLOWED_COLUMNS
-        if unknown:
-            raise ValueError(f"Attempt to update unknown columns: {unknown}")
-        if JobColumns.COMPANY in fields:
-            fields = {
-                **fields,
-                JobColumns.COMPANY_NORMALIZED: self._canonical_company_normalized(
-                    user_id, fields.get(JobColumns.COMPANY)
-                ),
-            }
-        set_clause = ", ".join(f"{k} = %s" for k in fields)
         # ai: claude-sonnet-5 | 2026-10-09
         # Also allow the literal "Jobgether" placeholder (company_from_career_domain
         # mistaking jobgether.com's own domain for the employer, see
         # is_jobgether_placeholder_company) -- _MISSING_COMPANY_SQL alone doesn't
         # cover it, and that's exactly the stored state Jobgether rows are in when
         # this repair applies to them.
-        cur = self._execute(
-            f"UPDATE jobs SET {set_clause} WHERE id = %s AND user_id = %s"
-            f" AND ({self._MISSING_COMPANY_SQL} OR lower(btrim(company)) = 'jobgether')"
-            " RETURNING *",
-            [*fields.values(), job_id, user_id],
+        return self._guarded_update(  # ai: claude-opus-5-5 | 2026-12-11
+            user_id, job_id, fields, f"{self._MISSING_COMPANY_SQL} OR lower(btrim(company)) = 'jobgether'", []
         )
-        row = cur.fetchone()
-        if row:
-            announce_jobs_changed_after_commit(self._conn, user_id)  # ai: claude-opus-5-5 | 2026-11-20
-        return _row_to_dict(row) if row else None
 
     # ai: claude-opus-5-5 | 2026-11-19
     def update_certainty_if_identity_unchanged(

@@ -28,6 +28,7 @@ from backend.db import (
     get_connection,
 )
 from backend.db.row_level_security import set_current_user
+from backend.scoring.company_matching import normalize_company_name
 from backend.user_events import UserEventTopic
 from tests.conftest import RecordingUserEvents
 
@@ -144,17 +145,58 @@ def test_every_kind_of_jobs_write_signals(
     assert _jobs_signals(isolated_user_events, user_id) == before + 1
 
 
-def test_a_guarded_write_that_did_not_apply_does_not_signal(
-    db: tuple[Any, PostgresJobRepository, int], isolated_user_events: RecordingUserEvents
+# ai: claude-opus-5-5 | 2026-12-11 -- every guarded write, now one shared implementation (review finding #8)
+@pytest.mark.parametrize(
+    "refused_write",
+    [
+        lambda repo, user_id, job_id: repo.update_if_status_not_in(user_id, job_id, {"fit_score": 10}, ["applied"]),
+        lambda repo, user_id, job_id: repo.update_if_status_in(user_id, job_id, {"fit_score": 10}, ["skipped"]),
+        # An empty inclusion list matches no status: it used to drop the guard and write.
+        lambda repo, user_id, job_id: repo.update_if_status_in(user_id, job_id, {"fit_score": 10}, []),
+        lambda repo, user_id, job_id: repo.update_if_company_missing(user_id, job_id, {"company": "Other Co"}),
+    ],
+    ids=["status_not_in", "status_in", "status_in_empty", "company_missing"],
+)
+def test_a_guarded_write_that_did_not_apply_changes_nothing_and_does_not_signal(
+    db: tuple[Any, PostgresJobRepository, int], isolated_user_events: RecordingUserEvents, refused_write: Any
 ) -> None:
     conn, repo, user_id = db
-    job_id = _insert(repo, user_id, job_queue_status="applied")
+    job_id = _insert(repo, user_id, job_queue_status="applied", fit_score=70)
     conn.commit()
     before = _jobs_signals(isolated_user_events, user_id)
 
-    assert repo.update_if_status_not_in(user_id, job_id, {"fit_score": 10}, ["applied"]) is None
+    assert refused_write(repo, user_id, job_id) is None
     conn.commit()
     assert _jobs_signals(isolated_user_events, user_id) == before
+    job = repo.get_by_id(user_id, job_id)
+    assert (job["fit_score"], job["company"]) == (70, "Acme")
+
+
+# ai: claude-opus-5-5 | 2026-12-11
+def test_an_empty_exclusion_list_leaves_the_write_unguarded(
+    db: tuple[Any, PostgresJobRepository, int],
+) -> None:
+    conn, repo, user_id = db
+    job_id = _insert(repo, user_id, job_queue_status="applied")
+
+    updated = repo.update_if_status_not_in(user_id, job_id, {"fit_score": 42}, [])
+
+    assert updated is not None and updated["fit_score"] == 42
+
+
+# ai: claude-opus-5-5 | 2026-12-11 -- the shared field preparation still derives company_normalized
+def test_a_guarded_write_keeps_company_normalized_in_sync(
+    db: tuple[Any, PostgresJobRepository, int],
+) -> None:
+    conn, repo, user_id = db
+    job_id = _insert(repo, user_id)
+
+    updated = repo.update_if_status_in(user_id, job_id, {"company": "Initech, Inc."}, ["pending_review"])
+
+    assert updated is not None
+    assert updated["company_normalized"] == normalize_company_name("Initech, Inc.")  # no aliases for this user
+    with pytest.raises(ValueError, match="unknown columns"):
+        repo.update_if_status_in(user_id, job_id, {"no_such_column": 1}, ["pending_review"])
 
 
 def test_a_company_alias_that_regroups_jobs_signals(
