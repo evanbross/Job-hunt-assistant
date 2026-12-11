@@ -59,6 +59,7 @@ from backend.scanning.import_repair import (
 )
 from backend.scanning.platform_detection import platform_for_site_url, platform_label
 from backend.tasks import (
+    advance_linkedin_scan_offset,
     queue_certainty_rejudge,
     record_capture_source,
     run_import_task,
@@ -299,7 +300,15 @@ def _record_empty_capture(user_id: int, body: dict) -> None:
         return
     with get_repos(user_id) as repos:
         source = repos["career_sites"].get_by_id(user_id, parsed_source_id)
-        record_capture_source(user_id, source, repos, {**body, "capture_total": 0})
+        advance_linkedin_scan_offset(user_id, source, repos, _requested_page_url(body), 0)  # ai: claude-opus-5-5 | 2026-12-10
+        record_capture_source(user_id, source, repos, body)  # commits both
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def _requested_page_url(body: dict) -> str:
+    """The page this capture was for: the queued URL the extension was sent to
+    (a redirect can change the page's own URL), else the captured page's URL."""
+    return str(body.get("queue_url") or "").strip() or str(body.get("url") or "").strip()
 
 
 # ai: claude-sonnet-5 | 2026-08-23 — threaded user_id through to career_sites_repo
@@ -612,12 +621,6 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
         for key in ("queue_url", "url", "import_trigger", "recapture_interval_days")
         if key in body
     }
-    # ai: claude-sonnet-5 | 2026-10-15
-    # The full captured page's link count, independent of how _import_batches
-    # splits it across Celery tasks -- record_capture_source needs this (not
-    # a single batch's size) to tell a full LinkedIn search-results page from
-    # a short/last one and decide whether to advance or wrap next_scan_offset.
-    task_body["capture_total"] = len(extracted)
     # ai: claude-sonnet-5 | 2026-10-05
     # Dispatch one batch at a time (not a list comprehension that only records
     # IDs after every .delay() succeeds) so a broker failure partway through
@@ -696,12 +699,18 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
         + ([page_url] if page_url else [])
         + extracted_urls
     )
+    # ai: claude-opus-5-5 | 2026-12-10 -- the source's LinkedIn page cursor advances
+    # here, once per accepted capture and only after every batch was queued, not in
+    # each worker batch (see advance_linkedin_scan_offset).
     try:
         with get_repos(user_id) as repos:
+            advance_linkedin_scan_offset(
+                user_id, capture_source, repos, _requested_page_url(body), len(extracted)
+            )
             repos["browser_capture_queue"].mark_done_by_urls(user_id, urls_to_mark_done)
             repos["conn"].commit()
     except Exception as exc:
-        logger.warning("Failed to mark browser capture queue items done: %s", exc)
+        logger.warning("Failed to record the capture against its queue item and source: %s", exc)
 
     return {
         "status": "started",

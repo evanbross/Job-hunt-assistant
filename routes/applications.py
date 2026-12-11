@@ -45,7 +45,7 @@ from flask import Blueprint, jsonify, request
 from flask.typing import ResponseReturnValue
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from backend.active_tasks import get_active_tasks
+from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.celery_app import celery_app
 from backend.db import BROWSER_QUEUE_CLAIM_BATCH_SIZE, DuplicateJobUrlError
 from backend.email.classification import maybe_mark_source_email_read
@@ -965,7 +965,8 @@ def _browser_recheck_found_closed(repos: dict, user_id: int, job: dict) -> bool:
 
 
 # ai: claude-sonnet-5 | 2026-08-20
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=CLOSED_REQ_SCAN_TASK_KIND)
 def run_req_closed_scan_task(
     self, user_id: int, platforms: Collection[str] | None = None
 ) -> dict:

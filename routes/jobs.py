@@ -55,7 +55,7 @@ from pydantic import (
 )
 
 import config
-from backend.active_tasks import get_active_tasks
+from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.ai_provider import AIProviderError
 from backend.app_mode import is_hosted
 from backend.celery_app import celery_app
@@ -1837,7 +1837,8 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
 
 
 # ai: claude-opus-5-5 | 2026-11-06
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=WTTJ_REPAIR_TASK_KIND)
 def run_wttj_repair_task(self, user_id: int) -> dict:
     progress = TaskProgress.for_task(self, WttjRepairState())
     _run_wttj_repair(user_id, progress)
@@ -2297,7 +2298,8 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
 
 
 # ai: claude-opus-5-5 | 2026-11-06
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=RESCAN_IMPORTS_TASK_KIND)
 def run_rescan_broken_imports_task(self, user_id: int) -> dict:
     progress = TaskProgress.for_task(self, RescanImportState())
     _run_rescan_broken_imports(user_id, progress)
@@ -2681,7 +2683,8 @@ def _run_import_repair(user_id: int, progress: TaskProgress[ImportRepairState]) 
 
 
 # ai: claude-opus-5-5 | 2026-11-06
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=IMPORT_REPAIR_TASK_KIND)
 def run_import_repair_task(self, user_id: int) -> dict:
     progress = TaskProgress.for_task(self, ImportRepairState())
     _run_import_repair(user_id, progress)

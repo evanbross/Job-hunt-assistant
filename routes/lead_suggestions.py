@@ -32,7 +32,7 @@ from pydantic import (
     model_validator,
 )
 
-from backend.active_tasks import get_active_tasks
+from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.ai_provider import AIProviderError
 from backend.celery_app import celery_app
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
@@ -132,7 +132,8 @@ def check_waiting_conversations(user_id: int, progress: TaskProgress[SuggestionC
 
 
 # ai: claude-opus-5-5 | 2026-11-11
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=LEAD_SUGGESTION_CHECK_TASK_KIND)
 def run_lead_suggestion_check_task(self, user_id: int) -> dict:
     progress = TaskProgress.for_task(self, SuggestionCheckState())
     check_waiting_conversations(user_id, progress)

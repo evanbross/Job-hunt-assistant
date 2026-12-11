@@ -56,7 +56,7 @@ from backend.scanning.schedulers import (
 from backend.security.task_ownership import get_task_ownership
 from backend.task_liveness import get_worker_liveness
 from backend.task_progress import WORKER_STOPPED_MESSAGE
-from backend.tasks import run_jd_health_check_task
+from backend.tasks import JD_HEALTH_CHECK_TASK_KIND, run_jd_health_check_task
 from backend.utils.url_safety import UnsafeUrlError, validate_outbound_url
 from backend.utils.utils import (
     current_user_id,
@@ -76,7 +76,6 @@ jd_health_check_bp = Blueprint("jd_health_check", __name__)
 # every process, so a manual "Run now" (a web worker) and the scheduled tick (a
 # Celery worker) never overlap. The running/finished state itself lives in
 # Celery's Redis result backend.
-JD_HEALTH_CHECK_TASK_KIND = "jd_health_check"
 
 
 def _submit_jd_health_check_run(user_id: int, triggered_by: str) -> str | None:

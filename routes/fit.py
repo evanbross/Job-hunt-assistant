@@ -44,7 +44,7 @@ from pydantic import (
     model_validator,
 )
 
-from backend.active_tasks import get_active_tasks
+from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.celery_app import celery_app
 from backend.resume.resume_prompt import resume_prompt_text
@@ -95,7 +95,8 @@ def _submit_re_evaluate(user_id: int) -> str | None:
 
 
 # ai: claude-sonnet-5 | 2026-08-20
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=RE_EVALUATE_TASK_KIND)
 def run_re_evaluate_task(self, user_id: int) -> dict:
     """Re-score every active queue job, run as a Celery task so progress
     survives a restart. Progress is published via self.update_state."""

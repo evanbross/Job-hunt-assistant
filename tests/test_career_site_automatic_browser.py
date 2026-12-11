@@ -226,98 +226,154 @@ def test_scheduled_scan_pages_linkedin_source_by_next_scan_offset(
     assert "keywords=engineer" in queue_rows[0]["url"]
 
 
-def test_record_capture_source_advances_offset_for_full_linkedin_page(
-    pg_dsn: str,
+# ai: claude-opus-5-5 | 2026-12-10 -- the offset moved from record_capture_source (run
+# by every import batch) to advance_linkedin_scan_offset (once per capture, keyed to
+# the page the capture requested); review 2026-12-09 #4.
+_SEARCH_URL = "https://www.linkedin.com/jobs/search-results/?keywords=engineer"
+
+
+def _linkedin_source(repos: dict, user_id: int, next_scan_offset: int = 0, url: str = _SEARCH_URL) -> int:
+    source_id = repos["career_sites"].insert(
+        user_id,
+        {
+            "name": "LinkedIn Saved Search",
+            "url": url,
+            "enabled": 1,
+            "collection_mode": "automatic_browser",
+            "recapture_interval_days": 7,
+            "next_scan_offset": next_scan_offset,
+        },
+    )
+    repos["conn"].commit()
+    return source_id
+
+
+@pytest.mark.parametrize(
+    ("current", "requested_url", "capture_total", "expected", "moves"),
+    [
+        (0, _SEARCH_URL, 25, 25, True),  # a full first page: move to the next one
+        (25, f"{_SEARCH_URL}&start=25", 25, 50, True),
+        (50, f"{_SEARCH_URL}&start=50", 8, 0, True),  # a short page ends the search: wrap
+        (275, f"{_SEARCH_URL}&start=275", 0, 0, True),  # an empty page past the end: wrap
+        (50, f"{_SEARCH_URL}&start=25", 25, 50, False),  # a late capture of an older page
+        (25, f"{_SEARCH_URL}&start=0", 0, 25, False),  # a stale empty attempt of an older page
+    ],
+)
+def test_advance_linkedin_scan_offset_moves_only_from_the_requested_page(
+    pg_dsn: str, current: int, requested_url: str, capture_total: int, expected: int, moves: bool
 ) -> None:
-    """A capture that returned a full page (capture_total >= the LinkedIn
-    search page size) must advance next_scan_offset so the next scheduled
-    scan requests the following page instead of repeating this one."""
-    from backend.tasks import record_capture_source
+    from backend.tasks import advance_linkedin_scan_offset
 
     user_id = _new_user(pg_dsn, "offset-advance@example.com")
     with get_repos(user_id) as repos:
         set_current_user(repos["conn"].cursor(), user_id)
-        source_id = repos["career_sites"].insert(
-            user_id,
-            {
-                "name": "LinkedIn Saved Search",
-                "url": "https://www.linkedin.com/jobs/search-results/?keywords=engineer",
-                "enabled": 1,
-                "collection_mode": "automatic_browser",
-                "recapture_interval_days": 7,
-            },
-        )
-        repos["conn"].commit()
+        source_id = _linkedin_source(repos, user_id, current)
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-        record_capture_source(user_id, source, repos, {"capture_total": 25})
-
-        updated = repos["career_sites"].get_by_id(user_id, source_id)
-
-    assert updated["next_scan_offset"] == 25
-
-
-def test_record_capture_source_wraps_offset_on_short_linkedin_page(
-    pg_dsn: str,
-) -> None:
-    """A capture that returned fewer links than a full page means this
-    search's results ended, so the offset must wrap back to 0 instead of
-    leaving the next scheduled scan requesting an empty/past-the-end page."""
-    from backend.tasks import record_capture_source
-
-    user_id = _new_user(pg_dsn, "offset-wrap@example.com")
-    with get_repos(user_id) as repos:
-        set_current_user(repos["conn"].cursor(), user_id)
-        source_id = repos["career_sites"].insert(
-            user_id,
-            {
-                "name": "LinkedIn Saved Search",
-                "url": "https://www.linkedin.com/jobs/search-results/?keywords=engineer",
-                "enabled": 1,
-                "collection_mode": "automatic_browser",
-                "recapture_interval_days": 7,
-                "next_scan_offset": 50,
-            },
-        )
+        moved = advance_linkedin_scan_offset(user_id, source, repos, requested_url, capture_total)
         repos["conn"].commit()
-        source = repos["career_sites"].get_by_id(user_id, source_id)
-
-        record_capture_source(user_id, source, repos, {"capture_total": 8})
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
+    assert updated["next_scan_offset"] == expected
+    assert moved is moves
 
-    assert updated["next_scan_offset"] == 0
 
-
-def test_record_capture_source_leaves_offset_alone_for_non_linkedin_source(
-    pg_dsn: str,
-) -> None:
-    """Wellfound/Shipt-style automatic_browser sources don't support
-    LinkedIn's `start` pagination scheme, so a capture for one must never
-    touch next_scan_offset."""
-    from backend.tasks import record_capture_source
+def test_advance_linkedin_scan_offset_leaves_non_linkedin_sources_alone(pg_dsn: str) -> None:
+    """Wellfound/Shipt-style automatic_browser sources don't support LinkedIn's
+    `start` pagination scheme, so a capture for one must never touch
+    next_scan_offset."""
+    from backend.tasks import advance_linkedin_scan_offset
 
     user_id = _new_user(pg_dsn, "offset-non-linkedin@example.com")
     with get_repos(user_id) as repos:
         set_current_user(repos["conn"].cursor(), user_id)
-        source_id = repos["career_sites"].insert(
-            user_id,
-            {
-                "name": "Shipt",
-                "url": "https://shipt.wd1.myworkdayjobs.com/Shipt_External",
-                "enabled": 1,
-                "collection_mode": "automatic_browser",
-                "recapture_interval_days": 7,
-            },
-        )
-        repos["conn"].commit()
+        source_id = _linkedin_source(repos, user_id, url="https://shipt.wd1.myworkdayjobs.com/Shipt_External")
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-        record_capture_source(user_id, source, repos, {"capture_total": 25})
+        assert advance_linkedin_scan_offset(user_id, source, repos, source["url"], 25) is False
+        assert repos["career_sites"].get_by_id(user_id, source_id)["next_scan_offset"] == 0
+
+
+def test_an_import_batch_finishing_late_cannot_move_the_offset(pg_dsn: str) -> None:
+    """Each worker batch of a capture still records last_captured_at, but the
+    cursor is the capture's, not the batch's: a batch finishing after a newer
+    capture has moved the cursor leaves it where it is."""
+    from backend.tasks import record_capture_source
+
+    user_id = _new_user(pg_dsn, "offset-late-batch@example.com")
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source_id = _linkedin_source(repos, user_id, 50)
+        stale_snapshot = {**repos["career_sites"].get_by_id(user_id, source_id), "next_scan_offset": 0}
+
+        record_capture_source(user_id, stale_snapshot, repos, {"queue_url": _SEARCH_URL})
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
+    assert updated["next_scan_offset"] == 50
+    assert updated["last_captured_at"]
 
-    assert updated["next_scan_offset"] == 0
+
+def test_a_repeated_full_capture_advances_the_offset_once(
+    pg_dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the import route: a full 25-link page (two worker batches) moves
+    the cursor one page, and the same capture reported again, or a stale empty
+    attempt for that page arriving afterwards, leaves it there."""
+    import json
+
+    from routes import import_ as import_routes
+
+    links = [{"url": f"https://www.linkedin.com/jobs/view/{4000 + i}/"} for i in range(25)]
+
+    class _Analysis:
+        def analyze_capture(self, content: str, content_format: str, *, base_url: str) -> dict:
+            return {"urls": links if json.loads(content)["jobs"] else [], "source": None}
+
+    class _Dispatched:
+        def __init__(self, task_id: str) -> None:
+            self.id = task_id
+
+    class _ImportTask:
+        def __init__(self) -> None:
+            self.batches: list[int] = []
+
+        def delay(self, user_id: int, batch: list, capture_source: dict, task_body: dict) -> _Dispatched:
+            self.batches.append(len(batch))
+            return _Dispatched(f"task-{len(self.batches)}")
+
+    import_task = _ImportTask()
+    monkeypatch.setattr(import_routes, "dump_import_capture", lambda body: None)
+    monkeypatch.setattr(import_routes, "CapturedPageImportService", _Analysis)
+    monkeypatch.setattr(import_routes, "run_import_task", import_task)
+
+    user_id = _new_user(pg_dsn, "offset-repeat@example.com")
+    with get_repos(user_id) as repos:
+        set_current_user(repos["conn"].cursor(), user_id)
+        source_id = _linkedin_source(repos, user_id, 0)
+
+    def capture(jobs: list[dict]) -> None:
+        payload = {"jobs": jobs, "queue_url": _SEARCH_URL, "capture_source_id": source_id}
+        body = {
+            "content": json.dumps(payload),
+            "format": "json",
+            "queue_url": _SEARCH_URL,
+            "capture_source_id": source_id,
+            "import_trigger": "listener",
+        }
+        import_routes.queue_import_capture(body, user_id=user_id, trigger="listener")
+
+    def offset() -> int:
+        with get_repos(user_id) as repos:
+            set_current_user(repos["conn"].cursor(), user_id)
+            return repos["career_sites"].get_by_id(user_id, source_id)["next_scan_offset"]
+
+    capture(links)
+    assert import_task.batches == [20, 5]
+    assert offset() == 25
+    capture(links)  # the same page reported again
+    assert offset() == 25
+    capture([])  # a stale empty attempt for that same first page
+    assert offset() == 25
 
 
 def test_enqueue_for_source_dedupes_then_requeues_after_done(

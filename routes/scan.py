@@ -39,7 +39,7 @@ from flask.typing import ResponseReturnValue
 from googleapiclient.errors import HttpError
 
 import config
-from backend.active_tasks import get_active_tasks
+from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.ai_provider import AIProviderClient
 from backend.app_mode import is_hosted
 from backend.celery_app import celery_app
@@ -187,7 +187,8 @@ def _finalize_scanned_email(
 
 
 # ai: claude-sonnet-5 | 2026-08-20
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=SCAN_TASK_KIND)
 def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
     """
     Full email scan pipeline, run as a Celery task so progress survives a

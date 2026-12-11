@@ -47,7 +47,7 @@ from pydantic import (
 )
 
 import config
-from backend.active_tasks import get_active_tasks
+from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.celery_app import celery_app
 from backend.db import (
     DuplicateCareerSiteUrlError,
@@ -337,7 +337,8 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
 
 
 # ai: claude-sonnet-5 | 2026-08-20
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=CAREER_SCAN_TASK_KIND)
 def run_career_site_scan_task(
     self, user_id: int, trigger: str = "manual", source_id: int | None = None
 ) -> dict:
@@ -589,8 +590,8 @@ def run_career_site_scan_task(
                 # LinkedIn search-results URLs support a `start` page offset;
                 # without this a scheduled scan re-queues the exact same saved
                 # URL every tick and keeps re-capturing the same first ~25
-                # results (next_scan_offset is advanced/reset in
-                # record_capture_source once the capture completes and we
+                # results (next_scan_offset is advanced/reset by
+                # advance_linkedin_scan_offset once the capture is accepted and we
                 # know how many links that page actually returned).
                 capture_url = source_url
                 if platform_for_site_url(source_url) == "linkedin":

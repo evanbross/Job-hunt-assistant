@@ -29,7 +29,7 @@ def linkedin_search_url_with_offset(url: str, offset: int) -> str:
     automatic_browser LinkedIn career-site scan pages through a search's full
     result set across successive runs instead of re-capturing the same first
     page every time (see next_scan_offset handling in routes/career_sites.py
-    and backend/tasks.py's record_capture_source).
+    and backend/tasks.py's advance_linkedin_scan_offset).
     """
     parsed = urlparse(url)
     params = [
@@ -40,6 +40,20 @@ def linkedin_search_url_with_offset(url: str, offset: int) -> str:
     if offset:
         params.append(("start", str(offset)))
     return urlunparse(parsed._replace(query=urlencode(params)))
+
+
+# ai: claude-opus-5-5 | 2026-12-10
+def linkedin_search_offset(url: str) -> int:
+    """The page offset a LinkedIn search-results URL asks for: its `start` query
+    param, or 0 when it has none (the first page). The inverse of
+    linkedin_search_url_with_offset, so a capture can say which page it was."""
+    for key, value in parse_qsl(urlparse(url).query, keep_blank_values=True):
+        if key == "start":
+            try:
+                return max(int(value), 0)
+            except ValueError:
+                return 0
+    return 0
 
 
 def platform_for_site_url(site_url: str) -> str:

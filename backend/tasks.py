@@ -58,6 +58,7 @@ from celery.signals import task_postrun
 from googleapiclient.errors import HttpError
 from kombu.exceptions import OperationalError as BrokerOperationalError
 
+from backend.active_tasks import ActiveRunTask
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.app_mode import is_hosted
 from backend.celery_app import celery_app
@@ -85,6 +86,7 @@ from backend.scanning.job_sightings import (
 from backend.scanning.manual_job_ingest_service import ManualJobIngestService
 from backend.scanning.platform_detection import (
     LINKEDIN_SEARCH_PAGE_SIZE,
+    linkedin_search_offset,
     platform_for_site_url,
 )
 from backend.scoring.auto_reject_rules import (
@@ -886,6 +888,34 @@ def _announce_import_batch_finished(sender: Any = None, args: tuple | None = Non
 
 
 
+# ai: claude-opus-5-5 | 2026-12-10 -- replaces the per-batch offset write that used
+# to live in record_capture_source: every worker batch of one capture wrote
+# "snapshot offset + capture_total" from the source as it was at dispatch, so a
+# batch finishing after a newer capture had advanced the cursor wrote the older
+# offset back, and a stale empty capture reset it to 0 (review 2026-12-09 #4).
+def advance_linkedin_scan_offset(
+    user_id: int, source: dict | None, repos: dict, requested_url: str, capture_total: int
+) -> bool:
+    """Advance a LinkedIn source's search-page cursor past one accepted capture.
+    Called once per capture (routes/import_.py), not per import batch, in the
+    caller's transaction.
+
+    automatic_browser LinkedIn sources have no listing-page fetch to discover the
+    full candidate set up front (unlike _scan_generic/_scan_workday's
+    next_scan_offset -- see career_site_scanner.py), so the capture is the only
+    thing that learns how many links the page held. A full page means more
+    results may follow, so move past it; a short or empty page means the search
+    ended, so wrap to the top for the next scheduled scan. requested_url is the
+    page the capture was for (its queue_url, else the captured page's url); the
+    update only applies while the cursor still points at that page, so captures
+    arriving late or twice change nothing. Returns whether it moved."""
+    if not source or platform_for_site_url(str(source.get("url") or "")) != "linkedin":
+        return False
+    requested_offset = linkedin_search_offset(requested_url)
+    next_offset = requested_offset + capture_total if capture_total >= LINKEDIN_SEARCH_PAGE_SIZE else 0
+    return repos["career_sites"].advance_scan_offset(user_id, source["id"], requested_offset, next_offset)
+
+
 # ai: claude-sonnet-5 | 2026-08-23 — threaded user_id through to career_sites_repo.update
 # (missed in the 2026-08-21 multi-tenancy migration; was silently swallowed by the
 # except Exception below instead of crashing, so recapture timestamps stopped updating).
@@ -901,30 +931,6 @@ def record_capture_source(
             interval_value,
             default=4,
             field_name="recapture_interval_days",
-        )
-    # ai: claude-sonnet-5 | 2026-10-15
-    # automatic_browser LinkedIn sources have no listing-page fetch to
-    # discover the full candidate set up front (unlike _scan_generic/
-    # _scan_workday's next_scan_offset -- see career_site_scanner.py), so
-    # this is the only place that learns how many links the page the
-    # browser extension just captured actually returned (capture_total,
-    # threaded through task_body by routes/import_.py, constant across every
-    # batch of one capture so re-running this per batch is idempotent). A
-    # full page means more results may follow it, so advance past it; a
-    # short page means this search's results ended, so wrap back to the top
-    # for the next scheduled scan.
-    # ai: claude-opus-5-5 | 2026-12-09 -- an empty page (capture_total 0,
-    # recorded by routes/import_.py's empty-capture path) is the shortest
-    # short page: the previous full page was the last one, so it wraps too.
-    capture_total = body.get("capture_total")
-    if capture_total is not None and platform_for_site_url(
-        str(source.get("url") or "")
-    ) == "linkedin":
-        current_offset = int(source.get("next_scan_offset") or 0)
-        fields["next_scan_offset"] = (
-            current_offset + int(capture_total)
-            if int(capture_total) >= LINKEDIN_SEARCH_PAGE_SIZE
-            else 0
         )
     try:
         repos["career_sites"].update(user_id, source["id"], fields)
@@ -1031,7 +1037,13 @@ def _send_jd_health_check_failure_email(
         )
 
 
-@celery_app.task(bind=True)
+# ai: claude-opus-5-5 | 2026-12-10 -- moved here from routes/jd_health_check.py so
+# the task below can name its own kind (routes/ imports this module, not the reverse).
+JD_HEALTH_CHECK_TASK_KIND = "jd_health_check"
+
+
+# ai: claude-opus-5-5 | 2026-12-10 -- claims its active-task record on start
+@celery_app.task(bind=True, base=ActiveRunTask, active_task_kind=JD_HEALTH_CHECK_TASK_KIND)
 def run_jd_health_check_task(
     self, user_id: int, triggered_by: str = "scheduled"
 ) -> dict:

@@ -147,6 +147,25 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
     # reaches this UPDATE first wins the row and stamps last_captured_at: the
     # second call's WHERE no longer matches (the site is no longer overdue),
     # so it returns no row and the caller must skip that site.
+    # ai: claude-opus-5-5 | 2026-12-10
+    def advance_scan_offset(
+        self, user_id: int, source_id: int, requested_offset: int, next_offset: int
+    ) -> bool:
+        """Move next_scan_offset from the page a capture requested to next_offset,
+        only if it still points at that page. A late or repeated capture of a page
+        the cursor has already moved past (a stale queue attempt, a duplicate
+        report) matches nothing, so it can't send the cursor back. False then."""
+        cur = self._execute(
+            """
+            UPDATE career_site_sources
+            SET next_scan_offset = %s
+            WHERE id = %s AND user_id = %s AND COALESCE(next_scan_offset, 0) = %s
+            RETURNING id
+            """,
+            (next_offset, source_id, user_id, requested_offset),
+        )
+        return cur.fetchone() is not None
+
     def claim_for_scan(self, user_id: int, source_id: int) -> bool:
         cur = self._execute(
             """
