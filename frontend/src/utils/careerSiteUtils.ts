@@ -41,3 +41,22 @@ export function isManualCollectionSite(site?: CareerSite | null): boolean {
 export function careerScanStatusLine(status?: CareerScanStatus | null): string {
   return `${status?.sites_total ?? status?.sites_scanned ?? 0} Sites, ${status?.job_listings ?? status?.jobs_found ?? 0} Job Listings, ${status?.listings_filtered ?? 0} Listings Filtered, ${status?.listings_evaluated ?? 0} Listings Evaluated`;
 }
+
+// ai: claude-opus-5-5 | 2026-12-11
+// The source (a VC-portfolio board, staffing agency or aggregator) presenting
+// an employer's posting, but only when it names someone other than the
+// employer: most sources are the employer's own board ("Acme Careers" for
+// "Acme"), which adds nothing. Names compare as lowercase ASCII letters and
+// digits, and one containing the other counts as the same. Null when either
+// label is blank. Was copied into JobCard's postedViaLabel and
+// CareerSiteResultsPanel's viaSiteLabel (review finding #9).
+export function differingSourceLabel(employer?: string | null, source?: string | null): string | null {
+  const trimmedEmployer = String(employer || "").trim();
+  const trimmedSource = String(source || "").trim();
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizedEmployer = normalize(trimmedEmployer);
+  const normalizedSource = normalize(trimmedSource);
+  if (!normalizedEmployer || !normalizedSource) return null;
+  if (normalizedEmployer.includes(normalizedSource) || normalizedSource.includes(normalizedEmployer)) return null;
+  return trimmedSource;
+}

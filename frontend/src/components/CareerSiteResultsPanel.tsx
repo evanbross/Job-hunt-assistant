@@ -33,7 +33,7 @@ import Modal from "./common/Modal.tsx";
 import StatusBadge from "./common/StatusBadge.tsx";
 import { scoreTone } from "../utils/fitScoringUtils.ts";
 import { statusTone } from "../utils/jobQueueUtils.ts";
-import { collectionModeLabel, isManualCollectionSite } from "../utils/careerSiteUtils.ts";
+import { collectionModeLabel, differingSourceLabel, isManualCollectionSite } from "../utils/careerSiteUtils.ts";
 import { CareerScanProgressPopup, CareerScanSummaryPopup } from "./common/CareerScanModals.tsx";
 import type { ApiErrorBody } from "../types/common.ts";
 import type {
@@ -1117,18 +1117,9 @@ function employerLabel(row: Pick<CareerScanResult, "company" | "site_name" | "si
   return row.company || row.site_name || row.site_url || "—";
 }
 
+// ai: claude-opus-5-5 | 2026-12-11
 function viaSiteLabel(row: Pick<CareerScanResult, "company" | "site_name">): string | null {
-  const company = String(row.company || "").trim();
-  const siteName = String(row.site_name || "").trim();
-  if (!company || !siteName) return null;
-  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const normalizedCompany = normalize(company);
-  const normalizedSite = normalize(siteName);
-  if (!normalizedCompany || !normalizedSite) return null;
-  if (normalizedCompany.includes(normalizedSite) || normalizedSite.includes(normalizedCompany)) {
-    return null;
-  }
-  return siteName;
+  return differingSourceLabel(row.company, row.site_name);
 }
 
 function isWellfoundSite(site?: CareerSite | null): boolean {

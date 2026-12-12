@@ -49,6 +49,7 @@ import { useLazyJobDetail } from "../hooks/useLazyJobDetail.ts";
 import { scoreTone, reasoningWithoutPenaltySummary, fitReasoningBullets } from "../utils/fitScoringUtils.ts";
 import { parseImportWarnings, importWarningTooltip, hasCompanyHistoryAvailable } from "../utils/jobQueueUtils.ts";
 import { jobFoundDateLabel } from "../utils/dateTimeUtils.ts"; // ai: claude-opus-5-5 | 2026-12-08
+import { differingSourceLabel } from "../utils/careerSiteUtils.ts"; // ai: claude-opus-5-5 | 2026-12-11
 import { describeFetchError } from "../utils/fetchErrorUtils.ts"; // ai: claude-fable-5 | 2026-07-15
 import { arePropsEqualIgnoringFunctions } from "../utils/reactMemoUtils.ts";
 import {
@@ -1654,18 +1655,8 @@ function shouldShowEmailOrigin(job: Pick<Job, "sender_email" | "capture_label" |
 // distinction is worth calling out. Manual/browser-extension sources already
 // get their own dedicated display (see shouldShowEmailOrigin) instead.
 function postedViaLabel(job: Pick<Job, "company" | "source" | "capture_label" | "dedup_key">): string | null {
-  const source = String(job.source || "").trim();
-  if (!source || isManualJob(job)) return null;
-  const company = String(job.company || "").trim();
-  if (!company) return null;
-  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const normalizedSource = normalize(source);
-  const normalizedCompany = normalize(company);
-  if (!normalizedSource || !normalizedCompany) return null;
-  if (normalizedCompany.includes(normalizedSource) || normalizedSource.includes(normalizedCompany)) {
-    return null;
-  }
-  return source;
+  if (isManualJob(job)) return null;
+  return differingSourceLabel(job.company, job.source); // ai: claude-opus-5-5 | 2026-12-11
 }
 
 function titleCaseKnownSource(source: string): string {
