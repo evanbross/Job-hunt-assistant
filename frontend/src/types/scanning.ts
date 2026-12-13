@@ -140,7 +140,7 @@ export interface ScannedEmailJob {
   company: string | null;
   job_title: string | null;
   url: string | null;
-  job_queue_status: string | null; // ai: claude-opus-5-5 | 2026-12-10 -- was status
+  job_queue_status: string; // ai: claude-opus-5-5 | 2026-12-12 -- NOT NULL in jobs
   fit_score: number | null;
   skip_reason: string | null;
   certainty_level: string | null;

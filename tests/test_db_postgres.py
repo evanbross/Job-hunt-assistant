@@ -1528,6 +1528,49 @@ def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
         conn.close()
 
 
+# ai: claude-opus-5-5 | 2026-12-12
+def test_migrate_gives_every_job_a_queue_status(pg_dsn: str) -> None:
+    """An install from before jobs.job_queue_status was NOT NULL, holding jobs with
+    none: on the sheet they become applied, otherwise triage. Migrating twice (an
+    app restart) changes nothing more, and a job can no longer be saved without one."""
+    conn = get_connection(pg_dsn)
+    try:
+        cur = conn.cursor()
+        cur.execute("ALTER TABLE jobs ALTER COLUMN job_queue_status DROP NOT NULL")
+        user_id = PostgresUserAccountRepository(conn).create_pending(
+            "nostatus@example.com", "seed-nostatus@example.com", "2099-01-01"
+        )["id"]
+        set_current_user(cur, user_id)
+        jobs = PostgresJobRepository(conn)
+
+        def job(name: str, status: str | None, on_sheet: int) -> int:
+            return jobs.insert(
+                user_id,
+                {"dedup_key": name, "company": name, "job_title": "Engineer", "job_queue_status": status, "on_sheet": on_sheet},
+            )
+
+        ids = [job("none_on_sheet", None, 1), job("none_off_sheet", None, 0), job("queued", "pending_review", 0)]
+        conn.commit()
+
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+
+        set_current_user(cur, user_id)
+        cur.execute("SELECT company, job_queue_status FROM jobs WHERE id = ANY(%s)", (ids,))
+        assert {row["company"]: row["job_queue_status"] for row in cur.fetchall()} == {
+            "none_on_sheet": "applied",
+            "none_off_sheet": "triage",
+            "queued": "pending_review",
+        }
+        conn.commit()
+
+        with pytest.raises(psycopg2.errors.NotNullViolation):
+            job("after", None, 0)
+    finally:
+        conn.rollback()
+        conn.close()
+
+
 # ai: claude-opus-5-5 | 2026-12-10
 def test_migrate_renames_jobs_status_to_job_queue_status(pg_dsn: str) -> None:
     """A database from before the rename: the column is jobs.status and the

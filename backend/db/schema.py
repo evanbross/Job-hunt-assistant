@@ -1638,6 +1638,7 @@ def migrate_schema(conn: Any) -> None:
             " REFERENCES job_queue_statuses(key) ON UPDATE CASCADE"
         )
     conn.commit()
+    _require_job_queue_status(conn)  # ai: claude-opus-5-5 | 2026-12-12
 
     # ai: claude-sonnet-5 | 2026-09-28 -- recruiter_type replaces the is_recruiter
     # checkbox with a graded scale (see docs/contacts-recruiter-classification-plan.md).
@@ -2189,6 +2190,29 @@ def _backfill_job_queue_statuses(conn: Any) -> None:
         )
 
 
+# ai: claude-opus-5-5 | 2026-12-12
+def _require_job_queue_status(conn: Any) -> None:
+    """Make jobs.job_queue_status NOT NULL. Every insert path sets it, but the foreign
+    key lets NULL through, and a NULL job matches no queue view, so it would vanish.
+    A job left without one is resolved as _backfill_job_queue_statuses() resolves an
+    unknown status: applied when it is on the sheet, otherwise triage."""
+    cur = conn.cursor()
+    if _column_is_not_null(cur, "jobs", "job_queue_status"):
+        return
+    cur.execute(
+        "UPDATE jobs SET job_queue_status = CASE WHEN on_sheet = 1 THEN 'applied' ELSE 'triage' END"
+        " WHERE job_queue_status IS NULL RETURNING id, job_queue_status"
+    )
+    if cur.rowcount:
+        logger.warning(
+            "Gave %d job(s) with no status one: %s",
+            cur.rowcount,
+            {row["id"]: row["job_queue_status"] for row in cur.fetchall()},
+        )
+    cur.execute("ALTER TABLE jobs ALTER COLUMN job_queue_status SET NOT NULL")
+    conn.commit()
+
+
 def create_tables(conn: Any) -> None:
     cur = conn.cursor()
 
@@ -2274,7 +2298,7 @@ def create_tables(conn: Any) -> None:
             raw_jd_snippet        TEXT,
             fit_score             INTEGER,
             fit_reasoning         TEXT,
-            job_queue_status                TEXT,
+            job_queue_status      TEXT NOT NULL,  -- ai: claude-opus-5-5 | 2026-12-12
             certainty_level       TEXT,
             certainty_reason      TEXT,
             found_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
