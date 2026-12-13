@@ -283,6 +283,25 @@ Neon-backed install currently needs.
         (`backend/job_queue_company_summary.py`, `count_by_company()`),
         covered by `tests/test_job_queue_listing.py`.
 
+## Typed row classes (repositories return dataclasses, not dicts)
+
+Rows live in `backend/rows/`; the `Repositories` TypedDict in `backend/db/__init__.py`
+types each converted key and pyright checks every field read. Recipe, gotchas and
+history: memory `project_row_classes.md`. Each table: branch `evan-<table>-row`, row
+class + Protocol + consumers + contract test, full gate (`scripts/check.py --all`),
+then commit, push and merge.
+
+- [x] pyright gate; `jobs` (JobRow, DuplicateCandidate and the nine narrowed queries);
+      `application_stages`; `user_accounts`; `career_site_sources`; `email_sources`
+      (all 2026-12-13, main up to de778d3).
+- [ ] `browser_capture_queue` -- next; its rows cross the extension boundary.
+- [ ] `lead_suggestions` (7 dict conversions), `contacts` (5), `outreach_templates` (4),
+      `contact_employment_history` (4).
+- [ ] 3 each: `relevance_feedback`, `penalty_rules`, `outreach_batches`, `leads`,
+      `job_contacts`, `jd_health_check_targets`, `interactions`, `extension_tokens`;
+      then the remaining smaller repositories (`grep -c "_row_to_dict("
+      backend/db/repositories/*.py`).
+
 ## Performance
 
 - [x] **Browser-extension job import is slow during de-dupe/matching.** Noted
