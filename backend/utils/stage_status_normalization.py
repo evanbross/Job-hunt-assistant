@@ -43,6 +43,9 @@ for the same pattern applied to url_safety.py/company_urls.py.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+
+from backend.rows.stages import StageRow
 
 _STAGE_STATUS_ALIASES: dict[str, str] = {
     "applied": "applied",
@@ -104,7 +107,8 @@ def is_terminal_stage_status(raw_status: object, terminal_keys: frozenset[str] |
 
 
 # ai: claude-sonnet-5 | 2026-10-19
-def effective_application_status(job_status: object, stages: list[dict] | None) -> str:
+# ai: claude-opus-5-5 | 2026-12-13 -- stages are StageRow (application_stages' repository)
+def effective_application_status(job_status: object, stages: Sequence[StageRow] | None) -> str:
     """The status a user should see as "where this application currently
     stands": the most recent application_stages row, falling back to the
     job's own jobs.job_queue_status when it has no stages yet.
@@ -124,5 +128,11 @@ def effective_application_status(job_status: object, stages: list[dict] | None) 
     change (e.g. how ghosted/terminal stages should display) only has one
     place to land.
     """
-    latest_stage = stages[-1] if stages else None
-    return str((latest_stage or {}).get("status") or job_status or "")
+    return effective_status_from_latest(job_status, stages[-1].status if stages else None)
+
+
+# ai: claude-opus-5-5 | 2026-12-13
+def effective_status_from_latest(job_status: object, latest_stage_status: str | None) -> str:
+    """effective_application_status's rule, given only the latest stage's status
+    (as the leads queries compute it in SQL): that status, else the job's own."""
+    return str(latest_stage_status or job_status or "")

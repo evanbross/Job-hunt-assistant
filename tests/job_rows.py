@@ -8,7 +8,7 @@
 # =============================================================================
 
 # ai: claude-opus-5-5 | 2026-12-13
-"""Row objects for tests that don't touch the database: a JobRow or
+"""Row objects for tests that don't touch the database: a JobRow, StageRow or
 DuplicateCandidate with every column filled with a neutral default, so a test
 names only the fields it is about. Fake repositories that keep their jobs as
 dicts return them through these, as the real repository returns rows."""
@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.stages import StageRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 
 _FOUND_AT = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
@@ -79,3 +80,18 @@ def duplicate_candidate(**fields: Any) -> DuplicateCandidate:
         is_req_closed = fields.pop("is_req_closed")
         return DuplicateCandidate.from_job_row(job_row(**fields), is_req_closed=is_req_closed)
     return candidate_from_job_row(job_row(**fields))
+
+
+# ai: claude-opus-5-5 | 2026-12-13
+def stage_row(**fields: Any) -> StageRow:
+    """A StageRow (an 'applied' stage of job 1) with *fields* over the defaults."""
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "user_id": 1,
+        "job_id": 1,
+        "status": "applied",
+        "date": "2026-01-15",
+        "notes": None,
+        "created_at": _FOUND_AT,
+    }
+    return StageRow(**{**defaults, **fields})

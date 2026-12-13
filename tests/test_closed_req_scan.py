@@ -453,12 +453,12 @@ def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
 
     repos = _repos_as(user_id)
     try:
-        stages = [s for s in repos["stages"].get_all(user_id) if s["job_id"] == job_id]
+        stages = [s for s in repos["stages"].get_all(user_id) if s.job_id == job_id]  # ai: claude-opus-5-5 | 2026-12-13
         updated_job = repos["jobs"].get_by_id(user_id, job_id)
     finally:
         repos["conn"].close()
 
-    assert [s["status"] for s in stages] == ["req_closed"]
+    assert [s.status for s in stages] == ["req_closed"]
     assert updated_job.job_queue_status == "pending_review"
 
 

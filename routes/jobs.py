@@ -103,6 +103,7 @@ from backend.email.email_parser import (
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.job_queue_company_summary import attach_company_summaries
 from backend.rows.jobs import JobRow
+from backend.rows.stages import StageRow
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
 from backend.scanning.career_site_scanner import CareerSiteScanner
 from backend.scanning.closed_req_scan_helpers import (
@@ -598,8 +599,9 @@ def _attach_stage_history(
 ) -> list[dict[str, Any]]:
     stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in jobs])
     for job in jobs:
-        job["stages"] = stages_by_job[job["id"]]
-        job["effective_status"] = effective_application_status(job.get("job_queue_status"), job["stages"])
+        stages = stages_by_job[job["id"]]  # ai: claude-opus-5-5 | 2026-12-13
+        job["stages"] = [stage.to_json() for stage in stages]
+        job["effective_status"] = effective_application_status(job.get("job_queue_status"), stages)
     return jobs
 
 
@@ -983,8 +985,8 @@ def undo_status_change(history_id: int) -> ResponseReturnValue:
             else:
                 restore["on_sheet"] = 1 if extra.get("prev_date_added_to_sheet") else 0
             for stage in repos["stages"].get_by_job_id(user_id, job_id):
-                if stage.get("status") == "applied" and not stage.get("notes"):
-                    repos["stages"].delete(user_id, stage["id"])
+                if stage.status == "applied" and not stage.notes:
+                    repos["stages"].delete(user_id, stage.id)
                     break
 
         elif trigger == "skip":
@@ -1035,7 +1037,7 @@ def get_history_jobs() -> ResponseReturnValue:
             )
             stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in page.rows])
             for job in page.rows:
-                job["stages"] = stages_by_job[job["id"]]
+                job["stages"] = [stage.to_json() for stage in stages_by_job[job["id"]]]  # ai: claude-opus-5-5 | 2026-12-13
     except psycopg2.DataError as exc:
         if params.after is None:
             raise  # not about a cursor; let the app's error handling report it
@@ -1109,13 +1111,13 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
             s["key"] for s in repos["stage_statuses"].get_all() if s.get("is_terminal")
         }
         latest_stage = stages[-1] if stages else None
-        if latest_stage and normalize_stage_status(latest_stage.get("status")) in terminal_keys:
+        if latest_stage and normalize_stage_status(latest_stage.status) in terminal_keys:
             return (
                 jsonify(
                     {
                         "error": (
                             "This application has already reached a terminal stage "
-                            f"({latest_stage.get('status')}) and can't be returned "
+                            f"({latest_stage.status}) and can't be returned "
                             "to the queue."
                         )
                     }
@@ -1125,10 +1127,10 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
 
         deleted_applied_date: str | None = None
         for stage in stages:
-            if stage.get("status") == "applied" and not stage.get("notes"):
+            if stage.status == "applied" and not stage.notes:
                 if deleted_applied_date is None:
-                    deleted_applied_date = stage.get("date")
-                repos["stages"].delete(user_id, stage["id"])
+                    deleted_applied_date = stage.date
+                repos["stages"].delete(user_id, stage.id)
 
         fit_score = int(job.fit_score or 0)
         new_status = "pending_review" if fit_score >= 70 else "triage"
@@ -1542,7 +1544,7 @@ def add_application_stage(job_id: int) -> ResponseReturnValue:
         )
         stage = repos["stages"].get_by_id(user_id, stage_id)
         repos["conn"].commit()
-    return jsonify(stage), 201
+    return jsonify(stage.to_json() if stage else None), 201  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/<int:job_id>/stages/<int:stage_id>", methods=["DELETE"])
@@ -1550,7 +1552,7 @@ def delete_application_stage(job_id: int, stage_id: int) -> ResponseReturnValue:
     user_id = current_user_id()
     with get_repos() as repos:
         stage = repos["stages"].get_by_id(user_id, stage_id)
-        if not stage or stage["job_id"] != job_id:
+        if not stage or stage.job_id != job_id:
             return jsonify({"error": "Stage not found"}), 404
 
         repos["stages"].delete(user_id, stage_id)
@@ -1590,9 +1592,9 @@ def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[JobRow]:  # ai
         s["key"] for s in repos["stage_statuses"].get_all() if s.get("is_terminal")
     }
     all_stages = repos["stages"].get_all(user_id)
-    stages_by_job: dict[int, list] = {}
+    stages_by_job: dict[int, list[StageRow]] = {}  # ai: claude-opus-5-5 | 2026-12-13
     for stage in all_stages:
-        stages_by_job.setdefault(stage["job_id"], []).append(stage)
+        stages_by_job.setdefault(stage.job_id, []).append(stage)
 
     non_terminal: list[JobRow] = []
     for job in jobs:

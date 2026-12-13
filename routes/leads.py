@@ -523,7 +523,7 @@ def import_call_notes(job_id: int) -> ResponseReturnValue:
     lead_context = {
         "hiring company": lead["company"],
         "role": lead["job_title"],
-        "current stage": stages[-1]["status"] if stages else None,
+        "current stage": stages[-1].status if stages else None,
     }
     # The connection is released: the provider call can take tens of seconds.
     try:

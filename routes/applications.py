@@ -55,6 +55,7 @@ from backend.db import (
 )
 from backend.email.classification import maybe_mark_source_email_read
 from backend.rows.jobs import JobRow
+from backend.rows.stages import StageRow
 from backend.scanning.closed_req_scan_helpers import (
     canonicalize_wttj_url,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
     rate_limit_backoff_seconds,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
@@ -302,15 +303,15 @@ def get_application_sheet() -> ResponseReturnValue:
         jobs = repos["jobs"].get_sheet_entries(user_id)
         all_stages = repos["stages"].get_all(user_id)
         via_by_job_id = repos["job_contacts"].primary_names_by_job(user_id)  # ai: claude-opus-5-5 | 2026-11-11
-        stages_by_job_id: dict[int, list] = {}
+        stages_by_job_id: dict[int, list[StageRow]] = {}  # ai: claude-opus-5-5 | 2026-12-13
         for stage in all_stages:
-            stages_by_job_id.setdefault(stage["job_id"], []).append(stage)
+            stages_by_job_id.setdefault(stage.job_id, []).append(stage)
 
     def _make_row(job: dict) -> dict:
         stages = stages_by_job_id.get(job["id"], [])
         latest_stage = stages[-1] if stages else None
         # ai: claude-fable-5 | 2026-07-14
-        status_date = (latest_stage or {}).get("date") or found_date(job["found_at"])  # ai: claude-opus-5-5 | 2026-12-13
+        status_date = (latest_stage.date if latest_stage else None) or found_date(job["found_at"])  # ai: claude-opus-5-5 | 2026-12-13
         values = [
             job.get("company") or "",
             effective_application_status(job.get("job_queue_status"), stages),
@@ -323,7 +324,7 @@ def get_application_sheet() -> ResponseReturnValue:
         return {
             "row_number": job["id"],
             "cells": [{"column_index": i, "value": v} for i, v in enumerate(values)],
-            "stages": stages,
+            "stages": [stage.to_json() for stage in stages],  # ai: claude-opus-5-5 | 2026-12-13
             "duplicate_of_id": job.get(
                 "duplicate_of_id"
             ),  # ai: claude-sonnet-4-6 | 2026-06-09
@@ -504,9 +505,9 @@ def run_mark_ghosts() -> tuple[dict, int]:
         with get_repos() as repos:
             jobs = repos["jobs"].get_all_ordered(user_id)
             all_stages = repos["stages"].get_all(user_id)
-            stages_by_job_id: dict[int, list[dict]] = {}
+            stages_by_job_id: dict[int, list[StageRow]] = {}  # ai: claude-opus-5-5 | 2026-12-13
             for stage in all_stages:
-                stages_by_job_id.setdefault(stage["job_id"], []).append(stage)
+                stages_by_job_id.setdefault(stage.job_id, []).append(stage)
 
             for job in jobs:
                 stages = stages_by_job_id.get(job.id, [])
@@ -515,7 +516,7 @@ def run_mark_ghosts() -> tuple[dict, int]:
                     effective_application_status(job.job_queue_status, stages)
                 )
                 latest_date = str(
-                    (latest_stage or {}).get("date") or found_date(job.found_at)  # ai: claude-opus-5-5 | 2026-12-13
+                    (latest_stage.date if latest_stage else None) or found_date(job.found_at)  # ai: claude-opus-5-5 | 2026-12-13
                 ).strip()
 
                 if latest_status != "applied" or not latest_date:
@@ -758,9 +759,9 @@ def _closed_req_candidates(repos: Repositories, user_id: int) -> list[tuple[JobR
     terminal_keys = {
         s["key"] for s in repos["stage_statuses"].get_all() if s.get("is_terminal")
     }
-    stages_by_job_id: dict[int, list[dict]] = {}
+    stages_by_job_id: dict[int, list[StageRow]] = {}  # ai: claude-opus-5-5 | 2026-12-13
     for stage in all_stages:
-        stages_by_job_id.setdefault(stage["job_id"], []).append(stage)
+        stages_by_job_id.setdefault(stage.job_id, []).append(stage)
 
     candidates: list[tuple[JobRow, str, str]] = []
     for job in jobs:
@@ -962,7 +963,7 @@ def _browser_recheck_found_closed(repos: Repositories, user_id: int, job: JobRow
     """
     if job.on_sheet:
         stages = repos["stages"].get_by_job_id(user_id, job.id)
-        return any(s.get("status") == REQ_CLOSED_SKIP_REASON for s in stages)
+        return any(s.status == REQ_CLOSED_SKIP_REASON for s in stages)
     fresh = repos["jobs"].get_by_id(user_id, job.id)
     # ai: claude-opus-5 | 2026-09-23 — shared with duplicate_matching's req-closed exclusion
     return fresh is not None and is_req_closed_job_row(fresh)
@@ -1547,9 +1548,9 @@ def normalize_stage_statuses() -> ResponseReturnValue:
             stages = repos["stages"].get_all(user_id)
             fixed = 0
             for stage in stages:
-                normalized = normalize_stage_status(stage.get("status"))
-                if normalized != stage.get("status"):
-                    repos["stages"].update(user_id, int(stage["id"]), {"status": normalized})
+                normalized = normalize_stage_status(stage.status)
+                if normalized != stage.status:
+                    repos["stages"].update(user_id, int(stage.id), {"status": normalized})
                     fixed += 1
             repos["conn"].commit()
             return jsonify({"fixed": fixed})

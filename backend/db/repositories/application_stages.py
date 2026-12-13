@@ -29,6 +29,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.stages import StageRow
+
 from ..base import _BaseRepo
 from ..connection import _row_to_dict
 
@@ -49,26 +51,26 @@ class PostgresApplicationStageRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[StageRow]:  # ai: claude-opus-5-5 | 2026-12-13
         cur = self._execute(
             "SELECT * FROM application_stages WHERE user_id = %s"
             " ORDER BY job_id ASC, date ASC, created_at ASC, id ASC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [StageRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_job_id(self, user_id: int, job_id: int) -> list[dict[str, Any]]:
+    def get_by_job_id(self, user_id: int, job_id: int) -> list[StageRow]:  # ai: claude-opus-5-5 | 2026-12-13
         cur = self._execute(
             "SELECT * FROM application_stages WHERE job_id = %s AND user_id = %s"
             " ORDER BY date ASC, created_at ASC, id ASC",
             (job_id, user_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [StageRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-09-20
-    def get_by_job_ids(self, user_id: int, job_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    def get_by_job_ids(self, user_id: int, job_ids: list[int]) -> dict[int, list[StageRow]]:  # ai: claude-opus-5-5 | 2026-12-13
         """Stages for many jobs in one query, grouped by job_id (every requested id is a key)."""
-        grouped: dict[int, list[dict[str, Any]]] = {job_id: [] for job_id in job_ids}
+        grouped: dict[int, list[StageRow]] = {job_id: [] for job_id in job_ids}
         if not job_ids:
             return grouped
         cur = self._execute(
@@ -77,17 +79,17 @@ class PostgresApplicationStageRepository(_BaseRepo):
             (user_id, job_ids),
         )
         for row in cur.fetchall():
-            stage = _row_to_dict(row)
-            grouped[stage["job_id"]].append(stage)
+            stage = StageRow.from_db(row)
+            grouped[stage.job_id].append(stage)
         return grouped
 
-    def get_by_id(self, user_id: int, stage_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, stage_id: int) -> StageRow | None:  # ai: claude-opus-5-5 | 2026-12-13
         cur = self._execute(
             "SELECT * FROM application_stages WHERE id = %s AND user_id = %s",
             (stage_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return StageRow.from_db(row) if row else None
 
     def insert(self, user_id: int, stage: dict[str, Any]) -> int:
         unknown = set(stage.keys()) - self._ALLOWED_COLUMNS

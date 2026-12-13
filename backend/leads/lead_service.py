@@ -37,6 +37,7 @@ from backend.utils.job_dates import (
 )
 from backend.utils.stage_status_normalization import (
     effective_application_status,
+    effective_status_from_latest,
     is_terminal_stage_status,
 )
 
@@ -183,9 +184,7 @@ class LeadService:
         leads = []
         for row in self._repos["leads"].list_leads(user_id):
             latest = row.pop("latest_stage_status")
-            stage = effective_application_status(
-                row.pop("job_status"), [{"status": latest}] if latest else []
-            )
+            stage = effective_status_from_latest(row.pop("job_status"), latest)  # ai: claude-opus-5-5 | 2026-12-13
             activity = [
                 d
                 for d in (
@@ -229,7 +228,7 @@ class LeadService:
             "lead": lead,
             "people": self._repos["job_contacts"].list_for_job(user_id, job_id),
             "interactions": self._repos["interactions"].list_for_job(user_id, job_id),
-            "stages": stages,
+            "stages": [stage.to_json() for stage in stages],  # ai: claude-opus-5-5 | 2026-12-13
             "sightings": self._repos["job_sightings"].list_for_job(user_id, job_id),  # ai: claude-opus-5-5 | 2026-11-15
         }
 
@@ -309,9 +308,7 @@ class LeadService:
         jobs = []
         for row in self._repos["job_contacts"].list_for_contact(user_id, contact_id):
             latest = row.pop("latest_stage_status")
-            row["stage"] = effective_application_status(
-                row.pop("job_status"), [{"status": latest}] if latest else []
-            )
+            row["stage"] = effective_status_from_latest(row.pop("job_status"), latest)  # ai: claude-opus-5-5 | 2026-12-13
             jobs.append(row)
         return {
             "jobs": jobs,

@@ -47,9 +47,10 @@ import pytest
 from flask import Flask
 
 from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.stages import StageRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from routes.jobs import jobs_bp
-from tests.job_rows import job_row
+from tests.job_rows import job_row, stage_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:
@@ -154,9 +155,9 @@ class FakeStagesRepo:
             },
         ]
 
-    def get_by_job_id(self, user_id: int, job_id: int) -> list[dict[str, Any]]:
+    def get_by_job_id(self, user_id: int, job_id: int) -> list[StageRow]:  # ai: claude-opus-5-5 | 2026-12-13
         assert user_id == _TEST_USER_ID
-        return [dict(row) for row in self.rows if row["job_id"] == job_id]
+        return [stage_row(**row) for row in self.rows if row["job_id"] == job_id]
 
     def delete(self, user_id: int, stage_id: int) -> None:
         assert user_id == _TEST_USER_ID

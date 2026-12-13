@@ -52,8 +52,9 @@ import pytest
 from flask import Flask
 
 from backend.rows.jobs import JobRow
+from backend.rows.stages import StageRow
 from routes.jobs import jobs_bp
-from tests.job_rows import job_row
+from tests.job_rows import job_row, stage_row
 
 _TEST_USER_ID = 1
 
@@ -89,10 +90,10 @@ class FakeStagesRepo:
         self.stages_by_job = stages_by_job
         self.last_job_ids_arg: list[int] | None = None
 
-    def get_by_job_ids(self, user_id: int, job_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    def get_by_job_ids(self, user_id: int, job_ids: list[int]) -> dict[int, list[StageRow]]:  # ai: claude-opus-5-5 | 2026-12-13
         assert user_id == _TEST_USER_ID
         self.last_job_ids_arg = job_ids
-        return {job_id: list(self.stages_by_job.get(job_id, [])) for job_id in job_ids}
+        return {job_id: [stage_row(**s) for s in self.stages_by_job.get(job_id, [])] for job_id in job_ids}
 
 
 def _client(repos: dict, monkeypatch: pytest.MonkeyPatch) -> Any:

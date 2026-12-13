@@ -21,45 +21,27 @@ from __future__ import annotations
 import dataclasses
 from datetime import UTC, datetime
 
-from backend.db import get_connection, open_repositories
+from backend.db import open_repositories
 from backend.db.job_columns import JobColumns
 from backend.db.row_level_security import set_current_user
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scoring.skip_reasons import REQ_CLOSED_ROW_FLAG
+from tests.schema_columns import is_optional, table_columns
 
 _JOB_ROW_FIELDS = {field.name: field for field in dataclasses.fields(JobRow)}
 _CANDIDATE_FIELDS = {field.name: field for field in dataclasses.fields(DuplicateCandidate)}
 
 
-def _jobs_columns(pg_dsn: str) -> dict[str, bool]:
-    """Column name -> whether it is nullable, from the migrated schema."""
-    conn = get_connection(pg_dsn)
-    try:
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT column_name, is_nullable FROM information_schema.columns"
-            " WHERE table_schema = 'public' AND table_name = 'jobs'"
-        )
-        return {row["column_name"]: row["is_nullable"] == "YES" for row in cur.fetchall()}
-    finally:
-        conn.close()
-
-
-def _is_optional(field: dataclasses.Field[object]) -> bool:
-    # Annotations are strings under `from __future__ import annotations`.
-    return "None" in str(field.type).split(" | ")
-
-
 def test_job_row_has_a_field_for_every_jobs_column_and_no_other(pg_dsn: str) -> None:
-    assert set(_JOB_ROW_FIELDS) == set(_jobs_columns(pg_dsn))
+    assert set(_JOB_ROW_FIELDS) == set(table_columns(pg_dsn, "jobs"))
 
 
 def test_job_row_fields_are_optional_exactly_where_the_column_is_nullable(pg_dsn: str) -> None:
-    columns = _jobs_columns(pg_dsn)
+    columns = table_columns(pg_dsn, "jobs")
     mismatched = {
         name: (str(field.type), "nullable" if columns[name] else "NOT NULL")
         for name, field in _JOB_ROW_FIELDS.items()
-        if _is_optional(field) != columns[name]
+        if is_optional(field) != columns[name]
     }
     assert mismatched == {}
 
