@@ -36,6 +36,8 @@ backend/db/repositories/browser_capture_queue.py's enqueue_for_source."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 import config
@@ -130,14 +132,14 @@ def test_scheduled_scan_queues_automatic_browser_source_for_capture(
             if r["source_id"] == source_id
         ]
 
-    assert source["last_captured_at"] is None, (
+    assert source.last_captured_at is None, (
         "last_captured_at must not be stamped at enqueue time -- only when "
         "the capture actually completes and is imported"
     )
     assert len(queue_rows) == 1
     assert queue_rows[0]["status"] == "pending"
     assert queue_rows[0]["purpose"] == "import"
-    assert queue_rows[0]["url"] == source["url"]
+    assert queue_rows[0]["url"] == source.url
 
 
 def test_scheduled_scan_does_not_requeue_source_already_in_flight(
@@ -274,7 +276,7 @@ def test_advance_linkedin_scan_offset_moves_only_from_the_requested_page(
         repos["conn"].commit()
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
-    assert updated["next_scan_offset"] == expected
+    assert updated.next_scan_offset == expected
     assert moved is moves
 
 
@@ -290,8 +292,8 @@ def test_advance_linkedin_scan_offset_leaves_non_linkedin_sources_alone(pg_dsn: 
         source_id = _linkedin_source(repos, user_id, url="https://shipt.wd1.myworkdayjobs.com/Shipt_External")
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-        assert advance_linkedin_scan_offset(user_id, source, repos, source["url"], 25) is False
-        assert repos["career_sites"].get_by_id(user_id, source_id)["next_scan_offset"] == 0
+        assert advance_linkedin_scan_offset(user_id, source, repos, source.url, 25) is False
+        assert repos["career_sites"].get_by_id(user_id, source_id).next_scan_offset == 0
 
 
 def test_an_import_batch_finishing_late_cannot_move_the_offset(pg_dsn: str) -> None:
@@ -304,13 +306,15 @@ def test_an_import_batch_finishing_late_cannot_move_the_offset(pg_dsn: str) -> N
     with get_repos(user_id) as repos:
         set_current_user(repos["conn"].cursor(), user_id)
         source_id = _linkedin_source(repos, user_id, 50)
-        stale_snapshot = {**repos["career_sites"].get_by_id(user_id, source_id), "next_scan_offset": 0}
+        current = repos["career_sites"].get_by_id(user_id, source_id)  # ai: claude-opus-5-5 | 2026-12-13
+        assert current is not None
+        stale_snapshot = replace(current, next_scan_offset=0)
 
         record_capture_source(user_id, stale_snapshot, repos, {"queue_url": _SEARCH_URL})
 
         updated = repos["career_sites"].get_by_id(user_id, source_id)
-    assert updated["next_scan_offset"] == 50
-    assert updated["last_captured_at"]
+    assert updated.next_scan_offset == 50
+    assert updated.last_captured_at
 
 
 def test_a_repeated_full_capture_advances_the_offset_once(
@@ -365,7 +369,7 @@ def test_a_repeated_full_capture_advances_the_offset_once(
     def offset() -> int:
         with get_repos(user_id) as repos:
             set_current_user(repos["conn"].cursor(), user_id)
-            return repos["career_sites"].get_by_id(user_id, source_id)["next_scan_offset"]
+            return repos["career_sites"].get_by_id(user_id, source_id).next_scan_offset
 
     capture(links)
     assert import_task.batches == [20, 5]
@@ -473,6 +477,6 @@ def test_empty_linkedin_capture_wraps_offset_and_clears_queue_row(
             r for r in repos["browser_capture_queue"].get_all(user_id)
             if r["source_id"] == source_id
         ]
-    assert source["next_scan_offset"] == 0
-    assert source["last_captured_at"]
+    assert source.next_scan_offset == 0
+    assert source.last_captured_at
     assert [r["status"] for r in queue_rows] == ["done"]

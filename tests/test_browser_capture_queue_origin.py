@@ -334,8 +334,8 @@ def test_report_capture_failed_marks_the_claimed_attempt_and_flags_the_source(pg
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
     assert row["status"] == "failed"
-    assert source["needs_attention"] == 1
-    assert source["attention_reason"] == "Looks like a login wall"
+    assert source.needs_attention == 1
+    assert source.attention_reason == "Looks like a login wall"
 
 
 def test_report_capture_failed_is_a_no_op_once_the_capture_already_succeeded(pg_dsn: str) -> None:
@@ -368,7 +368,7 @@ def test_report_capture_failed_is_a_no_op_once_the_capture_already_succeeded(pg_
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
     assert row["status"] == "done"
-    assert source["needs_attention"] == 0
+    assert source.needs_attention == 0
 
 
 # ai: claude-sonnet-5 | 2026-11-29

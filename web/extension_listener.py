@@ -250,10 +250,10 @@ def _add_career_site_for_listener(user_id: int, name: str, url: str) -> dict[str
             existing = repos["career_sites"].get_by_url(user_id, url)
             if existing is None:
                 raise
-            return {"source": existing, "already_added": True}
+            return {"source": existing.to_json(), "already_added": True}  # ai: claude-opus-5-5 | 2026-12-13
         row = repos["career_sites"].get_by_id(user_id, source_id)
         repos["conn"].commit()
-    return {"source": row, "already_added": False}
+    return {"source": row.to_json() if row else None, "already_added": False}  # ai: claude-opus-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-5 | 2026-11-29 -- same race as _add_career_site_for_listener

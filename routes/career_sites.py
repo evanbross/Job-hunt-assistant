@@ -513,8 +513,8 @@ def run_career_site_scan_task(
             )
             state["site_reports"] = [
                 {
-                    "site_name": source["name"],
-                    "site_url": source["url"],
+                    "site_name": source.name,
+                    "site_url": source.url,
                     "success": False,
                     "postings": 0,
                     "new": 0,
@@ -540,9 +540,9 @@ def run_career_site_scan_task(
         source_count = len(target_sources)
 
         for idx, source in enumerate(target_sources):
-            current_source_id = source["id"]
-            source_name = source["name"]
-            source_url = source["url"]
+            current_source_id = source.id
+            source_name = source.name
+            source_url = source.url
             detected_platform = "generic"
             # ai: gpt-5 | 2026-10-04
             site_report: dict[str, object] = {
@@ -590,7 +590,7 @@ def run_career_site_scan_task(
             # capture never arrives (e.g. Chrome wasn't open) stays due on the
             # next tick instead of silently going stale.
             if (
-                source.get("collection_mode") == "automatic_browser"
+                source.collection_mode == "automatic_browser"
                 or _host in _MANUAL_CAPTURE_ONLY_HOSTS
             ):
                 # ai: claude-sonnet-5 | 2026-10-15
@@ -603,7 +603,7 @@ def run_career_site_scan_task(
                 capture_url = source_url
                 if platform_for_site_url(source_url) == "linkedin":
                     capture_url = linkedin_search_url_with_offset(
-                        source_url, int(source.get("next_scan_offset") or 0)
+                        source_url, int(source.next_scan_offset or 0)
                     )
                 with get_repos(user_id) as repos:
                     queued_id = repos["browser_capture_queue"].enqueue_for_source(
@@ -683,7 +683,7 @@ def run_career_site_scan_task(
                 outcome = scanner.scan_site(
                     site_name=source_name,
                     site_url=source_url,
-                    scan_offset=int(source.get("next_scan_offset") or 0),
+                    scan_offset=int(source.next_scan_offset or 0),
                 )
                 jobs = outcome["jobs"]
                 detected_platform = outcome["detected_platform"]
@@ -1216,7 +1216,7 @@ def career_site_scan_tick() -> None:
 def get_career_sites() -> ResponseReturnValue:
     with get_repos() as repos:
         rows = repos["career_sites"].get_all(current_user_id())
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])  # ai: claude-opus-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -1460,14 +1460,14 @@ def create_career_site() -> ResponseReturnValue:
                 jsonify(
                     {
                         "error": "A career site with this URL already exists.",
-                        "career_site_id": existing["id"] if existing else None,
+                        "career_site_id": existing.id if existing else None,
                     }
                 ),
                 409,
             )
         row = repos["career_sites"].get_by_id(user_id, source_id)
         repos["conn"].commit()
-    return jsonify(row), 201
+    return jsonify(row.to_json() if row else None), 201  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @career_sites_bp.route("/career-sites/<int:source_id>", methods=["PUT"])
@@ -1489,14 +1489,14 @@ def update_career_site(source_id: int) -> ResponseReturnValue:
         repos["career_sites"].update(user_id, source_id, fields)
         row = repos["career_sites"].get_by_id(user_id, source_id)
         repos["conn"].commit()
-    return jsonify(row)
+    return jsonify(row.to_json() if row else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @career_sites_bp.route("/career-sites/recapture-due")
 def get_recapture_due_sites() -> ResponseReturnValue:
     with get_repos() as repos:
         rows = repos["career_sites"].get_due_recapture(current_user_id())
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @career_sites_bp.route("/career-sites/<int:source_id>", methods=["DELETE"])
@@ -1543,7 +1543,7 @@ def run_career_scan_for_site(source_id: int) -> ResponseReturnValue:
         existing = repos["career_sites"].get_by_id(user_id, source_id)
     if not existing:
         return jsonify({"error": "Career site not found"}), 404
-    if (existing.get("collection_mode") or "automatic") == "manual":
+    if (existing.collection_mode or "automatic") == "manual":
         return (
             jsonify({"error": "This career site is marked for manual collection."}),
             400,

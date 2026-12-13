@@ -46,6 +46,7 @@ from backend.db import (
     CAPTURE_QUEUE_ORIGIN_LABELS,
     Repositories,
 )
+from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.jobs import JobRow
 from backend.scanning.captured_page_import_service import (
     CapturedPageImportService,
@@ -126,7 +127,7 @@ def _capture_source_suggestions(
     career_sites_repo = repos["career_sites"]
     matches = career_sites_repo.find_matches(user_id, query)
     if matches:
-        return matches
+        return [match.to_json() for match in matches]  # ai: claude-opus-5-5 | 2026-12-13
 
     normalized = query.strip().lower()
     platform_defaults = {
@@ -325,7 +326,7 @@ def _requested_page_url(body: dict) -> str:
 # every browser-extension import capture).
 def _resolve_capture_source(
     repos: Repositories, user_id: int, body: dict, guessed_source: CapturedSourceGuess | None
-) -> tuple[dict | None, tuple[dict[str, Any], int] | None]:  # ai: claude-opus-5-5 | 2026-12-12 -- the error half is (body, status)
+) -> tuple[CareerSiteSourceRow | None, tuple[dict[str, Any], int] | None]:  # ai: claude-opus-5-5 | 2026-12-13 -- the error half is (body, status)
     career_sites_repo = repos["career_sites"]
     interval_days = parse_positive_int(
         body.get("recapture_interval_days"),
@@ -572,7 +573,7 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
 
     with get_repos(user_id) as repos:
         try:
-            capture_source, source_error = _resolve_capture_source(  # ai: claude-sonnet-5 | 2026-08-23
+            source_row, source_error = _resolve_capture_source(  # ai: claude-sonnet-5 | 2026-08-23
                 repos, user_id, body, analysis["source"]
             )
         except ValueError as exc:
@@ -602,6 +603,9 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
             )
             return {**payload, "import_id": import_id}, status_code
         repos["conn"].commit()
+    # ai: claude-opus-5-5 | 2026-12-13 -- the source travels as JSON from here (import
+    # progress, the Celery task's arguments and result); typed work uses source_row.
+    capture_source = source_row.to_json() if source_row else None
 
     _set_import_progress(
         import_id,
@@ -714,7 +718,7 @@ def queue_import_capture(body: dict, *, user_id: int, trigger: str = "ui") -> tu
     try:
         with get_repos(user_id) as repos:
             advance_linkedin_scan_offset(
-                user_id, capture_source, repos, _requested_page_url(body), len(extracted)
+                user_id, source_row, repos, _requested_page_url(body), len(extracted)  # ai: claude-opus-5-5 | 2026-12-13
             )
             repos["browser_capture_queue"].mark_done_by_urls(user_id, urls_to_mark_done)
             repos["conn"].commit()

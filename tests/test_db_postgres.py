@@ -102,11 +102,11 @@ def test_postgres_backend_initializes_and_supports_repositories(pg_dsn: str) -> 
             jobs.get_by_url(user_id, "https://example.com/jobs/1").job_title
             == "Senior Engineer"
         )
-        assert career_sites.get_by_id(user_id, source_id)["collection_mode"] == "automatic"
-        assert [site["id"] for site in career_sites.get_enabled(user_id)] == [source_id]
+        assert career_sites.get_by_id(user_id, source_id).collection_mode == "automatic"
+        assert [site.id for site in career_sites.get_enabled(user_id)] == [source_id]
 
         due_sites = career_sites.get_due_recapture(user_id)
-        assert [site["id"] for site in due_sites] == [source_id]
+        assert [site.id for site in due_sites] == [source_id]
     finally:
         conn.close()
 
@@ -355,7 +355,7 @@ def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None
 
         assert repos["jobs"].get_by_id(user_id, job_id).company == "Widget Co"
         assert [
-            site["id"] for site in repos["career_sites"].get_due_recapture(user_id)
+            site.id for site in repos["career_sites"].get_due_recapture(user_id)
         ] == [source_id]
         repos["career_sites"].update(user_id, source_id, {"collection_mode": "manual"})
         repos["conn"].commit()
@@ -448,7 +448,7 @@ def test_get_due_automatic_filters_enabled_automatic_and_overdue(pg_dsn: str) ->
         )
         repos["conn"].commit()
 
-        due_ids = {site["id"] for site in repos["career_sites"].get_due_automatic(user_id)}
+        due_ids = {site.id for site in repos["career_sites"].get_due_automatic(user_id)}
 
         assert due_ids == {overdue_id, never_captured_id}
         assert disabled_id not in due_ids
@@ -483,15 +483,15 @@ def test_flag_attention_excludes_a_source_from_automatic_scheduling(pg_dsn: str)
             },
         )
         repos["conn"].commit()
-        assert source_id in {s["id"] for s in repos["career_sites"].get_due_automatic(user_id)}
+        assert source_id in {s.id for s in repos["career_sites"].get_due_automatic(user_id)}
 
         repos["career_sites"].flag_attention(user_id, source_id, "Looks like a login wall")
         repos["conn"].commit()
 
         assert repos["career_sites"].get_due_automatic(user_id) == []
         flagged = repos["career_sites"].get_by_id(user_id, source_id)
-        assert flagged["needs_attention"] == 1
-        assert flagged["attention_reason"] == "Looks like a login wall"
+        assert flagged.needs_attention == 1
+        assert flagged.attention_reason == "Looks like a login wall"
     finally:
         repos["conn"].close()
 
@@ -608,7 +608,7 @@ def test_claim_for_scan_is_atomic_and_single_winner(pg_dsn: str) -> None:
 
         assert first_claim is True
         assert second_claim is False
-        assert repos["career_sites"].get_by_id(user_id, source_id)["last_captured_at"]
+        assert repos["career_sites"].get_by_id(user_id, source_id).last_captured_at
         assert repos["career_sites"].get_due_automatic(user_id) == []
     finally:
         repos["conn"].close()

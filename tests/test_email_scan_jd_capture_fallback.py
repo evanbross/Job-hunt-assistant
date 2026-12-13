@@ -206,8 +206,8 @@ def test_a_getro_digest_registers_its_board_as_an_automatic_source(
     finally:
         repos["conn"].close()
     assert source is not None
-    assert source["collection_mode"] == "automatic"
-    assert source["enabled"] == 1
+    assert source.collection_mode == "automatic"
+    assert source.enabled == 1
 
 
 def test_a_getro_digest_does_not_duplicate_an_already_registered_board(

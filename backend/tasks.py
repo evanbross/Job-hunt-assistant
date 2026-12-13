@@ -71,6 +71,7 @@ from backend.email import smtp_sender
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.email.notification_recipient import notification_recipient
 from backend.public_urls import public_base_url
+from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.jobs import JobRow
 from backend.scanning.career_site_scanner import (
     CareerSiteJob,
@@ -848,7 +849,9 @@ def run_import_task(
             failures.append(_import_failure_detail(url_row, exc, "unexpected"))
 
     with get_repos(user_id) as repos:
-        record_capture_source(user_id, capture_source, repos, body)
+        record_capture_source(  # ai: claude-opus-5-5 | 2026-12-13 -- the route sent the row as JSON
+            user_id, CareerSiteSourceRow.from_db(capture_source) if capture_source else None, repos, body
+        )
 
     # ai: claude-sonnet-4-6 | 2026-06-26
     logger.info(
@@ -899,7 +902,7 @@ def _announce_import_batch_finished(sender: Any = None, args: tuple | None = Non
 # batch finishing after a newer capture had advanced the cursor wrote the older
 # offset back, and a stale empty capture reset it to 0 (review 2026-12-09 #4).
 def advance_linkedin_scan_offset(
-    user_id: int, source: dict | None, repos: Repositories, requested_url: str, capture_total: int
+    user_id: int, source: CareerSiteSourceRow | None, repos: Repositories, requested_url: str, capture_total: int  # ai: claude-opus-5-5 | 2026-12-13
 ) -> bool:
     """Advance a LinkedIn source's search-page cursor past one accepted capture.
     Called once per capture (routes/import_.py), not per import batch, in the
@@ -914,18 +917,18 @@ def advance_linkedin_scan_offset(
     page the capture was for (its queue_url, else the captured page's url); the
     update only applies while the cursor still points at that page, so captures
     arriving late or twice change nothing. Returns whether it moved."""
-    if not source or platform_for_site_url(str(source.get("url") or "")) != "linkedin":
+    if not source or platform_for_site_url(source.url) != "linkedin":  # ai: claude-opus-5-5 | 2026-12-13
         return False
     requested_offset = linkedin_search_offset(requested_url)
     next_offset = requested_offset + capture_total if capture_total >= LINKEDIN_SEARCH_PAGE_SIZE else 0
-    return repos["career_sites"].advance_scan_offset(user_id, source["id"], requested_offset, next_offset)
+    return repos["career_sites"].advance_scan_offset(user_id, source.id, requested_offset, next_offset)
 
 
 # ai: claude-sonnet-5 | 2026-08-23 — threaded user_id through to career_sites_repo.update
 # (missed in the 2026-08-21 multi-tenancy migration; was silently swallowed by the
 # except Exception below instead of crashing, so recapture timestamps stopped updating).
 def record_capture_source(
-    user_id: int, source: dict | None, repos: Repositories, body: dict
+    user_id: int, source: CareerSiteSourceRow | None, repos: Repositories, body: dict  # ai: claude-opus-5-5 | 2026-12-13
 ) -> None:
     if not source:
         return
@@ -938,7 +941,7 @@ def record_capture_source(
             field_name="recapture_interval_days",
         )
     try:
-        repos["career_sites"].update(user_id, source["id"], fields)
+        repos["career_sites"].update(user_id, source.id, fields)
         repos["conn"].commit()
     except Exception as exc:
         repos["conn"].rollback()

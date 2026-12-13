@@ -24,6 +24,7 @@ from backend import tasks
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
 from tests.db_roles import runtime_database_url
+from tests.row_factories import career_site_source_row
 
 _URL = "https://job-boards.greenhouse.io/acme/jobs/7777777"
 _STORED_JD = "Full stored description. " * 40
@@ -83,7 +84,7 @@ def _sightings(pg_dsn: str, user_id: int, job_id: int) -> list[dict[str, Any]]:
 def test_capture_of_a_tracked_job_records_a_sighting(tracked: tuple[int, int], pg_dsn: str) -> None:
     user_id, job_id = tracked
     result = tasks.run_import_task.apply(
-        args=(user_id, _capture(), {"name": "Acme careers", "url": "https://acme.example/careers"}, {"import_trigger": "listener"})
+        args=(user_id, _capture(), career_site_source_row(user_id=user_id).to_json(), {"import_trigger": "listener"})  # ai: claude-opus-5-5 | 2026-12-13 -- the route sends a full row's JSON
     ).get()
 
     assert result["skipped"] == 1 and result["queued"] == 0

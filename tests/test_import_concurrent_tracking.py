@@ -56,6 +56,7 @@ from backend.user_events import UserEventTopic
 from routes.import_ import import_bp
 from tests.conftest import RecordingUserEvents
 from tests.login_session import sign_in
+from tests.row_factories import career_site_source_row
 
 _USER_ID = 1
 _OTHER_USER_ID = 2
@@ -553,7 +554,7 @@ def _patch_queue_import_capture_prelude(
     monkeypatch.setattr(
         import_routes,
         "_resolve_capture_source",
-        lambda repos, user_id, body, guessed_source: ({"name": "Test Source"}, None),
+        lambda repos, user_id, body, guessed_source: (career_site_source_row(name="Test Source"), None),  # ai: claude-opus-5-5 | 2026-12-13
     )
 
     class _FakeConn:

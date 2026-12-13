@@ -33,8 +33,9 @@ from typing import Any
 
 import psycopg2
 
+from backend.rows.career_sites import CareerSiteSourceRow, RecaptureDueSource
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,7 @@ class DuplicateCareerSiteUrlError(Exception):
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
 # user_id parameter (multi-tenancy migration; see backend/db/schema.py's
 # migrate_schema() for the user_id column this scopes against).
+# ai: claude-opus-5-5 | 2026-12-13 -- reads return CareerSiteSourceRow
 class PostgresCareerSiteSourceRepository(_BaseRepo):
     _ALLOWED_COLUMNS: frozenset[str] = frozenset(
         {
@@ -87,14 +89,14 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[CareerSiteSourceRow]:
         cur = self._execute(
             "SELECT * FROM career_site_sources WHERE user_id = %s ORDER BY name",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CareerSiteSourceRow.from_db(r) for r in cur.fetchall()]
 
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[CareerSiteSourceRow]:
         cur = self._execute(
             "SELECT * FROM career_site_sources"
             " WHERE user_id = %s AND enabled = 1"
@@ -102,7 +104,7 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
             " ORDER BY name",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CareerSiteSourceRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-10-05
     # Scheduled scans (backend/scanning/schedulers.py) must only touch sites
@@ -110,7 +112,7 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
     # re-scans and re-scores every automatic site from scratch, regardless of
     # how recently that happened (see the 2026-10-04 credit-burn incident).
     # NULL last_captured_at counts as due (never captured yet).
-    def get_due_automatic(self, user_id: int) -> list[dict[str, Any]]:
+    def get_due_automatic(self, user_id: int) -> list[CareerSiteSourceRow]:
         cur = self._execute(
             """
             SELECT * FROM career_site_sources
@@ -127,7 +129,7 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CareerSiteSourceRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-11-27
     def flag_attention(self, user_id: int, source_id: int, reason: str) -> None:
@@ -183,7 +185,7 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
         )
         return cur.fetchone() is not None
 
-    def get_due_recapture(self, user_id: int) -> list[dict[str, Any]]:
+    def get_due_recapture(self, user_id: int) -> list[RecaptureDueSource]:
         cur = self._execute(
             """
             SELECT *,
@@ -200,26 +202,26 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [RecaptureDueSource.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, source_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, source_id: int) -> CareerSiteSourceRow | None:
         cur = self._execute(
             "SELECT * FROM career_site_sources WHERE id = %s AND user_id = %s",
             (source_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CareerSiteSourceRow.from_db(row) if row else None
 
-    def get_by_url(self, user_id: int, url: str) -> dict[str, Any] | None:
+    def get_by_url(self, user_id: int, url: str) -> CareerSiteSourceRow | None:
         cur = self._execute(
             "SELECT * FROM career_site_sources"
             " WHERE user_id = %s AND lower(url) = lower(%s) LIMIT 1",
             (user_id, url),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CareerSiteSourceRow.from_db(row) if row else None
 
-    def find_matches(self, user_id: int, query: str, limit: int = 5) -> list[dict[str, Any]]:
+    def find_matches(self, user_id: int, query: str, limit: int = 5) -> list[CareerSiteSourceRow]:
         normalized = query.strip().lower()
         if not normalized:
             return []
@@ -253,7 +255,7 @@ class PostgresCareerSiteSourceRepository(_BaseRepo):
                 limit,
             ),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CareerSiteSourceRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-11-29 -- a savepoint scopes a unique-violation
     # rollback to this one INSERT, the same reason jobs.py's insert() uses one:

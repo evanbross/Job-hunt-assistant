@@ -23,7 +23,9 @@ import pytest
 from flask import Flask
 
 from backend.db import DuplicateCareerSiteUrlError
+from backend.rows.career_sites import CareerSiteSourceRow
 from routes.career_sites import career_sites_bp
+from tests.row_factories import career_site_source_row
 
 _TEST_USER_ID = 1
 
@@ -53,14 +55,15 @@ class FakeCareerSitesRepo:
         self.rows[row_id] = {"id": row_id, **fields}
         return row_id
 
-    def get_by_id(self, user_id: int, source_id: int) -> dict[str, Any] | None:
+    # ai: claude-opus-5-5 | 2026-12-13 -- reads return CareerSiteSourceRow, like the real repository
+    def get_by_id(self, user_id: int, source_id: int) -> CareerSiteSourceRow | None:
         row = self.rows.get(source_id)
-        return dict(row) if row else None
+        return career_site_source_row(**row) if row else None
 
-    def get_by_url(self, user_id: int, url: str) -> dict[str, Any] | None:
+    def get_by_url(self, user_id: int, url: str) -> CareerSiteSourceRow | None:
         for row in self.rows.values():
             if row["url"] == url:
-                return dict(row)
+                return career_site_source_row(**row)
         return None
 
     def update(self, user_id: int, source_id: int, fields: dict[str, Any]) -> None:

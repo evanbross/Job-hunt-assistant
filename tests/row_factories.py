@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import UserAccountRow
@@ -123,3 +124,24 @@ def user_account_row(**fields: Any) -> UserAccountRow:
         "session_version": 1,
     }
     return UserAccountRow(**{**defaults, **fields})
+
+
+# ai: claude-opus-5-5 | 2026-12-13
+def career_site_source_row(**fields: Any) -> CareerSiteSourceRow:
+    """An enabled, automatic CareerSiteSourceRow with *fields* over the defaults."""
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "user_id": 1,
+        "name": "Acme careers",
+        "url": "https://acme.example/careers",
+        "enabled": 1,
+        "collection_mode": "automatic",
+        "detected_platform": None,
+        "last_captured_at": None,
+        "recapture_interval_days": 7,
+        "created_at": None,
+        "next_scan_offset": 0,
+        "needs_attention": 0,
+        "attention_reason": None,
+    }
+    return CareerSiteSourceRow(**{**defaults, **fields})
