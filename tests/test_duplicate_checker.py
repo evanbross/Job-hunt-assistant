@@ -18,6 +18,7 @@ import pytest
 
 from backend.scoring.duplicate_checker import DuplicateChecker, companies_match
 from backend.scoring.duplicate_matching import AUTO_REJECT_DUPLICATE_COMPANY_THRESHOLD
+from tests.job_rows import duplicate_candidate
 
 
 def _match(title_a: str, title_b: str) -> bool:
@@ -26,7 +27,7 @@ def _match(title_a: str, title_b: str) -> bool:
         job_title=title_a,
         company="Acme",
         job_url="",
-        sheet_jobs=[{"company": "Acme", "job_title": title_b}],
+        sheet_jobs=[duplicate_candidate(company="Acme", job_title=title_b)],  # ai: claude-opus-5-5 | 2026-12-13
     )
     return result is not None
 
@@ -192,7 +193,7 @@ def test_a_leading_words_company_match_stays_below_the_auto_skip_bar() -> None:
         job_title="Senior Software Engineer",
         company="Weave Robotics",
         job_url="",
-        sheet_jobs=[{"company": "Weave", "job_title": "Senior Software Engineer"}],
+        sheet_jobs=[duplicate_candidate(company="Weave", job_title="Senior Software Engineer")],  # ai: claude-opus-5-5 | 2026-12-13
     )
     assert match is not None
     assert match["company_score"] < AUTO_REJECT_DUPLICATE_COMPANY_THRESHOLD

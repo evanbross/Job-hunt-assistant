@@ -35,13 +35,13 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.ai_provider import AIProviderError  # noqa: E402
 from backend.db.job_columns import JobColumns  # noqa: E402
 from backend.logging_setup import configure_logging  # noqa: E402
+from backend.rows.jobs import JobRow  # noqa: E402
 from backend.scoring.certainty_rejudge import (  # noqa: E402
     CertaintyRejudger,
     rejudge_job_certainty,
@@ -69,33 +69,35 @@ _FIELD_MENTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 # ai: claude-opus-5-5 | 2026-11-19
-def contradicts_own_fields(job: dict[str, Any]) -> bool:
-    reason = str(job.get(JobColumns.CERTAINTY_REASON) or "")
+# ai: claude-opus-5-5 | 2026-12-13 -- reads a JobRow
+def contradicts_own_fields(job: JobRow) -> bool:
+    reason = str(job.certainty_reason or "")
     if not _CLAIMS_MISSING.search(reason):
         return False
+    values = {JobColumns.COMPANY: job.company, JobColumns.JOB_TITLE: job.job_title, JobColumns.URL: job.url}
     return any(
-        pattern.search(reason) and str(job.get(column) or "").strip()
+        pattern.search(reason) and str(values[column] or "").strip()
         for column, pattern in _FIELD_MENTIONS
     )
 
 
 # ai: claude-opus-5-5 | 2026-11-19
-def _dry_run(candidates: list[dict[str, Any]], sample: int) -> None:
+def _dry_run(candidates: list[JobRow], sample: int) -> None:  # ai: claude-opus-5-5 | 2026-12-13
     rejudger = CertaintyRejudger(_USER_ID)
     for job in candidates[:sample]:
         try:
             judgment = rejudger.judge(job)
         except (AIProviderError, ValueError) as exc:
-            logger.warning("job %d: re-judge failed: %s", job["id"], exc)
+            logger.warning("job %d: re-judge failed: %s", job.id, exc)
             continue
         logger.info(
             "job %d (%s / %s)\n  old: %s/%s %s\n  new: %s",
-            job["id"],
-            job.get(JobColumns.COMPANY),
-            job.get(JobColumns.JOB_TITLE),
-            job.get(JobColumns.CERTAINTY_LEVEL),
-            job.get(JobColumns.CERTAINTY_SCORE),
-            job.get(JobColumns.CERTAINTY_REASON),
+            job.id,
+            job.company,
+            job.job_title,
+            job.certainty_level,
+            job.certainty_score,
+            job.certainty_reason,
             f"{judgment.level}/{judgment.score} {judgment.reason}"
             if judgment
             else "(no judgment -- left unchanged)",
@@ -103,12 +105,12 @@ def _dry_run(candidates: list[dict[str, Any]], sample: int) -> None:
 
 
 # ai: claude-opus-5-5 | 2026-11-19
-def _apply(candidates: list[dict[str, Any]]) -> None:
+def _apply(candidates: list[JobRow]) -> None:  # ai: claude-opus-5-5 | 2026-12-13
     rejudger = CertaintyRejudger(_USER_ID)
     stored = not_stored = failed = 0
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
         futures = {
-            pool.submit(rejudge_job_certainty, _USER_ID, int(job["id"]), rejudger): int(job["id"])
+            pool.submit(rejudge_job_certainty, _USER_ID, job.id, rejudger): job.id
             for job in candidates
         }
         for done, future in enumerate(as_completed(futures), start=1):

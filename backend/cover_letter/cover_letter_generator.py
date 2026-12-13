@@ -37,6 +37,7 @@ import config
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.cover_letter.phrase_book import format_phrase_book_section
 from backend.resume.resume_prompt import resume_prompt_text
+from backend.rows.jobs import JobRow
 from backend.scoring.jd_enrichment import job_description_text
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from backend.utils.utils import get_candidate_profile, get_repos
@@ -49,7 +50,7 @@ class CoverLetterGenerator:
 
     def generate(
         self,
-        job: dict,
+        job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
         resume_text: str | None = None,
         phrases: list[dict] | None = None,
     ) -> str:
@@ -65,10 +66,10 @@ class CoverLetterGenerator:
         material.
         Returns plain text (no markdown).
         """
-        company = job.get("company") or "the company"
-        job_title = job.get("job_title") or "the position"
-        fit_reasoning = job.get("fit_reasoning") or ""
-        url = job.get("url") or ""
+        company = job.company or "the company"
+        job_title = job.job_title or "the position"
+        fit_reasoning = job.fit_reasoning or ""
+        url = job.url or ""
         # ai: claude-sonnet-4-6 | 2026-06-25
         # Prefer the full stored job description; fall back to the email snippet used
         # for fit scoring. Without this the prompt only contains the URL which Claude

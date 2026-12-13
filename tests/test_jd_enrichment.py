@@ -29,10 +29,11 @@ from backend.scoring.jd_enrichment import (
     is_richer_description,
     unenriched_skip_reason,
 )
+from tests.job_rows import job_row
 
 
 def test_short_capture_of_fully_described_job_is_not_a_gap() -> None:
-    existing_job = {"job_description": "x" * 8000}
+    existing_job = job_row(job_description="x" * 8000)
 
     reason, gap = unenriched_skip_reason(226, existing_job)
 
@@ -42,7 +43,7 @@ def test_short_capture_of_fully_described_job_is_not_a_gap() -> None:
 
 def test_short_capture_of_thin_job_is_a_gap() -> None:
     """Job 6307's shape: only a 231-char snippet stored, nothing richer found."""
-    existing_job = {"job_description": None, "raw_jd_snippet": "y" * 231}
+    existing_job = job_row(job_description=None, raw_jd_snippet="y" * 231)
 
     reason, gap = unenriched_skip_reason(231, existing_job)
 
@@ -52,7 +53,7 @@ def test_short_capture_of_thin_job_is_a_gap() -> None:
 
 def test_reported_threshold_actually_triggers_enrichment() -> None:
     """The "need N chars" hint must name a length is_richer_description accepts."""
-    existing_job = {"raw_jd_snippet": "y" * 250}
+    existing_job = job_row(raw_jd_snippet="y" * 250)
 
     reason, gap = unenriched_skip_reason(400, existing_job)
     needed = int(reason.split("need ")[1].split(" chars")[0])

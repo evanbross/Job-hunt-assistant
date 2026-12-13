@@ -200,7 +200,7 @@ def run_board_search_task(self, user_id: int) -> dict:
             penalty_rules = penalty_repo.get_enabled(user_id)
             blocklist_rules = repos["career_rejection_rules"].get_enabled(user_id)
             fit_feedback = job_repo.get_not_a_fit_with_feedback(user_id)
-            all_known_jobs: list[dict] = job_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
+            all_known_jobs = job_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-13 -- duplicate checks only
 
         # ai: claude-sonnet-5 | 2026-08-19
         # Exact-URL early-out against the in-memory snapshot above. This is not a
@@ -208,7 +208,7 @@ def run_board_search_task(self, user_id: int) -> dict:
         # real dedup guarantee is the DB's partial unique index on jobs.url,
         # enforced at insert time below via DuplicateJobUrlError. This set only
         # saves an AI scoring call for the common case of an exact repeat URL.
-        known_urls = {j["url"] for j in all_known_jobs if j.get("url")}
+        known_urls = {j.url for j in all_known_jobs if j.url}  # ai: claude-opus-5-5 | 2026-12-13
 
         scorer = FitScorer(user_id)
         dup_checker = DuplicateChecker()

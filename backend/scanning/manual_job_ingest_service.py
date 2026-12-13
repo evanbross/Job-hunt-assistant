@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
@@ -40,6 +41,7 @@ from backend.email.email_parser import (
     ParsedJob,
     best_parsed_match,
 )
+from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scanning.career_site_scanner import (
     UNTITLED_JOB_TITLE,
     CareerSiteJob,
@@ -74,8 +76,8 @@ _MIN_DESCRIPTION_CHARS = 400
 @runtime_checkable
 class IJobRepository(Protocol):
     def insert(self, user_id: int, job: dict[str, Any]) -> int: ...
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None: ...
-    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]: ...  # ai: claude-opus-5-5 | 2026-12-12 -- was get_all_ordered, no longer called
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None: ...  # ai: claude-opus-5-5 | 2026-12-13
+    def get_duplicate_candidates(self, user_id: int) -> list[DuplicateCandidate]: ...  # ai: claude-opus-5-5 | 2026-12-13
     # ai: claude-sonnet-5 | 2026-10-14
     def lock_for_duplicate_check(self, user_id: int) -> None: ...
 
@@ -96,7 +98,7 @@ class PreparedJob:
 
 @dataclass(frozen=True)
 class ManualJobIngestResult:
-    job: dict[str, Any]
+    job: JobRow  # ai: claude-opus-5-5 | 2026-12-13
     parsed_job_count: int
     # ai: claude-opus-5-5 | 2026-11-15
     # True when the capture was a posting already tracked (same URL or site job
@@ -483,7 +485,7 @@ class ManualJobIngestService:
         job_title: str,
         company: str,
         job_url: str,
-        sheet_jobs: list[dict[str, Any]],
+        sheet_jobs: Sequence[DuplicateCandidate],  # ai: claude-opus-5-5 | 2026-12-13
     ) -> tuple[str | None, int | None]:
         if not sheet_jobs or not job_title or not company:
             return None, None
@@ -501,13 +503,12 @@ class ManualJobIngestService:
             f"(title match: {duplicate_match['title_score']}%, "
             f"company match: {duplicate_match['company_score']}%)"
         )
-        matched_id = duplicate_match["row"].get("id")  # ai: claude-opus-5-5 | 2026-10-29
-        return hint, (int(matched_id) if matched_id is not None else None)
+        return hint, duplicate_match["row"].id  # ai: claude-opus-5-5 | 2026-12-13
 
     # ai: claude-opus-5-5 | 2026-11-15
     def _same_posting_job(
-        self, jobs_repo: IJobRepository, url: str, sheet_jobs: list[dict[str, Any]]
-    ) -> dict[str, Any] | None:
+        self, jobs_repo: IJobRepository, url: str, sheet_jobs: Sequence[DuplicateCandidate]  # ai: claude-opus-5-5 | 2026-12-13
+    ) -> JobRow | None:
         """The tracked job that is the same posting as *url*, freshly loaded."""
         if not url:
             return None
@@ -515,11 +516,11 @@ class ManualJobIngestService:
             (
                 row
                 for row in sheet_jobs
-                if row.get("id") is not None and is_same_posting(row.get("url") or "", url)
+                if is_same_posting(row.url or "", url)  # ai: claude-opus-5-5 | 2026-12-13
             ),
             None,
         )
-        return jobs_repo.get_by_id(self._user_id, int(match["id"])) if match else None
+        return jobs_repo.get_by_id(self._user_id, match.id) if match else None
 
     @staticmethod
     def _manual_email_id() -> str:

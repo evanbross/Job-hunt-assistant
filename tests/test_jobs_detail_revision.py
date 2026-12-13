@@ -36,7 +36,7 @@ from backend.db.row_level_security import set_current_user
 def _revision(jobs: PostgresJobRepository, user_id: int, job_id: int) -> int:
     row = jobs.get_by_id(user_id, job_id)
     assert row is not None
-    return int(row[JobColumns.DETAIL_REVISION])
+    return int(row.detail_revision)
 
 
 @pytest.fixture

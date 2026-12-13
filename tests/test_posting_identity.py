@@ -42,6 +42,7 @@ from backend.scoring.posting_identity import (
     is_sign_in_url,
     posting_identity,
 )
+from tests.job_rows import duplicate_candidate
 
 _CVS = "https://jobs.cvshealth.com/us/en/job"
 _TITLE = "Staff Software Development Engineer"
@@ -102,7 +103,7 @@ def test_listing_ids_never_make_postings_distinct() -> None:
 
 
 def test_checker_never_matches_a_different_requisition_of_the_same_title() -> None:
-    other_req = {"id": 1, "company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767")}
+    other_req = duplicate_candidate(id=1, company="CVS Health", job_title=_TITLE, url=_cvs_url("R0993767"))  # ai: claude-opus-5-5 | 2026-12-13
     assert (
         DuplicateChecker().check(
             job_title=_TITLE, company="CVS Health", job_url=_cvs_url("R1079811"), sheet_jobs=[other_req]
@@ -114,8 +115,8 @@ def test_checker_never_matches_a_different_requisition_of_the_same_title() -> No
 def test_checker_returns_the_row_it_matched_not_a_same_titled_neighbour() -> None:
     """A different requisition with the same title comes first, but the match is
     the ID-less row -- and the caller is handed that row itself."""
-    other_req = {"id": 1, "company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767")}
-    no_id = {"id": 2, "company": "CVS Health", "job_title": _TITLE, "url": "https://example.com/listing"}
+    other_req = duplicate_candidate(id=1, company="CVS Health", job_title=_TITLE, url=_cvs_url("R0993767"))  # ai: claude-opus-5-5 | 2026-12-13
+    no_id = duplicate_candidate(id=2, company="CVS Health", job_title=_TITLE, url="https://example.com/listing")
     match = DuplicateChecker().check(
         job_title=_TITLE, company="CVS Health", job_url=_cvs_url("R1079811"), sheet_jobs=[other_req, no_id]
     )
@@ -124,7 +125,7 @@ def test_checker_returns_the_row_it_matched_not_a_same_titled_neighbour() -> Non
 
 
 def test_same_requisition_under_another_slug_is_an_exact_match() -> None:
-    known = [{"id": 7, "company": "CVS Health", "job_title": _TITLE, "url": _cvs_url("R0993767"), "job_queue_status": "triage"}]
+    known = [duplicate_candidate(id=7, company="CVS Health", job_title=_TITLE, url=_cvs_url("R0993767"))]  # ai: claude-opus-5-5 | 2026-12-13
     _status, source, _hint, matched_id, _scores = db_match_for_job(
         job_title=_TITLE,
         company="CVS Health",
@@ -173,9 +174,9 @@ def test_recheck_clears_a_flag_between_two_requisitions(pg_dsn: str) -> None:
 
         assert changed is True
         cleared = repo.get_by_id(user_id, flagged_id)
-        assert cleared["job_queue_status"] == "pending_review"
-        assert cleared["duplicate_of_id"] is None
-        assert cleared["duplicate_hint"] is None
+        assert cleared.job_queue_status == "pending_review"
+        assert cleared.duplicate_of_id is None
+        assert cleared.duplicate_hint is None
     finally:
         conn.close()
 

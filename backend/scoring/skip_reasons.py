@@ -39,6 +39,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from backend.rows.jobs import DuplicateCandidate, JobRow
+
 SKIP_REASONS_PATH = (
     Path(__file__).resolve().parent.parent.parent / "shared" / "skip_reasons.json"
 )
@@ -72,15 +74,16 @@ if REQ_CLOSED_SKIP_REASON not in VALID_SKIP_REASONS:
     )
 
 
-# ai: claude-sonnet-5 | 2026-09-23
-# Computed column JobsRepository.get_all_ordered adds to every row: true when the
-# job is req closed by *either* storage shape (see is_req_closed_job_row).
+# ai: claude-opus-5-5 | 2026-12-13
+# Computed column the jobs repository's get_duplicate_candidates adds to every row
+# (DuplicateCandidate.is_req_closed): true when the job is req closed by either
+# storage shape, directly or through its duplicate_of_id chain.
 REQ_CLOSED_ROW_FLAG: str = "is_req_closed"
 
 
-# ai: claude-sonnet-5 | 2026-09-23
-def is_req_closed_job_row(job: dict) -> bool:
-    """True when a job row has been marked as a closed requisition.
+# ai: claude-opus-5-5 | 2026-12-13
+def is_req_closed_job_row(job: JobRow | DuplicateCandidate) -> bool:
+    """True when the job itself is skipped as a closed requisition.
 
     A closed req is recorded in one of two places, mirroring
     routes/applications.py's _record_closed_req:
@@ -88,18 +91,11 @@ def is_req_closed_job_row(job: dict) -> bool:
         the jobs row itself;
       * jobs already on the Applications Sheet: a 'req_closed' application_stages
         row, with the job keeping its own status.
-    Neither shape is visible on a job that was itself only ever skipped as a
-    *duplicate* of one of those rows (duplicate_of_id set, skip_reason
-    "duplicate") -- that row's own status/skip_reason/stages never say
-    "closed", even though it's a dead repost of a now-closed original once the
-    original closes. JobsRepository.get_all_ordered folds all of this into the
-    REQ_CLOSED_ROW_FLAG column by walking the duplicate_of_id chain (any
-    number of hops) and flagging a row closed if anything downstream in its
-    chain is closed by either direct shape. Rows from any other query lack
-    that flag and are only recognised by the first (direct) shape.
+    This checks only the first. Neither shape is visible on a job that was only
+    ever skipped as a *duplicate* of one of those rows, though it is a dead
+    repost once the original closes; get_duplicate_candidates' REQ_CLOSED_ROW_FLAG
+    covers both shapes and that chain, and is what the duplicate checks read.
     """
-    if job.get(REQ_CLOSED_ROW_FLAG):
-        return True
-    return (job.get("job_queue_status") or "").strip() == "skipped" and (
-        job.get("skip_reason") or ""
+    return job.job_queue_status.strip() == "skipped" and (
+        job.skip_reason or ""
     ).strip() == REQ_CLOSED_SKIP_REASON

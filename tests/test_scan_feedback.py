@@ -154,7 +154,7 @@ def test_noise_feedback_does_not_skip_entire_email(
     finally:
         repos["conn"].close()
 
-    assert [job["job_title"] for job in jobs] == [
+    assert [job.job_title for job in jobs] == [
         "Principal Platform Engineer",
         "Staff Software Engineer",
     ]

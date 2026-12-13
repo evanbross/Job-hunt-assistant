@@ -324,7 +324,7 @@ def create_lead() -> ResponseReturnValue:
                 jsonify(
                     {
                         "error": "A job with this URL is already tracked.",
-                        "existing_job_id": existing["id"] if existing else None,
+                        "existing_job_id": existing.id if existing else None,  # ai: claude-opus-5-5 | 2026-12-13
                     }
                 ),
                 409,

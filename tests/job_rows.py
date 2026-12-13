@@ -1,0 +1,81 @@
+# =============================================================================
+# Copyright (c) 2026 ZombieTech LLC. All rights reserved.
+#
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
+# See LICENSE in the project root for the full terms.
+#
+# Licensing inquiries: license@zombietech.biz
+# =============================================================================
+
+# ai: claude-opus-5-5 | 2026-12-13
+"""Row objects for tests that don't touch the database: a JobRow or
+DuplicateCandidate with every column filled with a neutral default, so a test
+names only the fields it is about. Fake repositories that keep their jobs as
+dicts return them through these, as the real repository returns rows."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.scoring.duplicate_matching import candidate_from_job_row
+
+_FOUND_AT = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+
+_JOB_DEFAULTS: dict[str, Any] = {
+    "id": 1,
+    "user_id": 1,
+    "dedup_key": None,
+    "company": None,
+    "company_normalized": "",
+    "job_title": None,
+    "url": None,
+    "source": None,
+    "origin": "manual",
+    "raw_jd_snippet": None,
+    "job_description": None,
+    "summary_html": None,
+    "industry_summary": None,
+    "linkedin_ai_insight": None,
+    "fit_score": None,
+    "fit_reasoning": None,
+    "job_queue_status": "triage",
+    "certainty_level": None,
+    "certainty_score": None,
+    "certainty_reason": None,
+    "on_sheet": 0,
+    "duplicate_hint": None,
+    "duplicate_of_id": None,
+    "dismissed_duplicate_ids": None,
+    "sender_email": None,
+    "capture_label": None,
+    "skip_reason": None,
+    "skip_feedback": None,
+    "skip_mismatch_reasons": None,
+    "import_warnings": None,
+    "snoozed_until": None,
+    "notes": None,
+    "salary_min": None,
+    "salary_max": None,
+    "unreachable_since": None,
+    "next_follow_up": None,
+    "detail_revision": 0,
+    "date_posted": None,
+    "found_at": _FOUND_AT,
+    "found_at_has_time": True,
+}
+
+
+def job_row(**fields: Any) -> JobRow:
+    """A JobRow with *fields* over the defaults. An unknown field raises TypeError."""
+    return JobRow(**{**_JOB_DEFAULTS, **fields})
+
+
+def duplicate_candidate(**fields: Any) -> DuplicateCandidate:
+    """A DuplicateCandidate with *fields* over the defaults. is_req_closed, unless
+    given, is the row's own req-closed mark, as get_duplicate_candidates computes it."""
+    if "is_req_closed" in fields:
+        is_req_closed = fields.pop("is_req_closed")
+        return DuplicateCandidate.from_job_row(job_row(**fields), is_req_closed=is_req_closed)
+    return candidate_from_job_row(job_row(**fields))

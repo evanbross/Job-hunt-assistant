@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import re
 import time  # ai: claude-sonnet-5 | 2026-10-08
-from collections.abc import Collection  # ai: claude-fable-5 | 2026-07-17
+from collections.abc import Collection, Sequence  # ai: claude-fable-5 | 2026-07-17
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.error import (
@@ -40,6 +40,7 @@ from urllib.request import Request  # ai: claude-sonnet-5 | 2026-10-08
 from backend.email.email_parser import (  # ai: claude-fable-5 | 2026-07-17
     looks_like_wttj_misparsed_title,
 )
+from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scanning.career_site_scanner import (
     UNTITLED_JOB_TITLE,
     CareerSiteJob,
@@ -76,7 +77,7 @@ class JobUpdater(Protocol):
         job_id: int,
         fields: dict[str, Any],
         included_statuses: Collection[str],
-    ) -> dict[str, Any] | None: ...
+    ) -> JobRow | None: ...  # ai: claude-opus-5-5 | 2026-12-13
     # ai: claude-sonnet-5 | 2026-10-09
     def update_if_status_not_in(
         self,
@@ -84,9 +85,9 @@ class JobUpdater(Protocol):
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: Collection[str],
-    ) -> dict[str, Any] | None: ...
+    ) -> JobRow | None: ...  # ai: claude-opus-5-5 | 2026-12-13
     # ai: claude-sonnet-5 | 2026-10-14
-    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]: ...  # ai: claude-opus-5-5 | 2026-12-12 -- was get_all_ordered, no longer called
+    def get_duplicate_candidates(self, user_id: int) -> list[DuplicateCandidate]: ...  # ai: claude-opus-5-5 | 2026-12-13
     def lock_for_duplicate_check(self, user_id: int) -> None: ...
 
 
@@ -98,7 +99,7 @@ def is_missing_company(value: object) -> bool:
 def repair_linkedin_company(
     user_id: int,
     jobs_repo: JobUpdater,
-    existing_job: dict[str, Any],
+    existing_job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
     url: str,
 ) -> bool:
     """Fill in a missing company, or correct one that's wrong, for a LinkedIn job.
@@ -130,7 +131,7 @@ def repair_linkedin_company(
 def apply_linkedin_repair(
     user_id: int,
     jobs_repo: JobUpdater,
-    existing_job: dict[str, Any],
+    existing_job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
     fetched: CareerSiteJob,  # ai: claude-opus-5-5 | 2026-12-12
 ) -> bool:
     """repair_linkedin_company's decision half, given an already-fetched job.
@@ -146,8 +147,8 @@ def apply_linkedin_repair(
     capture shifting fields by one. Any other stored title is left alone so
     a rescan never overwrites a title the user edited.
     """
-    existing_company = str(existing_job.get("company") or "").strip()
-    existing_title = str(existing_job.get("job_title") or "").strip()
+    existing_company = str(existing_job.company or "").strip()
+    existing_title = str(existing_job.job_title or "").strip()
     # A no-op for scan_single_job_url's own results (already split there);
     # kept so a raw "... | LinkedIn" page title from any caller still parses.
     title_company, parsed_title = split_linkedin_page_title(
@@ -175,7 +176,7 @@ def apply_linkedin_repair(
 
     if not updates:
         return False
-    jobs_repo.update(user_id, int(existing_job["id"]), updates)
+    jobs_repo.update(user_id, existing_job.id, updates)
     return True
 
 
@@ -202,7 +203,7 @@ class DuplicateRecheck:
 
 # ai: claude-opus-5-5 | 2026-11-13
 def plan_duplicate_recheck(
-    job: dict[str, Any], all_jobs: list[dict[str, Any]]
+    job: JobRow, all_jobs: Sequence[DuplicateCandidate]  # ai: claude-opus-5-5 | 2026-12-13
 ) -> DuplicateRecheck | None:
     """Re-run duplicate detection for *job* against *all_jobs*, writing nothing.
 
@@ -216,31 +217,31 @@ def plan_duplicate_recheck(
     still counts, and a closed req never matches.
     """
 
-    def match(known_jobs: list[dict[str, Any]]) -> tuple[str | None, str | None, int | None, dict[str, float] | None]:  # ai: claude-opus-5-5 | 2026-12-12
+    def match(known_jobs: Sequence[DuplicateCandidate]) -> tuple[str | None, str | None, int | None, dict[str, float] | None]:  # ai: claude-opus-5-5 | 2026-12-13
         _status, source, hint, matched_id, scores = db_match_for_job(
-            job_title=str(job.get("job_title") or ""),
-            company=str(job.get("company") or ""),
-            job_url=str(job.get("url") or ""),
+            job_title=str(job.job_title or ""),
+            company=str(job.company or ""),
+            job_url=str(job.url or ""),
             known_jobs=known_jobs,
             dedup_checker=DuplicateChecker(),
-            exclude_id=int(job["id"]),
+            exclude_id=job.id,
             dismissed_ids=dismissed_duplicate_ids(job),
         )
         return source, hint, matched_id, scores
 
-    current_link = job.get("duplicate_of_id")
+    current_link = job.duplicate_of_id
     if current_link is not None:
         # Judged on company and title (match_pair) plus distinct requisition
         # IDs, which never change: two R-numbers were never one posting. The
         # closed-req rule is deliberately skipped -- it decides whether a NEW
         # posting duplicates a dead req, and applied retroactively it unlinked
         # 97 old auto-skipped reposts just because the original later closed.
-        linked = next((row for row in all_jobs if row.get("id") == current_link), None)
+        linked = next((row for row in all_jobs if row.id == current_link), None)  # ai: claude-opus-5-5 | 2026-12-13
         if (
             linked is not None
-            and not are_distinct_postings(str(job.get("url") or ""), str(linked.get("url") or ""))
+            and not are_distinct_postings(str(job.url or ""), str(linked.url or ""))
             and DuplicateChecker().match_pair(
-                str(job.get("job_title") or ""), str(job.get("company") or ""), linked
+                str(job.job_title or ""), str(job.company or ""), linked
             )
         ):
             return None
@@ -249,17 +250,21 @@ def plan_duplicate_recheck(
     # compared with what already exists). Matching against every job flagged
     # both halves of a pair as duplicates of each other -- Lance #2079/#2080,
     # Vela #2067/#2068 -- leaving no original to review either against.
-    own_id = int(job["id"])
+    own_id = job.id
     source, hint, matched_id, scores = match(
-        [row for row in all_jobs if int(row.get("id") or 0) < own_id]
+        [row for row in all_jobs if row.id < own_id]  # ai: claude-opus-5-5 | 2026-12-13
     )
     if matched_id == current_link:
         return None
-    status = str(job.get("job_queue_status") or "")
-    auto_skipped = is_auto_duplicate_skip(job)
+    status = str(job.job_queue_status or "")
+    auto_skipped = is_auto_duplicate_skip(  # ai: claude-opus-5-5 | 2026-12-13
+        job_queue_status=job.job_queue_status,
+        skip_reason=job.skip_reason,
+        skip_feedback=job.skip_feedback,
+    )
     if matched_id is None:
         restore = status == "possible_duplicate" or auto_skipped
-        fit_score = job.get("fit_score") or 0
+        fit_score = job.fit_score or 0
         new_status = ("pending_review" if fit_score >= 70 else "triage") if restore else None
     elif auto_skipped and is_near_certain_duplicate(source, scores):
         # Its old match was wrong but it has a new one the auto-skip bar
@@ -274,7 +279,7 @@ def plan_duplicate_recheck(
         if new_status == status:
             new_status = None
     return DuplicateRecheck(
-        job_id=int(job["id"]),
+        job_id=job.id,
         duplicate_of_id=matched_id,
         duplicate_hint=hint,
         status=new_status,
@@ -326,7 +331,7 @@ def apply_duplicate_recheck(
 def post_repair_duplicate_check(
     user_id: int,
     jobs_repo: JobUpdater,
-    fixed_job: dict[str, Any],
+    fixed_job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
 ) -> bool:
     """Re-run duplicate detection for a job whose company was just repaired.
 
@@ -375,19 +380,19 @@ def post_repair_duplicate_check(
 def repair_ats_url_company(
     user_id: int,
     jobs_repo: JobUpdater,
-    existing_job: dict[str, Any],
+    existing_job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
 ) -> bool:
     """Infer a missing company name from the job's ATS URL (Ashby, Lever, Greenhouse).
 
     Returns True if the job was updated.
     """
-    if not is_missing_company(existing_job.get("company")):
+    if not is_missing_company(existing_job.company):
         return False
-    url = str(existing_job.get("url") or "")
+    url = str(existing_job.url or "")
     company = company_from_ats_url(url)
     if not company:
         return False
-    jobs_repo.update(user_id, int(existing_job["id"]), {"company": company})
+    jobs_repo.update(user_id, existing_job.id, {"company": company})
     return True
 
 
@@ -395,7 +400,7 @@ def repair_ats_url_company(
 def repair_existing_job_company(
     user_id: int,
     jobs_repo: JobUpdater,
-    existing_job: dict[str, Any],
+    existing_job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
     url_row: dict[str, Any],
 ) -> bool:
     """Fill in a missing company, or correct one that mismatches a fresh capture.
@@ -411,13 +416,13 @@ def repair_existing_job_company(
     captured_company = str(url_row.get("company") or "").strip()
     if not captured_company:
         return False
-    existing_company = str(existing_job.get("company") or "").strip()
+    existing_company = str(existing_job.company or "").strip()
     if is_missing_company(existing_company):
-        jobs_repo.update(user_id, int(existing_job["id"]), {"company": captured_company})
+        jobs_repo.update(user_id, existing_job.id, {"company": captured_company})
         return True
     if companies_match(existing_company, captured_company):
         return False
-    jobs_repo.update(user_id, int(existing_job["id"]), {"company": captured_company})
+    jobs_repo.update(user_id, existing_job.id, {"company": captured_company})
     return True
 
 
@@ -445,8 +450,8 @@ def job_posting_title_company_from_html(page_html: str) -> tuple[str, str]:
 
 
 # ai: claude-fable-5 | 2026-07-17
-def wttj_title_repair_updates(
-    job: dict[str, Any], page_html: str
+def wttj_title_repair_updates(  # ai: claude-opus-5-5 | 2026-12-13
+    job: JobRow, page_html: str
 ) -> tuple[dict[str, Any], str]:
     """Compute title/company repairs for a WTTJ job row from its live job page.
 
@@ -466,7 +471,7 @@ def wttj_title_repair_updates(
     page_title, page_company = job_posting_title_company_from_html(page_html)
     if not page_title:
         return {}, "no JobPosting data on page"
-    row_company = str(job.get("company") or "").strip()
+    row_company = str(job.company or "").strip()
     if (
         row_company
         and page_company
@@ -477,7 +482,7 @@ def wttj_title_repair_updates(
             "URL likely mis-attributed by the old email parser"
         )
     updates: dict[str, Any] = {}
-    row_title = str(job.get("job_title") or "").strip()
+    row_title = str(job.job_title or "").strip()
     if looks_like_wttj_misparsed_title(row_title) and page_title != row_title:
         updates["job_title"] = page_title
     if page_company and page_company != row_company:
@@ -562,8 +567,8 @@ def fetch_jobgether_page_html(url: str) -> str:
 
 
 # ai: claude-sonnet-5 | 2026-10-06
-def jobgether_company_repair_updates(
-    job: dict[str, Any], page_html: str
+def jobgether_company_repair_updates(  # ai: claude-opus-5-5 | 2026-12-13
+    job: JobRow, page_html: str
 ) -> tuple[dict[str, Any], str]:
     """Compute a company repair for a Jobgether job row from its live offer page.
 
@@ -580,7 +585,7 @@ def jobgether_company_repair_updates(
     _page_title, page_company = job_posting_title_company_from_html(page_html)
     if not page_company:
         return {}, "no JobPosting data on page"
-    current_company = str(job.get("company") or "").strip()
+    current_company = str(job.company or "").strip()
     if not (is_missing_company(current_company) or is_jobgether_placeholder_company(current_company)):
         return {}, ""
     return {"company": page_company}, ""

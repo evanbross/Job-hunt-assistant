@@ -275,7 +275,11 @@ def _keep_rank(row: dict[str, Any]) -> tuple:
         row["n_stages"] > 0,
         row["n_people"] > 0,
         row["job_queue_status"] != "skipped",
-        not is_auto_duplicate_skip(row),
+        not is_auto_duplicate_skip(  # ai: claude-opus-5-5 | 2026-12-13
+            job_queue_status=row["job_queue_status"],
+            skip_reason=row["skip_reason"],
+            skip_feedback=row["skip_feedback"],
+        ),
         -row["id"],
     )
 
@@ -292,7 +296,7 @@ def _same_company(row: dict[str, Any], kept: dict[str, Any]) -> bool:
 
 def _merge_into(cur: Any, *, loser: dict[str, Any], kept: dict[str, Any]) -> None:
     loser_id, kept_id = loser["id"], kept["id"]
-    seen_on = found_date(loser)  # ai: claude-opus-5-5 | 2026-12-08
+    seen_on = found_date(loser["found_at"])  # ai: claude-opus-5-5 | 2026-12-13
     cur.execute(
         """
         INSERT INTO job_sightings

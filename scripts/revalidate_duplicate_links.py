@@ -80,8 +80,8 @@ def main() -> None:
 
     with get_repos(_USER_ID) as repos:
         all_jobs = repos["jobs"].get_all_ordered(_USER_ID)
-        by_id = {int(j["id"]): j for j in all_jobs}
-        flagged = [j for j in all_jobs if j.get("duplicate_of_id") is not None]
+        by_id = {j.id: j for j in all_jobs}  # ai: claude-opus-5-5 | 2026-12-13
+        flagged = [j for j in all_jobs if j.duplicate_of_id is not None]
         logger.info("Found %d job(s) with a duplicate_of_id set", len(flagged))
 
         pointer_cleared = 0
@@ -89,26 +89,28 @@ def main() -> None:
         dangling = 0
 
         for job in flagged:
-            job_id = int(job["id"])
-            target_id = int(job["duplicate_of_id"])
+            job_id = job.id  # ai: claude-opus-5-5 | 2026-12-13
+            target_id = job.duplicate_of_id
+            if target_id is None:  # flagged holds only linked jobs; narrows the type
+                continue
             target = by_id.get(target_id)
             if target is None:
                 dangling += 1
                 logger.warning("job %d: duplicate_of_id #%d does not exist -- leaving as-is", job_id, target_id)
                 continue
 
-            if companies_match(str(job.get("company") or ""), str(target.get("company") or "")):
+            if companies_match(str(job.company or ""), str(target.company or "")):
                 continue  # still a valid same-company match -- leave alone
 
             logger.info(
                 "job %d (%s @ %s): stale link to #%d (%s @ %s) -- CLEAR pointer/hint%s",
-                job_id, job.get("job_title"), job.get("company"),
-                target_id, target.get("job_title"), target.get("company"),
-                " + reset status" if job.get("job_queue_status") == "possible_duplicate" else "",
+                job_id, job.job_title, job.company,
+                target_id, target.job_title, target.company,
+                " + reset status" if job.job_queue_status == "possible_duplicate" else "",
             )
             if args.dry_run:
                 pointer_cleared += 1
-                if job.get("job_queue_status") == "possible_duplicate":
+                if job.job_queue_status == "possible_duplicate":
                     status_reset += 1
                 continue
 
@@ -120,7 +122,7 @@ def main() -> None:
             # Status reset only applies while the job is still sitting in the
             # possible_duplicate state this stale link put it in; guarded
             # atomically against a concurrent /apply or /skip in this window.
-            fit_score = job.get("fit_score") or 0
+            fit_score = job.fit_score or 0
             updated = repos["jobs"].update_if_status_in(
                 _USER_ID,
                 job_id,

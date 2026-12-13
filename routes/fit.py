@@ -128,7 +128,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             known_jobs = [
                 j
                 for j in jobs_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
-                if j.get("job_queue_status") not in ACTIVE_JOB_STATUSES
+                if j.job_queue_status not in ACTIVE_JOB_STATUSES
             ]
             resume_row = resume_repo.get_latest(user_id)
             resume_text: str = resume_row["content"] if resume_row else ""
@@ -148,19 +148,19 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
         # ── Score every job (AI/dedup only — no DB connection held) ──────────────
         pending_updates: list[tuple[int, dict[str, object]]] = []
         for i, job in enumerate(queue_jobs):
-            company = str(job.get("company") or "")
-            title = str(job.get("job_title") or "")
+            company = str(job.company or "")
+            title = str(job.job_title or "")
             label = (
                 f"{company} — {title}"
                 if company and title
-                else (company or title or f"job {job.get('id')}")
+                else (company or title or f"job {job.id}")
             )
             _publish(
                 progress=round((i / total) * 100) if total else 0,
                 message=f"Job {i + 1} of {total}: {label}",
             )
 
-            previous_status = str(job.get("job_queue_status") or "")
+            previous_status = str(job.job_queue_status or "")
             updates: dict[str, object] = {}
             score: int | None = None
 
@@ -174,10 +174,10 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             ) = db_match_for_job(
                 job_title=title,
                 company=company,
-                job_url=str(job.get("url") or ""),
+                job_url=str(job.url or ""),
                 known_jobs=known_jobs,
                 dedup_checker=dedup_checker,
-                exclude_id=job.get("id"),
+                exclude_id=job.id,
                 # ai: claude-opus-5 | 2026-09-23
                 # Without this a re-score re-flags matches the user already
                 # dismissed via /dismiss-duplicate, silently undoing that call.
@@ -222,19 +222,19 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
                 updates["industry_summary"] = result["industry_summary"]
                 # ai: claude-sonnet-5 | 2026-09-21
                 updates["import_warnings"] = remove_import_warning(
-                    job.get("import_warnings"), SCORING_FAILED_WARNING
+                    job.import_warnings, SCORING_FAILED_WARNING
                 )
                 rescored += 1
             except Exception as exc:
                 logger.warning(
-                    "Re-evaluation failed for job %s: %s", job.get("id"), exc
+                    "Re-evaluation failed for job %s: %s", job.id, exc
                 )
                 failed += 1
 
             score_for_status = score
-            if score_for_status is None and job.get("fit_score") is not None:
+            if score_for_status is None and job.fit_score is not None:
                 try:
-                    score_for_status = int(job["fit_score"])
+                    score_for_status = int(job.fit_score)
                 except (TypeError, ValueError):
                     score_for_status = None
 
@@ -246,7 +246,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             if updates.get("job_queue_status") and updates["job_queue_status"] != previous_status:
                 status_changed += 1
 
-            pending_updates.append((job["id"], updates))
+            pending_updates.append((job.id, updates))
 
         # ── Write all updates in one transaction (DB reopened, no slow work) ─────
         with get_repos(user_id) as repos:
@@ -510,10 +510,10 @@ def fit_chat(job_id: int) -> ResponseReturnValue:
         f"CANDIDATE PROFILE:\n{candidate_profile}\n\n"
         f"CANDIDATE RESUME:\n{resume_text or 'Not yet uploaded.'}\n\n"
         "CURRENT JOB FIT DATA:\n"
-        f"Title: {job.get('job_title') or 'Unknown'}\n"
-        f"Company: {job.get('company') or 'Unknown'}\n"
-        f"Stored fit percentage: {job.get('fit_score') if job.get('fit_score') is not None else 'Not scored'}\n"
-        f"Stored fit reasoning: {job.get('fit_reasoning') or 'No stored reasoning.'}\n\n"
+        f"Title: {job.job_title or 'Unknown'}\n"
+        f"Company: {job.company or 'Unknown'}\n"
+        f"Stored fit percentage: {job.fit_score if job.fit_score is not None else 'Not scored'}\n"
+        f"Stored fit reasoning: {job.fit_reasoning or 'No stored reasoning.'}\n\n"
         # ai: claude-opus-5-5 | 2026-10-30 — was the 6,000-char raw_jd_snippet only, so
         # the chat reviewing a score never saw the full description the scorer used.
         f"JOB DESCRIPTION / EMAIL SNIPPET:\n{scoring_text_for_job(job)[:MAX_JD_PROMPT_CHARS]}"
@@ -585,7 +585,7 @@ def update_fit_classification(job_id: int) -> ResponseReturnValue:
         repos["jobs"].update(user_id, job_id, updates)
         updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @fit_bp.route("/jobs/<int:job_id>/re-evaluate-fit", methods=["POST"])
@@ -605,8 +605,8 @@ def re_evaluate_job_fit(job_id: int) -> ResponseReturnValue:
     scoring_text = scoring_text_for_job(job)
     try:
         result = FitScorer(user_id).score(
-            job_title=str(job.get("job_title") or ""),
-            company=str(job.get("company") or ""),
+            job_title=str(job.job_title or ""),
+            company=str(job.company or ""),
             email_body=scoring_text,
             resume_text=resume_text,
             penalty_rules=penalty_rules,
@@ -642,7 +642,7 @@ def re_evaluate_job_fit(job_id: int) -> ResponseReturnValue:
             "job_queue_status": "pending_review" if score >= 70 else "triage",
             # ai: claude-sonnet-5 | 2026-09-21
             "import_warnings": remove_import_warning(
-                job.get("import_warnings"), SCORING_FAILED_WARNING
+                job.import_warnings, SCORING_FAILED_WARNING
             ),
         }
         updated_job = repos["jobs"].update_if_status_not_in(
@@ -653,7 +653,7 @@ def re_evaluate_job_fit(job_id: int) -> ResponseReturnValue:
             repos["jobs"].update(user_id, job_id, non_status_fields)
             updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @fit_bp.route("/jobs/<int:job_id>/description", methods=["POST"])
@@ -681,8 +681,8 @@ def save_job_description(job_id: int) -> ResponseReturnValue:
 
     try:
         result = FitScorer(user_id).score(
-            job_title=str(job.get("job_title") or ""),
-            company=str(job.get("company") or ""),
+            job_title=str(job.job_title or ""),
+            company=str(job.company or ""),
             email_body=description,
             resume_text=resume_text,
             penalty_rules=penalty_rules,
@@ -717,7 +717,7 @@ def save_job_description(job_id: int) -> ResponseReturnValue:
             "job_queue_status": "pending_review" if score >= 70 else "triage",
             # ai: claude-sonnet-5 | 2026-09-21
             "import_warnings": remove_import_warning(
-                job.get("import_warnings"), SCORING_FAILED_WARNING
+                job.import_warnings, SCORING_FAILED_WARNING
             ),
         }
         updated_job = repos["jobs"].update_if_status_not_in(
@@ -728,4 +728,4 @@ def save_job_description(job_id: int) -> ResponseReturnValue:
             repos["jobs"].update(user_id, job_id, non_status_fields)
             updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13

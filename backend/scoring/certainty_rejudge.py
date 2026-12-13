@@ -25,6 +25,7 @@ from typing import Any
 
 from backend.db.job_columns import JobColumns
 from backend.email.email_parser import EmailParser, KnownJobFields, best_parsed_match
+from backend.rows.jobs import JobRow
 from backend.scoring.jd_enrichment import job_description_text
 from backend.utils.utils import get_repos
 
@@ -57,7 +58,7 @@ class CertaintyRejudger:
     def __init__(self, user_id: int, parser: EmailParser | None = None) -> None:
         self._parser = parser or EmailParser(user_id)
 
-    def judge(self, job: dict[str, Any]) -> CertaintyJudgment | None:
+    def judge(self, job: JobRow) -> CertaintyJudgment | None:  # ai: claude-opus-5-5 | 2026-12-13
         """The job's certainty as the parser sees it now, or None when there is
         nothing to judge (no stored text) or the parser found no posting in it,
         in which case the stored certainty is left as it is.
@@ -68,13 +69,13 @@ class CertaintyRejudger:
         if not text:
             return None
         parsed_jobs = self._parser.parse(
-            str(job.get(JobColumns.CAPTURE_LABEL) or ""),
+            str(job.capture_label or ""),
             _REJUDGE_SENDER,
             text,
             known=KnownJobFields(
-                company=str(job.get(JobColumns.COMPANY) or "").strip(),
-                job_title=str(job.get(JobColumns.JOB_TITLE) or "").strip(),
-                url=str(job.get(JobColumns.URL) or "").strip(),
+                company=str(job.company or "").strip(),
+                job_title=str(job.job_title or "").strip(),
+                url=str(job.url or "").strip(),
             ),
         )
         if not parsed_jobs:

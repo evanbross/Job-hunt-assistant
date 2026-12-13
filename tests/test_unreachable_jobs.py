@@ -19,7 +19,9 @@ from typing import Any
 
 from flask import Flask
 
+from backend.rows.jobs import JobRow
 from routes.jobs import jobs_bp
+from tests.job_rows import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:
@@ -48,10 +50,10 @@ class FakeJobsRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows: dict[int, dict[str, Any]] = {row["id"]: dict(row) for row in rows}
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _TEST_USER_ID
         row = self.rows.get(job_id)
-        return dict(row) if row else None
+        return job_row(**row) if row else None
 
     def update(self, user_id: int, job_id: int, fields: dict[str, Any]) -> None:
         assert user_id == _TEST_USER_ID

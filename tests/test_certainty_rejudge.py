@@ -31,10 +31,11 @@ from backend.db import (
     PostgresUserAccountRepository,
     get_connection,
 )
-from backend.db.job_columns import JobColumns
 from backend.db.row_level_security import set_current_user
 from backend.email.email_parser import KnownJobFields
+from backend.rows.jobs import JobRow
 from backend.scoring.certainty_rejudge import CertaintyRejudger, rejudge_job_certainty
+from tests.job_rows import job_row
 
 _STALE_REASON = "Job title, location, and salary are present but the company name is missing or ambiguous."
 _FRESH = {
@@ -109,9 +110,9 @@ def _certainty(jobs: PostgresJobRepository, user_id: int, job_id: int) -> tuple[
     row = jobs.get_by_id(user_id, job_id)
     assert row is not None
     return (
-        row[JobColumns.CERTAINTY_LEVEL],
-        row[JobColumns.CERTAINTY_SCORE],
-        row[JobColumns.CERTAINTY_REASON],
+        row.certainty_level,
+        row.certainty_score,
+        row.certainty_reason,
     )
 
 
@@ -168,7 +169,7 @@ def test_judge_skips_the_llm_when_the_job_has_no_text() -> None:
     parser = RecordingParser([_FRESH])
 
     judgment = CertaintyRejudger(1, parser=parser).judge(
-        {"company": "Acme", "job_title": "Engineer", "raw_jd_snippet": "  ", "job_description": None}
+        job_row(company="Acme", job_title="Engineer", raw_jd_snippet="  ", job_description=None)
     )
 
     assert judgment is None
@@ -204,17 +205,17 @@ def _load_backfill_script() -> ModuleType:
 @pytest.mark.parametrize(
     ("job", "expected"),
     [
-        ({"company": "Lockheed Martin", "certainty_reason": _STALE_REASON}, True),
-        ({"company": "", "certainty_reason": _STALE_REASON}, False),
+        (job_row(company="Lockheed Martin", certainty_reason=_STALE_REASON), True),  # ai: claude-opus-5-5 | 2026-12-13
+        (job_row(company="", certainty_reason=_STALE_REASON), False),
         (
-            {"url": "https://acme.example/jobs/1", "certainty_reason": "No apply URL was provided."},
+            job_row(url="https://acme.example/jobs/1", certainty_reason="No apply URL was provided."),
             True,
         ),
-        ({"company": "Acme", "certainty_reason": "Title, company and URL are all present."}, False),
+        (job_row(company="Acme", certainty_reason="Title, company and URL are all present."), False),
     ],
     ids=["company-claimed-missing", "company-really-missing", "url-claimed-missing", "consistent"],
 )
 def test_backfill_selects_reasons_that_contradict_the_jobs_own_fields(
-    job: dict[str, Any], expected: bool
+    job: JobRow, expected: bool
 ) -> None:
     assert _load_backfill_script().contradicts_own_fields(job) is expected

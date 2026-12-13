@@ -65,6 +65,7 @@ from routes.applications import (
     submit_closed_req_capture,
 )
 from tests.db_roles import runtime_database_url
+from tests.job_rows import job_row
 
 
 # ai: claude-sonnet-5 | 2026-08-20
@@ -248,7 +249,7 @@ def test_check_closed_req_fetches_wttj_via_canonical_url() -> None:
 
 # ai: claude-fable-5 | 2026-07-16
 def test_detect_closed_req_platform_recognizes_mongodb_url() -> None:
-    job = {"source": "Career site: MongoDB"}
+    job = job_row(source="Career site: MongoDB")  # ai: claude-opus-5-5 | 2026-12-13
     url = "https://www.mongodb.com/careers/job/?gh_jid=7590547"
     assert _detect_closed_req_platform(job, url) == "mongodb"
 
@@ -258,7 +259,7 @@ def test_detect_closed_req_platform_recognizes_jobgether_source() -> None:
     """Jobgether email links go through an AWS SES click-tracking redirect
     (r.<region>.awstrack.me), not jobgether.com directly — source is the only
     reliable signal for those, so it must be checked independently of netloc."""
-    job = {"source": "Jobgether"}
+    job = job_row(source="Jobgether")  # ai: claude-opus-5-5 | 2026-12-13
     url = (
         "https://9sh28qce.r.us-east-1.awstrack.me/L0/https:%2F%2Fjobgether.com"
         "%2Foffer%2F6a53f99aac00a71a5a8aaeb6-software-engineer-4-mobile/1/0100"
@@ -268,21 +269,21 @@ def test_detect_closed_req_platform_recognizes_jobgether_source() -> None:
 
 # ai: claude-sonnet-5 | 2026-07-24
 def test_detect_closed_req_platform_recognizes_jobgether_url() -> None:
-    job = {"source": "Career site"}
+    job = job_row(source="Career site")  # ai: claude-opus-5-5 | 2026-12-13
     url = "https://jobgether.com/offer/6a53f99aac00a71a5a8aaeb6-software-engineer-4-mobile"
     assert _detect_closed_req_platform(job, url) == "jobgether"
 
 
 # ai: claude-sonnet-5 | 2026-08-23
 def test_detect_closed_req_platform_recognizes_kforce_url() -> None:
-    job = {"source": "Kforce"}
+    job = job_row(source="Kforce")  # ai: claude-opus-5-5 | 2026-12-13
     url = "https://www.kforce.com/find-work/search-jobs/#/detail/MTY5Nn5XUUd-MjE4MTkzOVAxfjk5/"
     assert _detect_closed_req_platform(job, url) == "kforce"
 
 
 # ai: claude-opus-5-5 | 2026-11-14
 def test_detect_closed_req_platform_recognizes_workatastartup_url() -> None:
-    job = {"source": "WorkAtAStartup"}
+    job = job_row(source="WorkAtAStartup")  # ai: claude-opus-5-5 | 2026-12-13
     url = "https://www.workatastartup.com/jobs/92563"
     assert _detect_closed_req_platform(job, url) == "workatastartup"
 
@@ -448,7 +449,7 @@ def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
     finally:
         repos["conn"].close()
 
-    _record_closed_req(user_id, {"id": job_id, "on_sheet": 1}, "LinkedIn", "2026-07-02")
+    _record_closed_req(user_id, job_row(id=job_id, on_sheet=1), "LinkedIn", "2026-07-02")  # ai: claude-opus-5-5 | 2026-12-13
 
     repos = _repos_as(user_id)
     try:
@@ -458,7 +459,7 @@ def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
         repos["conn"].close()
 
     assert [s["status"] for s in stages] == ["req_closed"]
-    assert updated_job["job_queue_status"] == "pending_review"
+    assert updated_job.job_queue_status == "pending_review"
 
 
 def test_record_closed_req_skips_queue_job_out_of_job_queue(
@@ -497,8 +498,8 @@ def test_record_closed_req_skips_queue_job_out_of_job_queue(
 
     # GET /jobs (the Job Queue) filters strictly on status == "pending_review",
     # so leaving that status is what actually removes the job from the queue.
-    assert updated_job["job_queue_status"] == "skipped"
-    assert updated_job["skip_reason"] == "req_closed"
+    assert updated_job.job_queue_status == "skipped"
+    assert updated_job.skip_reason == "req_closed"
     assert [h["trigger"] for h in history] == ["req_closed_scan"]
 
 
@@ -534,7 +535,7 @@ def test_closed_req_candidates_excludes_already_skipped_queue_jobs(
     finally:
         repos["conn"].close()
 
-    assert [job["id"] for job, _url, _platform in candidates] == [active_job_id]
+    assert [job.id for job, _url, _platform in candidates] == [active_job_id]
 
 
 # ─── _run_req_closed_scan browser-check prioritization ──────────────────────────
@@ -794,7 +795,7 @@ def test_run_req_closed_scan_rechecks_entire_pool_in_one_run(
         check_repos["conn"].close()
 
     assert {r["job_id"] for r in rows} == set(job_ids)
-    assert closed_job["skip_reason"] == "req_closed"
+    assert closed_job.skip_reason == "req_closed"
     assert result["browser_checks_total"] == total
     assert result["browser_checks_done"] == total
     assert result["closed_count"] == 1
@@ -831,8 +832,8 @@ def test_run_req_closed_scan_sets_unreachable_since_on_direct_unreachable_result
     finally:
         repos["conn"].close()
 
-    assert updated_job["unreachable_since"] is not None
-    assert updated_job["job_queue_status"] == "triage"
+    assert updated_job.unreachable_since is not None
+    assert updated_job.job_queue_status == "triage"
 
     check_repos = _repos_as(user_id)
     try:
@@ -871,7 +872,7 @@ def test_run_req_closed_scan_clears_unreachable_since_once_reachable_again(
     finally:
         repos["conn"].close()
 
-    assert updated_job["unreachable_since"] is None
+    assert updated_job.unreachable_since is None
 
 
 # ai: claude-sonnet-5 | 2026-08-09
@@ -919,7 +920,7 @@ def test_run_req_closed_scan_sets_unreachable_since_when_browser_recheck_fails(
     finally:
         check_repos["conn"].close()
 
-    assert updated_job["unreachable_since"] is not None
+    assert updated_job.unreachable_since is not None
     assert result["unreachable_count"] == 1
 
 
@@ -1274,8 +1275,8 @@ def test_submit_closed_req_capture_marks_closed_job_from_authenticated_html(
     finally:
         repos["conn"].close()
 
-    assert updated_job["job_queue_status"] == "skipped"
-    assert updated_job["skip_reason"] == "req_closed"
+    assert updated_job.job_queue_status == "skipped"
+    assert updated_job.skip_reason == "req_closed"
     assert queue_rows[0]["status"] == "done"
 
 
@@ -1334,7 +1335,7 @@ def test_submit_closed_req_capture_leaves_open_job_untouched(
     finally:
         repos["conn"].close()
 
-    assert updated_job["job_queue_status"] == "pending_review"
+    assert updated_job.job_queue_status == "pending_review"
     assert queue_rows[0]["status"] == "done"
 
 
@@ -1465,5 +1466,5 @@ def test_submit_closed_req_capture_cannot_touch_another_users_job(
         untouched = repos["jobs"].get_by_id(owner_id, job_id)
     finally:
         repos["conn"].close()
-    assert untouched["job_queue_status"] == "pending_review"
-    assert untouched["skip_reason"] != "req_closed"
+    assert untouched.job_queue_status == "pending_review"
+    assert untouched.skip_reason != "req_closed"

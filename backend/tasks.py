@@ -71,6 +71,7 @@ from backend.email import smtp_sender
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.email.notification_recipient import notification_recipient
 from backend.public_urls import public_base_url
+from backend.rows.jobs import JobRow
 from backend.scanning.career_site_scanner import (
     CareerSiteJob,
     CareerSiteScanner,
@@ -134,14 +135,13 @@ def _import_outcome_detail(
     url_row: dict[str, Any],
     reason: str,
     action: str,
-    job: dict[str, Any] | None = None,
+    job: JobRow | None = None,  # ai: claude-opus-5-5 | 2026-12-13
 ) -> dict[str, str]:
-    job_row = job or {}
     return {
-        "url": str(url_row.get("url") or job_row.get("url") or ""),
+        "url": str(url_row.get("url") or (job.url if job else "") or ""),
         "platform": str(url_row.get("platform") or ""),
-        "job_title": str(url_row.get("job_title") or job_row.get("job_title") or ""),
-        "company": str(url_row.get("company") or job_row.get("company") or ""),
+        "job_title": str(url_row.get("job_title") or (job.job_title if job else "") or ""),
+        "company": str(url_row.get("company") or (job.company if job else "") or ""),
         "action": action,
         "reason": reason,
         # ai: claude-sonnet-5 | 2026-07-30
@@ -310,9 +310,9 @@ def _llm_enrich_batch(user_id: int, url_rows: list[dict[str, Any]]) -> list[dict
 # ai: claude-opus-5-5 | 2026-11-19 -- was _enrich_job_description(), which scored
 # and wrote on the caller's connection; this only scores (no DB access).
 def _rescore_description(
-    user_id: int, job: dict[str, Any], description: str, inputs: ScoringInputs
+    user_id: int, job: JobRow, description: str, inputs: ScoringInputs  # ai: claude-opus-5-5 | 2026-12-13
 ) -> DescriptionRescore:
-    job_id = job.get("id")
+    job_id = job.id
     t0 = time.monotonic()
     logger.info(
         "_rescore_description: starting FitScorer for job=%s text_len=%d",
@@ -419,7 +419,7 @@ def run_import_task(
     # between here and the main loop changes an existing job's description
     # text (see is_richer_description) or inserts a URL already in this
     # batch (extracted's URLs are pre-deduped by the capture analyzer).
-    existing_job_by_url: dict[str, dict | None] = {}
+    existing_job_by_url: dict[str, JobRow | None] = {}  # ai: claude-opus-5-5 | 2026-12-13
     urls_needing_fetch: set[str] = set()
     with get_repos(user_id) as repos:
         blocklist_rules: list[dict] = repos["career_rejection_rules"].get_enabled(user_id)
@@ -438,7 +438,7 @@ def run_import_task(
                 if existing_job is not None:
                     logger.info(
                         "queue_url fallback matched job %d (captured url=%s, queue_url=%s)",
-                        existing_job["id"],
+                        existing_job.id,
                         url,
                         body_queue_url,
                     )
@@ -610,8 +610,8 @@ def run_import_task(
                         )
                     )
                     repos["conn"].commit()
-                    queue_certainty_rejudge(user_id, int(existing_job["id"]))  # ai: claude-opus-5-5 | 2026-11-19
-                    updated = repos["jobs"].get_by_id(user_id, int(existing_job["id"]))
+                    queue_certainty_rejudge(user_id, existing_job.id)  # ai: claude-opus-5-5 | 2026-12-13
+                    updated = repos["jobs"].get_by_id(user_id, existing_job.id)
                     if updated:
                         post_repair_duplicate_check(user_id, repos["jobs"], updated)
                         repos["conn"].commit()
@@ -637,7 +637,7 @@ def run_import_task(
                     if description_gap:
                         logger.warning(
                             "skip: job %d — captured only %d chars and stored JD is %d chars (url=%s)",
-                            existing_job.get("id"),
+                            existing_job.id,
                             incoming_len,
                             existing_desc_len,
                             url,
@@ -651,7 +651,7 @@ def run_import_task(
                     record_sighting_from_job_data(
                         repos,
                         user_id,
-                        int(existing_job["id"]),
+                        existing_job.id,
                         extension_sighting_capture(url_row, _source_name),
                         SightingChannel.EXTENSION,
                     )
@@ -785,7 +785,7 @@ def run_import_task(
                         record_sighting_from_job_data(
                             repos,
                             user_id,
-                            int(new_job["id"]),
+                            new_job.id,
                             ingest_result.capture,
                             SightingChannel.EXTENSION,
                         )
@@ -805,9 +805,9 @@ def run_import_task(
                     i + 1,
                     total,
                     time.monotonic() - t_ingest,
-                    new_job.get("job_queue_status"),
-                    new_job.get("id"),
-                    str(new_job.get("job_title") or "")[:60],
+                    new_job.job_queue_status,
+                    new_job.id,
+                    str(new_job.job_title or "")[:60],
                 )
                 # ai: claude-opus-5-5 | 2026-12-08
                 # A possible_duplicate is always saved as its own row for the user to

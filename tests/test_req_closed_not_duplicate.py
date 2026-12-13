@@ -21,26 +21,29 @@ literally the same posting, and jobs.url carries a per-user unique index.
 
 from __future__ import annotations
 
+from typing import Any
+
 from backend.db import (
     PostgresApplicationStageRepository,
     PostgresJobRepository,
     PostgresUserAccountRepository,
     get_connection,
 )
-from backend.db.job_columns import JobColumns
 from backend.db.row_level_security import set_current_user
+from backend.rows.jobs import DuplicateCandidate
 from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.duplicate_matching import (
+    candidate_from_job_row,
     db_match_for_job,
     dismissed_duplicate_ids,
 )
-from backend.scoring.skip_reasons import REQ_CLOSED_ROW_FLAG
+from tests.job_rows import job_row
 
 _TAPCART_URL = "https://jobs.ashbyhq.com/tapcart/react-native"
 
 
-def _match(
-    known: list[dict],
+def _match(  # ai: claude-opus-5-5 | 2026-12-13
+    known: list[DuplicateCandidate],
     *,
     job_url: str = "https://example.com/new-posting",
     dismissed: list[int] | None = None,
@@ -55,17 +58,23 @@ def _match(
     )
 
 
-def _tapcart_row(**overrides: object) -> dict:
-    row: dict = {
+# ai: claude-opus-5-5 | 2026-12-13 -- a candidate row; is_req_closed defaults to the row's own
+# (direct) req-closed mark, as get_duplicate_candidates computes it
+def _tapcart_row(**overrides: Any) -> DuplicateCandidate:
+    is_req_closed = overrides.pop("is_req_closed", None)
+    fields: dict[str, Any] = {
         "id": 2665,
         "job_title": "Sr. React Native Engineer",
         "company": "Tapcart",
         "url": _TAPCART_URL,
         "job_queue_status": "pending_review",
         "skip_reason": None,
+        **overrides,
     }
-    row.update(overrides)
-    return row
+    row = job_row(**fields)
+    if is_req_closed is None:
+        return candidate_from_job_row(row)
+    return DuplicateCandidate.from_job_row(row, is_req_closed=is_req_closed)
 
 
 def test_open_job_still_fuzzy_matches() -> None:
@@ -121,7 +130,7 @@ def test_dismissed_match_is_not_reflagged_on_exact_url() -> None:
 
 
 def test_dismissed_duplicate_ids_parses_stored_json() -> None:
-    assert dismissed_duplicate_ids({"dismissed_duplicate_ids": "[2664, 2665]"}) == {
+    assert dismissed_duplicate_ids(job_row(dismissed_duplicate_ids="[2664, 2665]")) == {  # ai: claude-opus-5-5 | 2026-12-13
         2664,
         2665,
     }
@@ -131,10 +140,10 @@ def test_dismissed_duplicate_ids_tolerates_unset_and_corrupt_values() -> None:
     """Returns an empty set rather than raising, so callers can filter
     unconditionally on rows written before the column existed."""
     for stored in (None, "", "not json", '{"a": 1}', "[1, null, \"x\"]"):
-        result = dismissed_duplicate_ids({"dismissed_duplicate_ids": stored})
+        result = dismissed_duplicate_ids(job_row(dismissed_duplicate_ids=stored))  # ai: claude-opus-5-5 | 2026-12-13
         assert isinstance(result, set)
-    assert dismissed_duplicate_ids({}) == set()
-    assert dismissed_duplicate_ids({"dismissed_duplicate_ids": '[1, null, "x"]'}) == {1}
+    assert dismissed_duplicate_ids(job_row()) == set()
+    assert dismissed_duplicate_ids(job_row(dismissed_duplicate_ids='[1, null, "x"]')) == {1}
 
 
 # ── On-sheet shape: a 'req_closed' application_stages row, job keeps its status ─
@@ -142,7 +151,7 @@ def test_dismissed_duplicate_ids_tolerates_unset_and_corrupt_values() -> None:
 
 def test_on_sheet_req_closed_flag_excludes_fuzzy_match() -> None:
     """Sheet jobs record a closed req as a stage row, not on the jobs row, so the
-    row alone says 'applied'. get_all_ordered folds the stage into is_req_closed."""
+    row alone says 'applied'. get_duplicate_candidates folds the stage into is_req_closed."""
     row = _tapcart_row(job_queue_status="applied", is_req_closed=True)
     assert _match([row]) == (None, None, None, None, None)
 
@@ -177,7 +186,8 @@ def _new_job(title: str, **overrides: object) -> dict:
     return job
 
 
-def test_get_all_ordered_flags_both_req_closed_shapes(pg_dsn: str) -> None:
+# ai: claude-opus-5-5 | 2026-12-13 -- the flag is get_duplicate_candidates' (was get_all_ordered's)
+def test_get_duplicate_candidates_flags_both_req_closed_shapes(pg_dsn: str) -> None:
     conn = get_connection(pg_dsn)
     try:
         account = PostgresUserAccountRepository(conn).create_pending(
@@ -205,7 +215,7 @@ def test_get_all_ordered_flags_both_req_closed_shapes(pg_dsn: str) -> None:
         )
         conn.commit()
 
-        flags = {row["id"]: row["is_req_closed"] for row in jobs.get_all_ordered(user_id)}
+        flags = {row.id: row.is_req_closed for row in jobs.get_duplicate_candidates(user_id)}
         assert flags == {
             queue_closed: True,
             sheet_closed: True,
@@ -219,13 +229,14 @@ def test_get_all_ordered_flags_both_req_closed_shapes(pg_dsn: str) -> None:
 # ── A duplicate-of-a-closed-req row must itself read as closed ────────────────
 
 
-def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> None:
+# ai: claude-opus-5-5 | 2026-12-13 -- the flag is get_duplicate_candidates' (was get_all_ordered's)
+def test_get_duplicate_candidates_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> None:
     """Regression for job 3672: flagged possible_duplicate of 3266, which was
     only skipped as a *duplicate* of 2864 -- the actual req-closed original --
     so 3266 read as open and stayed a valid fuzzy-match target. A row whose
     duplicate_of_id chain (any number of hops) leads to a req-closed job must
-    also report is_req_closed=True, so DuplicateChecker.check (which relies on
-    this flag via is_req_closed_job_row) stops treating it as a live posting."""
+    also report is_req_closed=True, so DuplicateChecker.check (which skips rows
+    with this flag) stops treating it as a live posting."""
     conn = get_connection(pg_dsn)
     try:
         account = PostgresUserAccountRepository(conn).create_pending(
@@ -266,7 +277,7 @@ def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> Non
         unrelated = jobs.insert(user_id, _new_job("unrelated posting"))
         conn.commit()
 
-        flags = {row["id"]: row["is_req_closed"] for row in jobs.get_all_ordered(user_id)}
+        flags = {row.id: row.is_req_closed for row in jobs.get_duplicate_candidates(user_id)}
         assert flags == {
             original: True,
             duplicate_of_original: True,
@@ -277,12 +288,12 @@ def test_get_all_ordered_flags_duplicate_chain_of_req_closed(pg_dsn: str) -> Non
         conn.close()
 
 
-# ai: claude-opus-5-5 | 2026-12-08
+# ai: claude-opus-5-5 | 2026-12-13
 def test_get_duplicate_candidates_matches_get_all_ordered_without_text(pg_dsn: str) -> None:
     """The narrow read every import's save() now uses for duplicate checks: the
-    same rows, order, and is_req_closed flags as get_all_ordered (including the
-    duplicate-chain case), but only JobColumns.duplicate_candidate() -- never the
-    JD text that made the full read ~60 MB on a real account."""
+    same rows and order as get_all_ordered, the same values in the columns they
+    share, and is_req_closed (including the duplicate-chain case) -- but never
+    the JD text that made the full read ~60 MB on a real account."""
     conn = get_connection(pg_dsn)
     try:
         account = PostgresUserAccountRepository(conn).create_pending(
@@ -298,21 +309,21 @@ def test_get_duplicate_candidates_matches_get_all_ordered_without_text(pg_dsn: s
             _new_job("original posting", job_queue_status="applied", raw_jd_snippet="x" * 5000),
         )
         stages.insert(user_id, {"job_id": original, "status": "req_closed", "date": "2026-09-01"})
-        jobs.insert(
+        repost = jobs.insert(
             user_id,
             _new_job("repost", job_queue_status="skipped", skip_reason="duplicate", duplicate_of_id=original),
         )
-        jobs.insert(user_id, _new_job("unrelated posting", job_description="y" * 5000))
+        unrelated = jobs.insert(user_id, _new_job("unrelated posting", job_description="y" * 5000))
         conn.commit()
 
         full = jobs.get_all_ordered(user_id)
         narrow = jobs.get_duplicate_candidates(user_id)
 
-        assert [r["id"] for r in narrow] == [r["id"] for r in full]
-        assert [r[REQ_CLOSED_ROW_FLAG] for r in narrow] == [r[REQ_CLOSED_ROW_FLAG] for r in full]
-        expected_columns = {*JobColumns.duplicate_candidate(), REQ_CLOSED_ROW_FLAG}
+        assert [r.id for r in narrow] == [r.id for r in full]
+        assert {r.id: r.is_req_closed for r in narrow} == {original: True, repost: True, unrelated: False}
         for narrow_row, full_row in zip(narrow, full, strict=True):
-            assert set(narrow_row) == expected_columns
-            assert narrow_row == {c: full_row[c] for c in expected_columns}
+            assert narrow_row == DuplicateCandidate.from_job_row(
+                full_row, is_req_closed=narrow_row.is_req_closed
+            )
     finally:
         conn.close()

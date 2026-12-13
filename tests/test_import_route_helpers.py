@@ -35,6 +35,7 @@ from backend.scanning.import_repair import (  # ai: claude-fable-5 | 2026-07-17
     repair_existing_job_company,
     wttj_title_repair_updates,
 )
+from tests.job_rows import job_row
 
 _TEST_USER_ID = 1
 
@@ -54,7 +55,7 @@ def test_repairs_existing_job_with_unknown_company() -> None:
     repaired = repair_existing_job_company(
         _TEST_USER_ID,
         repo,
-        {"id": 42, "company": "Unknown Company"},
+        job_row(id=42, company="Unknown Company"),
         {"company": "Softrip"},
     )
 
@@ -70,7 +71,7 @@ def test_does_not_overwrite_fuzzy_matching_company_variant() -> None:
     repaired = repair_existing_job_company(
         _TEST_USER_ID,
         repo,
-        {"id": 42, "company": "Softrip Inc."},
+        job_row(id=42, company="Softrip Inc."),
         {"company": "Softrip"},
     )
 
@@ -87,7 +88,7 @@ def test_corrects_existing_job_with_wrong_company() -> None:
     repaired = repair_existing_job_company(
         _TEST_USER_ID,
         repo,
-        {"id": 4706, "company": "Installation Made Easy"},
+        job_row(id=4706, company="Installation Made Easy"),
         {"company": "NinjaOne"},
     )
 
@@ -131,7 +132,7 @@ def test_wttj_title_repair_replaces_salary_line_title() -> None:
     """Production regression: pre-2026-06-22 parser rows (e.g. job 1440) stored
     the digest email's salary line as the job title."""
     updates, problem = wttj_title_repair_updates(
-        {"id": 1440, "company": "Toast", "job_title": "Salary: $125-254K"},
+        job_row(id=1440, company="Toast", job_title="Salary: $125-254K"),
         _WTTJ_PAGE_HTML,
     )
     assert problem == ""
@@ -145,7 +146,7 @@ def test_wttj_title_repair_flags_company_mismatch_without_updating() -> None:
     attached one job's URL to another company's row. The row must be flagged,
     never overwritten with the other job's identity."""
     updates, problem = wttj_title_repair_updates(
-        {"id": 736, "company": "Docker", "job_title": "Staff Backend Engineer (Hub)"},
+        job_row(id=736, company="Docker", job_title="Staff Backend Engineer (Hub)"),
         _WTTJ_PAGE_HTML,
     )
     assert updates == {}
@@ -154,11 +155,7 @@ def test_wttj_title_repair_flags_company_mismatch_without_updating() -> None:
 
 def test_wttj_title_repair_keeps_healthy_title_with_different_phrasing() -> None:
     updates, problem = wttj_title_repair_updates(
-        {
-            "id": 1,
-            "company": "Toast",
-            "job_title": "Senior Fullstack Software Engineer",
-        },
+        job_row(id=1, company="Toast", job_title="Senior Fullstack Software Engineer"),
         _WTTJ_PAGE_HTML,
     )
     assert problem == ""
@@ -167,17 +164,13 @@ def test_wttj_title_repair_keeps_healthy_title_with_different_phrasing() -> None
 
 def test_wttj_title_repair_fills_missing_company_and_recases() -> None:
     updates, _ = wttj_title_repair_updates(
-        {"id": 2, "company": "", "job_title": "See all top matches"}, _WTTJ_PAGE_HTML
+        job_row(id=2, company="", job_title="See all top matches"), _WTTJ_PAGE_HTML
     )
     assert updates["company"] == "Toast"
     assert updates["job_title"].startswith("Senior Fullstack")
 
     recase_updates, recase_problem = wttj_title_repair_updates(
-        {
-            "id": 3,
-            "company": "toast",
-            "job_title": "Senior Fullstack Software Engineer",
-        },
+        job_row(id=3, company="toast", job_title="Senior Fullstack Software Engineer"),
         _WTTJ_PAGE_HTML,
     )
     assert recase_problem == ""
@@ -194,18 +187,14 @@ def test_wttj_title_repair_accepts_company_name_variant() -> None:
         "</script>"
     )
     updates, problem = wttj_title_repair_updates(
-        {
-            "id": 1989,
-            "company": "Virta",
-            "job_title": "Senior Software Engineer, Care Delivery",
-        },
+        job_row(id=1989, company="Virta", job_title="Senior Software Engineer, Care Delivery"),
         html,
     )
     assert problem == ""
     assert updates == {"company": "Virta Health"}
 
     prefix_updates, prefix_problem = wttj_title_repair_updates(
-        {"id": 5, "company": "Meta", "job_title": "Software Engineer"},
+        job_row(id=5, company="Meta", job_title="Software Engineer"),
         html.replace("Virta Health", "Metabase"),
     )
     assert prefix_updates == {}
@@ -214,7 +203,7 @@ def test_wttj_title_repair_accepts_company_name_variant() -> None:
 
 def test_wttj_title_repair_reports_missing_job_posting_data() -> None:
     updates, problem = wttj_title_repair_updates(
-        {"id": 4, "company": "Toast", "job_title": "Salary: $125-254K"},
+        job_row(id=4, company="Toast", job_title="Salary: $125-254K"),
         "<html><body>page without JSON-LD</body></html>",
     )
     assert updates == {}
@@ -239,7 +228,7 @@ def test_jobgether_repair_fills_placeholder_board_name_company() -> None:
     company="Jobgether" — the aggregator's own domain, mistaken for the
     employer's careers domain by a since-fixed URL fallback."""
     updates, problem = jobgether_company_repair_updates(
-        {"id": 5500, "company": "Jobgether", "job_title": "Staff Software Engineer"},
+        job_row(id=5500, company="Jobgether", job_title="Staff Software Engineer"),
         _JOBGETHER_PAGE_HTML,
     )
     assert problem == ""
@@ -248,7 +237,7 @@ def test_jobgether_repair_fills_placeholder_board_name_company() -> None:
 
 def test_jobgether_repair_fills_blank_company() -> None:
     updates, _ = jobgether_company_repair_updates(
-        {"id": 1, "company": "", "job_title": "Staff Software Engineer"},
+        job_row(id=1, company="", job_title="Staff Software Engineer"),
         _JOBGETHER_PAGE_HTML,
     )
     assert updates == {"company": "Addepar"}
@@ -258,7 +247,7 @@ def test_jobgether_repair_does_not_touch_already_corrected_company() -> None:
     """Job 5752 was manually corrected to "Instacart" — a repair pass must
     never churn a value the user has already fixed by hand."""
     updates, problem = jobgether_company_repair_updates(
-        {"id": 5752, "company": "Instacart", "job_title": "Staff Software Engineer"},
+        job_row(id=5752, company="Instacart", job_title="Staff Software Engineer"),
         _JOBGETHER_PAGE_HTML,
     )
     assert updates == {}
@@ -267,7 +256,7 @@ def test_jobgether_repair_does_not_touch_already_corrected_company() -> None:
 
 def test_jobgether_repair_reports_missing_job_posting_data() -> None:
     updates, problem = jobgether_company_repair_updates(
-        {"id": 2, "company": "Jobgether", "job_title": "X"},
+        job_row(id=2, company="Jobgether", job_title="X"),
         "<html><body>listing has expired</body></html>",
     )
     assert updates == {}

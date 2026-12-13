@@ -30,6 +30,7 @@ import backend.scoring.jd_enrichment as jd_enrichment
 import config
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
+from backend.rows.jobs import JobRow
 from routes import emails
 from routes import jobs as jobs_route
 from tests.db_roles import runtime_database_url
@@ -163,7 +164,7 @@ def _insert_job(pg_dsn: str, user_id: int, **fields: object) -> int:
     return job_id
 
 
-def _jobs_and_queue(pg_dsn: str, user_id: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _jobs_and_queue(pg_dsn: str, user_id: int) -> tuple[list[JobRow], list[dict[str, Any]]]:  # ai: claude-opus-5-5 | 2026-12-13
     repos = open_repositories(pg_dsn)
     try:
         cur = repos["conn"].cursor()
@@ -208,7 +209,7 @@ def test_email_rescan_queues_a_capture_for_a_recovered_url_with_a_tracking_link_
 
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
     [job] = jobs
-    assert (job["id"], job["url"], job["import_warnings"]) == (job_id, _POSTING_URL, _TRACKING_WARNINGS)
+    assert (job.id, job.url, job.import_warnings) == (job_id, _POSTING_URL, _TRACKING_WARNINGS)
     assert queue == [
         {
             "url": _POSTING_URL, "site_name": "Wellfound", "status": "pending",
@@ -235,7 +236,7 @@ def test_email_rescan_leaves_the_emails_own_skipped_row_alone_instead_of_re_addi
         assert "1 already tracked" in result["message"]
 
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
-    assert [(job["id"], job["job_queue_status"], job["url"]) for job in jobs] == [(skipped_id, "skipped", "")]
+    assert [(job.id, job.job_queue_status, job.url) for job in jobs] == [(skipped_id, "skipped", "")]
     assert queue == []
 
 
@@ -281,8 +282,8 @@ def test_email_rescan_fetches_the_real_jd_instead_of_scoring_the_thin_email_snip
 
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
     [job] = jobs
-    assert job["job_description"] == _FetchesJd.text
-    assert job["fit_score"] == 80
+    assert job.job_description == _FetchesJd.text
+    assert job.fit_score == 80
     assert queue == []
     assert "1 updated" in result["message"]
 
@@ -304,7 +305,7 @@ def test_broken_import_rescan_queues_a_capture_for_a_recovered_url(
     assert state["error"] is None
     assert [j["id"] for j in state["jd_queued"]] == [job_id]
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
-    assert [job["url"] for job in jobs] == [_POSTING_URL]
+    assert [job.url for job in jobs] == [_POSTING_URL]
     assert [(q["url"], q["origin"], q["origin_detail"]) for q in queue] == [
         (_POSTING_URL, "import_repair", f"Job #{job_id}")
     ]
@@ -329,9 +330,9 @@ def test_broken_import_rescan_saves_a_fetched_jd_as_the_description(
     assert state["jd_queued"] == []
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
     [job] = jobs
-    assert job["job_description"] == _FetchesJd.text
-    assert "jd_body_is_tracking_link" not in str(job["import_warnings"] or "")
-    assert job["fit_score"] == 80
+    assert job.job_description == _FetchesJd.text
+    assert "jd_body_is_tracking_link" not in str(job.import_warnings or "")
+    assert job.fit_score == 80
     assert queue == []
 
 

@@ -97,9 +97,9 @@ def test_postgres_backend_initializes_and_supports_repositories(pg_dsn: str) -> 
         conn.commit()
 
         assert settings.get(user_id, "cover_letter_folder") == "C:/letters"
-        assert jobs.get_by_id(user_id, job_id)["company"] == "Acme"
+        assert jobs.get_by_id(user_id, job_id).company == "Acme"
         assert (
-            jobs.get_by_url(user_id, "https://example.com/jobs/1")["job_title"]
+            jobs.get_by_url(user_id, "https://example.com/jobs/1").job_title
             == "Senior Engineer"
         )
         assert career_sites.get_by_id(user_id, source_id)["collection_mode"] == "automatic"
@@ -140,7 +140,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
         repos["conn"].commit()
 
         stored = repos["jobs"].get_by_id(user_id, job_id)
-        assert stored["linkedin_ai_insight"] == (
+        assert stored.linkedin_ai_insight == (
             "You'd be a top applicant, based on your skills, experience, and chances of hearing back"
         )
 
@@ -157,7 +157,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
             },
         )
         repos["conn"].commit()
-        assert repos["jobs"].get_by_id(user_id, other_job_id)["linkedin_ai_insight"] is None
+        assert repos["jobs"].get_by_id(user_id, other_job_id).linkedin_ai_insight is None
     finally:
         repos["conn"].close()
 
@@ -193,8 +193,8 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
         repos["conn"].commit()
 
         stored = repos["jobs"].get_by_id(user_id, job_id)
-        assert stored["date_posted"] == "2026-11-20"
-        assert stored["found_at"].startswith("2026-11-28")
+        assert stored.date_posted == "2026-11-20"
+        assert stored.found_at == datetime(2026, 11, 28, 12, tzinfo=UTC)  # ai: claude-opus-5-5 | 2026-12-13
 
         other_job_id = repos["jobs"].insert(
             user_id,
@@ -209,7 +209,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
             },
         )
         repos["conn"].commit()
-        assert repos["jobs"].get_by_id(user_id, other_job_id)["date_posted"] is None
+        assert repos["jobs"].get_by_id(user_id, other_job_id).date_posted is None
     finally:
         repos["conn"].close()
 
@@ -244,11 +244,11 @@ def test_jobs_found_at_is_stamped_by_the_database_on_insert(pg_dsn: str) -> None
         repos["conn"].commit()
 
         stored = repos["jobs"].get_by_id(user_id, job_id)
-        found_at = datetime.fromisoformat(stored["found_at"])
+        found_at = stored.found_at  # ai: claude-opus-5-5 | 2026-12-13 -- a datetime on JobRow
         assert found_at.utcoffset() is not None
         assert before - timedelta(seconds=5) <= found_at <= datetime.now(UTC) + timedelta(seconds=5)
-        assert stored["found_at_has_time"] is True
-        assert "date_found" not in stored
+        assert stored.found_at_has_time is True
+        assert "date_found" not in stored.to_json()
         assert "found_at" in JobColumns.display_summary()
         assert "found_at" in JobColumns.history_summary()
     finally:
@@ -353,7 +353,7 @@ def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None
         )
         repos["conn"].commit()
 
-        assert repos["jobs"].get_by_id(user_id, job_id)["company"] == "Widget Co"
+        assert repos["jobs"].get_by_id(user_id, job_id).company == "Widget Co"
         assert [
             site["id"] for site in repos["career_sites"].get_due_recapture(user_id)
         ] == [source_id]
@@ -659,7 +659,7 @@ def test_update_if_status_not_in_rejects_when_status_is_excluded(pg_dsn: str) ->
         repos["conn"].commit()
 
         assert blocked is None
-        assert repos["jobs"].get_by_id(user_id, job_id)["job_queue_status"] == "applied"
+        assert repos["jobs"].get_by_id(user_id, job_id).job_queue_status == "applied"
 
         # A job NOT in the excluded set is updated normally, and the row
         # comes back directly from RETURNING * -- no second SELECT needed.
@@ -669,8 +669,8 @@ def test_update_if_status_not_in_rejects_when_status_is_excluded(pg_dsn: str) ->
         repos["conn"].commit()
 
         assert allowed is not None
-        assert allowed["job_queue_status"] == "triage"
-        assert allowed["fit_score"] == 40
+        assert allowed.job_queue_status == "triage"
+        assert allowed.fit_score == 40
     finally:
         repos["conn"].close()
 
@@ -1667,7 +1667,7 @@ def test_migrate_renames_jobs_status_to_job_queue_status(pg_dsn: str) -> None:
         cur.execute("SELECT conname FROM pg_constraint WHERE conname LIKE 'jobs_%%status_fkey'")
         assert [row["conname"] for row in cur.fetchall()] == ["jobs_job_queue_status_fkey"]
         set_current_user(cur, user_id)
-        assert PostgresJobRepository(conn).get_by_id(user_id, job_id)["job_queue_status"] == "triage"
+        assert PostgresJobRepository(conn).get_by_id(user_id, job_id).job_queue_status == "triage"
     finally:
         conn.rollback()
         conn.close()

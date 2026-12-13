@@ -144,8 +144,8 @@ def test_get_by_statuses_still_returns_full_rows_for_non_display_callers(pg_dsn:
 
         rows = repo.get_by_statuses(user_id, ["triage"])
 
-        assert rows[0]["job_description"] == "Full JD text"
-        assert "has_description" not in rows[0]
+        assert rows[0].job_description == "Full JD text"
+        assert "has_description" not in rows[0].to_json()  # ai: claude-opus-5-5 | 2026-12-13
     finally:
         conn.close()
 

@@ -35,8 +35,11 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.scoring.duplicate_matching import candidate_from_job_row
 from backend.scoring.job_validator import SCORING_FAILED_WARNING
 from routes.fit import fit_bp, run_re_evaluate_task
+from tests.job_rows import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:
@@ -80,11 +83,11 @@ class FakeJobsRepo:
             "job_queue_status": "possible_duplicate",
         }
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _FAKE_USER_ID
         if job_id != self.row["id"]:
             return None
-        return dict(self.row)
+        return job_row(**self.row)
 
     def update(self, user_id: int, job_id: int, fields: dict[str, Any]) -> None:
         assert user_id == _FAKE_USER_ID
@@ -98,13 +101,13 @@ class FakeJobsRepo:
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: object,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         assert user_id == _FAKE_USER_ID
         assert job_id == self.row["id"]
         if self.row["job_queue_status"] in excluded_statuses:
             return None
         self.row.update(fields)
-        return dict(self.row)
+        return job_row(**self.row)
 
     def get_not_a_fit_with_feedback(self, user_id: int) -> list[dict[str, Any]]:
         assert user_id == _FAKE_USER_ID
@@ -457,22 +460,22 @@ class FakeReEvaluateJobsRepo:
         self.jobs_by_id: dict[int, dict[str, Any]] = {j["id"]: dict(j) for j in jobs}
         self.updates_by_id: dict[int, dict[str, Any]] = {}
 
-    def get_by_statuses(self, user_id: int, statuses: list[str]) -> list[dict[str, Any]]:
+    def get_by_statuses(self, user_id: int, statuses: list[str]) -> list[JobRow]:
         assert user_id == _FAKE_USER_ID
-        return [dict(j) for j in self.jobs_by_id.values() if j["job_queue_status"] in statuses]
+        return [job_row(**j) for j in self.jobs_by_id.values() if j["job_queue_status"] in statuses]
 
-    def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all_ordered(self, user_id: int) -> list[JobRow]:
         assert user_id == _FAKE_USER_ID
-        return [dict(j) for j in self.jobs_by_id.values()]
+        return [job_row(**j) for j in self.jobs_by_id.values()]
 
     # ai: claude-opus-5-5 | 2026-12-08 -- the duplicate-check read the routes use now
-    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]:
-        return self.get_all_ordered(user_id)
+    def get_duplicate_candidates(self, user_id: int) -> list[DuplicateCandidate]:
+        return [candidate_from_job_row(row) for row in self.get_all_ordered(user_id)]
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _FAKE_USER_ID
         job = self.jobs_by_id.get(job_id)
-        return dict(job) if job is not None else None
+        return job_row(**job) if job is not None else None
 
     def get_not_a_fit_with_feedback(self, user_id: int) -> list[dict[str, Any]]:
         assert user_id == _FAKE_USER_ID
@@ -490,14 +493,14 @@ class FakeReEvaluateJobsRepo:
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: object,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         assert user_id == _FAKE_USER_ID
         job = self.jobs_by_id.get(job_id)
         if job is None or job["job_queue_status"] in excluded_statuses:
             return None
         job.update(fields)
         self.updates_by_id[job_id] = fields
-        return dict(job)
+        return job_row(**job)
 
 
 # ai: claude-sonnet-5 | 2026-10-01
@@ -576,7 +579,7 @@ class FakeReEvaluateJobsRepoWithRace(FakeReEvaluateJobsRepo):
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: object,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         if job_id == self._race_job_id and job_id in self.jobs_by_id:
             # Mutate the backing row itself (not a returned copy) so the
             # "concurrent apply" is visible both to this call's return value

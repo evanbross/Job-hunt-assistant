@@ -26,6 +26,7 @@ from backend.db import (
     Repositories,
 )
 from backend.db.job_columns import JobColumns
+from backend.rows.jobs import JobRow
 from backend.scanning.career_site_scanner import CareerSiteScanner
 from backend.scoring.fit_scorer import FitScorer, ScoringInputs
 from backend.scoring.jd_limits import RAW_JD_SNIPPET_MAX_CHARS
@@ -49,7 +50,7 @@ _ENRICH_ADVANTAGE_CHARS = 300
 
 
 # ai: claude-sonnet-5 | 2026-08-12
-def job_description_text(job: dict[str, Any]) -> str:
+def job_description_text(job: JobRow) -> str:  # ai: claude-opus-5-5 | 2026-12-13
     """Return the best available JD text for *job*.
 
     job_description holds the enriched/full text when a re-scan has found one;
@@ -57,12 +58,12 @@ def job_description_text(job: dict[str, Any]) -> str:
     job_description when present, else fall back to the snippet.
     """
     return str(
-        job.get(JobColumns.JOB_DESCRIPTION) or job.get(JobColumns.RAW_JD_SNIPPET) or ""
+        job.job_description or job.raw_jd_snippet or ""
     ).strip()
 
 
 # ai: claude-sonnet-5 | 2026-08-12
-def scoring_text_for_job(job: dict[str, Any]) -> str:
+def scoring_text_for_job(job: JobRow) -> str:  # ai: claude-opus-5-5 | 2026-12-13
     """Return the text to feed the fit scorer for *job*.
 
     Prefers the enriched job_description when present (it's the fullest
@@ -71,20 +72,12 @@ def scoring_text_for_job(job: dict[str, Any]) -> str:
     jobs, a synthetic description otherwise), since that label alone
     carries useful title/context signal the scorer shouldn't lose.
     """
-    description = job.get(JobColumns.JOB_DESCRIPTION)
-    if description:
-        return str(description)
-    return "\n".join(
-        part
-        for part in [
-            job.get(JobColumns.CAPTURE_LABEL, ""),
-            job.get(JobColumns.RAW_JD_SNIPPET, ""),
-        ]
-        if part
-    )
+    if job.job_description:
+        return job.job_description
+    return "\n".join(part for part in [job.capture_label, job.raw_jd_snippet] if part)
 
 
-def is_richer_description(incoming_text: str, existing_job: dict[str, Any]) -> bool:
+def is_richer_description(incoming_text: str, existing_job: JobRow) -> bool:  # ai: claude-opus-5-5 | 2026-12-13
     """Return True if incoming_text is substantially richer than the stored description."""
     if len(incoming_text) < _ENRICH_MIN_CHARS:
         return False
@@ -94,7 +87,7 @@ def is_richer_description(incoming_text: str, existing_job: dict[str, Any]) -> b
 
 # ai: claude-opus-5-5 | 2026-10-13
 def unenriched_skip_reason(
-    incoming_len: int, existing_job: dict[str, Any]
+    incoming_len: int, existing_job: JobRow  # ai: claude-opus-5-5 | 2026-12-13
 ) -> tuple[str, bool]:
     """Explain why a re-captured existing job's description wasn't updated.
 
@@ -153,21 +146,21 @@ class DescriptionRescore:
 
 # ai: claude-opus-5-5 | 2026-11-19 -- replaces enrich_job_description(); no DB access
 def rescore_description(
-    user_id: int, job: dict[str, Any], description: str, inputs: ScoringInputs
+    user_id: int, job: JobRow, description: str, inputs: ScoringInputs  # ai: claude-opus-5-5 | 2026-12-13
 ) -> DescriptionRescore:
     """Score *description* for *job* (an AI call; hold no connection across it).
 
     A scoring failure still yields the description fields, as before, so the
     richer text is kept even when the score couldn't be refreshed.
     """
-    job_id = int(job["id"])
+    job_id = job.id
     # ai: claude-opus-5-5 | 2026-11-13 -- description/warning fields now shared
     # with refresh_job_description_from_url via description_fields.
     update_fields = description_fields(job, description)
     try:
         result = FitScorer(user_id).score(
-            job_title=str(job.get("job_title") or ""),
-            company=str(job.get("company") or ""),
+            job_title=str(job.job_title or ""),
+            company=str(job.company or ""),
             email_body=description,
             resume_text=inputs.resume_text,
             penalty_rules=inputs.penalty_rules,
@@ -194,7 +187,7 @@ def rescore_description(
         },
         # ai: claude-opus-5-5 | 2026-11-13 -- was its own {"skipped", "applied"}
         # copy, which let enrichment pull a possible_duplicate out of review.
-        new_status=status_after_rescore(str(job.get("job_queue_status") or ""), score),
+        new_status=status_after_rescore(str(job.job_queue_status or ""), score),
     )
 
 
@@ -215,14 +208,14 @@ def status_after_rescore(current_status: str, score: int) -> str | None:
 
 
 # ai: claude-opus-5-5 | 2026-11-13
-def description_fields(job: dict[str, Any], description: str) -> dict[str, Any]:
+def description_fields(job: JobRow, description: str) -> dict[str, Any]:  # ai: claude-opus-5-5 | 2026-12-13
     """Columns to write when *description* becomes the job's JD. A real
     description resolves the tracking-link warning; other warnings stay."""
     return {
         JobColumns.JOB_DESCRIPTION: description,
         JobColumns.RAW_JD_SNIPPET: description[:RAW_JD_SNIPPET_MAX_CHARS],
         JobColumns.IMPORT_WARNINGS: remove_import_warning(
-            job.get(JobColumns.IMPORT_WARNINGS), TRACKING_LINK_JD_WARNING
+            job.import_warnings, TRACKING_LINK_JD_WARNING
         ),
     }
 
@@ -232,7 +225,7 @@ def description_fields(job: dict[str, Any], description: str) -> dict[str, Any]:
 def queue_tracking_link_jd_capture(
     repos: Repositories,
     user_id: int,
-    job: dict[str, Any],
+    job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
     *,
     origin: CaptureQueueOrigin,
     origin_detail: str,
@@ -246,14 +239,14 @@ def queue_tracking_link_jd_capture(
     no tracking-link warning, no http(s) URL to capture, or is skipped (nobody
     reads a skipped job's JD, and each capture opens a browser tab).
     """
-    if str(job.get("job_queue_status") or "") == "skipped":
+    if str(job.job_queue_status or "") == "skipped":
         return False
-    if not has_import_warning(job.get(JobColumns.IMPORT_WARNINGS), TRACKING_LINK_JD_WARNING):
+    if not has_import_warning(job.import_warnings, TRACKING_LINK_JD_WARNING):
         return False
-    capture_url = str(job.get("url") or "").strip()
+    capture_url = str(job.url or "").strip()
     if not capture_url.lower().startswith(("http://", "https://")):
         return False
-    site_name = str(job.get("source") or "").strip() or urlparse(capture_url).netloc
+    site_name = str(job.source or "").strip() or urlparse(capture_url).netloc
     repos["browser_capture_queue"].enqueue(
         user_id, capture_url, site_name, origin=origin, origin_detail=origin_detail
     )
@@ -305,7 +298,7 @@ def fetch_jd_from_url(source: str, url: str, existing_text: str = "") -> str:
 # refresh_job_from_url route so scripts can reuse it. The route only wrote
 # raw_jd_snippet, so a stale job_description (which every reader prefers) kept
 # winning over the fresh fetch; this writes both via description_fields.
-def refresh_job_description_from_url(user_id: int, job_id: int) -> dict[str, Any] | None:
+def refresh_job_description_from_url(user_id: int, job_id: int) -> JobRow | None:  # ai: claude-opus-5-5 | 2026-12-13
     """Re-fetch a job's JD from its stored URL, re-score it, and save both.
 
     Returns the updated job, or None when the fetch yielded too little text to
@@ -318,13 +311,13 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> dict[str, Any
         job = repos["jobs"].get_by_id(user_id, job_id)
         if not job:
             raise JobNotFoundError(f"Job {job_id} not found")
-        url = str(job.get("url") or "").strip()
+        url = str(job.url or "").strip()
         if not url:
             raise JobHasNoUrlError(f"Job {job_id} has no URL")
         inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
 
     t0 = time.monotonic()
-    new_text = fetch_jd_from_url(str(job.get("source") or ""), url, job_description_text(job))
+    new_text = fetch_jd_from_url(str(job.source or ""), url, job_description_text(job))
     logger.info(
         "refresh_job_description_from_url: job %d fetched %d chars in %.1fs",
         job_id,
@@ -335,8 +328,8 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> dict[str, Any
         return None
 
     score_result = FitScorer(user_id).score(
-        job_title=str(job.get("job_title") or ""),
-        company=str(job.get("company") or ""),
+        job_title=str(job.job_title or ""),
+        company=str(job.company or ""),
         email_body=new_text,
         resume_text=inputs.resume_text,
         penalty_rules=inputs.penalty_rules,
@@ -368,7 +361,7 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> dict[str, Any
                 JobColumns.CERTAINTY_REASON: None,
             },
         )
-        new_status = status_after_rescore(str(job.get("job_queue_status") or ""), fit_score)
+        new_status = status_after_rescore(str(job.job_queue_status or ""), fit_score)
         if new_status is not None:
             repos["jobs"].update_if_status_not_in(
                 user_id, job_id, {"job_queue_status": new_status}, _RESCORE_KEEPS_STATUS
@@ -399,8 +392,8 @@ def rescore_active_queue_jobs(user_id: int) -> dict[str, int]:
             # ignoring any enriched job_description; now matches re_evaluate_job_fit.
             scoring_text = scoring_text_for_job(job)
             result = scorer.score(
-                job_title=job.get("job_title", ""),
-                company=job.get("company", ""),
+                job_title=job.job_title or "",  # ai: claude-opus-5-5 | 2026-12-13
+                company=job.company or "",
                 email_body=scoring_text,
                 resume_text=inputs.resume_text,
                 penalty_rules=inputs.penalty_rules,
@@ -411,7 +404,7 @@ def rescore_active_queue_jobs(user_id: int) -> dict[str, int]:
             with get_repos(user_id) as repos:
                 repos["jobs"].update(
                     user_id,
-                    job["id"],
+                    job.id,
                     {
                         "fit_score": result["score"],
                         "fit_reasoning": result["reasoning"],
@@ -420,7 +413,7 @@ def rescore_active_queue_jobs(user_id: int) -> dict[str, int]:
                         JobColumns.INDUSTRY_SUMMARY: result["industry_summary"],
                         # ai: claude-sonnet-5 | 2026-09-21
                         "import_warnings": remove_import_warning(
-                            job.get("import_warnings"), SCORING_FAILED_WARNING
+                            job.import_warnings, SCORING_FAILED_WARNING
                         ),
                     },
                 )
@@ -429,7 +422,7 @@ def rescore_active_queue_jobs(user_id: int) -> dict[str, int]:
         except Exception as exc:
             logger.warning(
                 "Queue re-score failed for job %s: %s",
-                job.get("id"),
+                job.id,
                 exc,
                 exc_info=True,
             )

@@ -31,14 +31,14 @@ Matching strategy:
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TypedDict
+from typing import Protocol, TypedDict
 
 from rapidfuzz import fuzz
 
 from backend.scoring.posting_identity import are_distinct_postings
-from backend.scoring.skip_reasons import is_req_closed_job_row
 
 # Regex substitutions applied after lowercasing.
 # Order matters — apply more specific / longer patterns first.
@@ -175,6 +175,39 @@ _ROMAN_NUMERAL_LEVELS: dict[str, str] = {"i": "1", "ii": "2", "iii": "3", "iv": 
 _FLEX_PREFIX_RE: re.Pattern[str] = re.compile(r"^\s*flex\b", re.IGNORECASE)
 
 
+# ai: claude-opus-5-5 | 2026-12-13
+class DuplicateTarget(Protocol):
+    """What the duplicate checks read from a job they compare against: a stored
+    row (backend/rows/jobs.py's DuplicateCandidate) or an UninsertedJob."""
+
+    @property
+    def id(self) -> int | None: ...
+    @property
+    def company(self) -> str | None: ...
+    @property
+    def job_title(self) -> str | None: ...
+    @property
+    def url(self) -> str | None: ...
+    @property
+    def job_queue_status(self) -> str: ...
+    @property
+    def is_req_closed(self) -> bool: ...
+
+
+# ai: claude-opus-5-5 | 2026-12-13
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UninsertedJob:
+    """A job a scan has accepted but not inserted yet, so its later listings
+    can match it. It has no id until the insert, and a new job isn't closed."""
+
+    company: str | None
+    job_title: str | None
+    url: str | None
+    job_queue_status: str
+    id: None = None
+    is_req_closed: bool = False
+
+
 class DuplicateMatch(TypedDict):
     sheet_company: str
     sheet_title: str
@@ -183,7 +216,7 @@ class DuplicateMatch(TypedDict):
     # ai: claude-opus-5-5 | 2026-10-29 -- the matched sheet_jobs row itself, so
     # callers needn't re-find it by company+title, which can land on a
     # different same-titled row (several CVS openings share a title).
-    row: dict
+    row: DuplicateTarget  # ai: claude-opus-5-5 | 2026-12-13
 
 
 def _split_camel_case(text: str) -> str:
@@ -377,7 +410,7 @@ class DuplicateChecker:
         job_title: str,
         company: str,
         job_url: str,
-        sheet_jobs: list[dict],
+        sheet_jobs: Sequence[DuplicateTarget],  # ai: claude-opus-5-5 | 2026-12-13
     ) -> DuplicateMatch | None:
         """
         Returns the best-matching sheet row as a DuplicateMatch, or None if no
@@ -385,8 +418,7 @@ class DuplicateChecker:
 
         job_url: the checked job's URL ("" when it has none). Required so no
         caller can skip the distinct-posting rule below.
-        sheet_jobs: list of dicts with at least 'company' and 'job_title' keys
-        ('url' and 'id' when known).
+        sheet_jobs: the jobs to compare against (get_duplicate_candidates' rows).
         """
         own = _TitleFeatures.of(job_title)
         best: DuplicateMatch | None = None
@@ -398,12 +430,12 @@ class DuplicateChecker:
             # company is a fresh opening, not a duplicate of it. Enforced here, the
             # one place every fuzzy caller funnels through, so no call site can
             # forget it.
-            if is_req_closed_job_row(row):
+            if row.is_req_closed:  # ai: claude-opus-5-5 | 2026-12-13
                 continue
             # ai: claude-opus-5-5 | 2026-10-29
             # Different job IDs on the same site are separate openings, however
             # alike their titles (CVS lists several same-titled requisitions).
-            if are_distinct_postings(job_url, row.get("url") or ""):
+            if are_distinct_postings(job_url, row.url or ""):  # ai: claude-opus-5-5 | 2026-12-13
                 continue
             match = _match_row(own, company, row)
             if match is None:
@@ -416,7 +448,7 @@ class DuplicateChecker:
         return best
 
     # ai: claude-opus-5-5 | 2026-11-13
-    def match_pair(self, job_title: str, company: str, row: dict) -> DuplicateMatch | None:
+    def match_pair(self, job_title: str, company: str, row: DuplicateTarget) -> DuplicateMatch | None:  # ai: claude-opus-5-5 | 2026-12-13
         """Whether one job's company and title match *row*'s, by the same
         company rules and title gates as check() -- without check()'s
         closed-req and distinct-posting filters, which decide whether a match
@@ -451,9 +483,9 @@ class _TitleFeatures:
 
 
 # ai: claude-opus-5-5 | 2026-11-13 -- body moved unchanged out of check()'s loop
-def _match_row(own: _TitleFeatures, company: str, row: dict) -> DuplicateMatch | None:
-    sheet_company_raw = row.get("company") or ""
-    sheet_title_raw = row.get("job_title") or ""
+def _match_row(own: _TitleFeatures, company: str, row: DuplicateTarget) -> DuplicateMatch | None:  # ai: claude-opus-5-5 | 2026-12-13
+    sheet_company_raw = row.company or ""
+    sheet_title_raw = row.job_title or ""
     if not sheet_company_raw and not sheet_title_raw:
         return None
 

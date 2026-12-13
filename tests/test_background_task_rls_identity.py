@@ -386,7 +386,7 @@ def test_rescan_candidates_leave_out_a_job_whose_latest_stage_is_decisive(two_us
 
         candidates = jobs_route._rescan_import_candidates(user_id, repos)
 
-    assert [job["id"] for job in candidates] == [interviewing]
+    assert [job.id for job in candidates] == [interviewing]
 
 
 # ─── _run_rescan_broken_imports (routes/jobs.py) ─────────────────────────────

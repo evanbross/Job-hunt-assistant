@@ -31,6 +31,7 @@ from backend.db.row_level_security import set_current_user
 from backend.scoring.company_matching import normalize_company_name
 from backend.user_events import UserEventTopic
 from tests.conftest import RecordingUserEvents
+from tests.job_rows import job_row
 
 _FUTURE = "2099-01-01"
 
@@ -123,7 +124,7 @@ def test_a_rolled_back_jobs_write_never_signals(
         lambda repo, user_id, job_id: repo.update_certainty_if_identity_unchanged(
             user_id,
             job_id,
-            {"company": "", "job_title": "Engineer", "url": None},
+            job_row(company="", job_title="Engineer", url=None),  # ai: claude-opus-5-5 | 2026-12-13
             {"certainty_level": "high", "certainty_score": 90, "certainty_reason": "ok"},
         ),
         lambda repo, user_id, job_id: repo.delete(user_id, job_id),
@@ -169,7 +170,7 @@ def test_a_guarded_write_that_did_not_apply_changes_nothing_and_does_not_signal(
     conn.commit()
     assert _jobs_signals(isolated_user_events, user_id) == before
     job = repo.get_by_id(user_id, job_id)
-    assert (job["fit_score"], job["company"]) == (70, "Acme")
+    assert (job.fit_score, job.company) == (70, "Acme")
 
 
 # ai: claude-opus-5-5 | 2026-12-11
@@ -181,7 +182,7 @@ def test_an_empty_exclusion_list_leaves_the_write_unguarded(
 
     updated = repo.update_if_status_not_in(user_id, job_id, {"fit_score": 42}, [])
 
-    assert updated is not None and updated["fit_score"] == 42
+    assert updated is not None and updated.fit_score == 42
 
 
 # ai: claude-opus-5-5 | 2026-12-11 -- the shared field preparation still derives company_normalized
@@ -194,7 +195,7 @@ def test_a_guarded_write_keeps_company_normalized_in_sync(
     updated = repo.update_if_status_in(user_id, job_id, {"company": "Initech, Inc."}, ["pending_review"])
 
     assert updated is not None
-    assert updated["company_normalized"] == normalize_company_name("Initech, Inc.")  # no aliases for this user
+    assert updated.company_normalized == normalize_company_name("Initech, Inc.")  # no aliases for this user
     with pytest.raises(ValueError, match="unknown columns"):
         repo.update_if_status_in(user_id, job_id, {"no_such_column": 1}, ["pending_review"])
 

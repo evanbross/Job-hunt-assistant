@@ -33,8 +33,9 @@ import json
 import logging
 import socket  # ai: claude-fable-5 | 2026-07-17
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.error import HTTPError as UrllibHTTPError  # ai: claude-fable-5 | 2026-07-17
 from urllib.error import URLError  # ai: claude-fable-5 | 2026-07-17
 from urllib.parse import urlparse
@@ -101,6 +102,7 @@ from backend.email.email_parser import (
 )
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.job_queue_company_summary import attach_company_summaries
+from backend.rows.jobs import JobRow
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
 from backend.scanning.career_site_scanner import CareerSiteScanner
 from backend.scanning.closed_req_scan_helpers import (
@@ -115,6 +117,7 @@ from backend.scanning.job_sightings import record_sighting_from_job_data
 from backend.scanning.manual_job_ingest_service import ManualJobIngestService
 from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.duplicate_matching import (
+    candidate_from_job_row,
     db_match_for_job,
     dismissed_duplicate_ids,
     is_near_certain_duplicate,
@@ -577,7 +580,7 @@ def clear_unreachable_job(job_id: int) -> ResponseReturnValue:
         repos["jobs"].update(user_id, job_id, {"unreachable_since": None})
         updated_job = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-5 | 2026-11-30
@@ -588,7 +591,11 @@ def clear_unreachable_job(job_id: int) -> ResponseReturnValue:
 # 4111 showed stale jobs.job_queue_status "Applied" via GET /jobs/<id>, "Rejected" via
 # effective_application_status elsewhere) despite wanting the exact same
 # derived field. Mutates each job dict in place; also returns it for chaining.
-def _attach_stage_history(repos: Repositories, user_id: int, jobs: list[dict]) -> list[dict]:
+# ai: claude-opus-5-5 | 2026-12-13 -- takes response dicts (JobRow.to_json() or a
+# narrowed query's rows), since it adds response-only keys.
+def _attach_stage_history(
+    repos: Repositories, user_id: int, jobs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
     stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in jobs])
     for job in jobs:
         job["stages"] = stages_by_job[job["id"]]
@@ -689,8 +696,8 @@ def get_job(job_id: int) -> ResponseReturnValue:
         job = repos["jobs"].get_by_id(user_id, job_id)
         if job is None:
             return jsonify({"error": "Job not found"}), 404
-        _attach_stage_history(repos, user_id, [job])
-    return jsonify(job)
+        job_json = _attach_stage_history(repos, user_id, [job.to_json()])[0]  # ai: claude-opus-5-5 | 2026-12-13
+    return jsonify(job_json)
 
 
 @jobs_bp.route("/jobs/manual", methods=["POST"])
@@ -720,7 +727,7 @@ def create_manual_job() -> ResponseReturnValue:
             # ai: claude-opus-5-5 | 2026-11-15
             if result.already_tracked and result.capture is not None:
                 record_sighting_from_job_data(
-                    repos, user_id, int(result.job["id"]), result.capture, SightingChannel.MANUAL
+                    repos, user_id, result.job.id, result.capture, SightingChannel.MANUAL
                 )
             repos["conn"].commit()
     except ValueError as exc:
@@ -740,7 +747,7 @@ def create_manual_job() -> ResponseReturnValue:
         return (
             jsonify(
                 {
-                    "job": existing_job,
+                    "job": existing_job.to_json(),  # ai: claude-opus-5-5 | 2026-12-13
                     "parsed_job_count": 1,
                     "duplicate": True,
                     "already_tracked": True,  # ai: claude-opus-5-5 | 2026-11-15
@@ -760,7 +767,7 @@ def create_manual_job() -> ResponseReturnValue:
         return (
             jsonify(
                 {
-                    "job": result.job,
+                    "job": result.job.to_json(),  # ai: claude-opus-5-5 | 2026-12-13
                     "parsed_job_count": result.parsed_job_count,
                     "duplicate": True,
                     "already_tracked": True,
@@ -769,7 +776,7 @@ def create_manual_job() -> ResponseReturnValue:
             200,
         )
     return (
-        jsonify({"job": result.job, "parsed_job_count": result.parsed_job_count}),
+        jsonify({"job": result.job.to_json(), "parsed_job_count": result.parsed_job_count}),  # ai: claude-opus-5-5 | 2026-12-13
         201,
     )
 
@@ -790,7 +797,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             if not job:
                 return jsonify({"error": "Job not found"}), 404
 
-            old_status = job["job_queue_status"]
+            old_status = job.job_queue_status
             repos["jobs"].update(user_id, job_id, fields)
 
             # ai: claude-sonnet-5 | 2026-07-29
@@ -801,9 +808,9 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             # rationale as the JD-refresh paths below (refresh_job_from_url,
             # update_job_description).
             if {"company", "job_title"} & fields.keys() and (
-                job.get(JobColumns.CERTAINTY_LEVEL) is not None
-                or job.get(JobColumns.CERTAINTY_SCORE) is not None
-                or job.get(JobColumns.CERTAINTY_REASON) is not None
+                job.certainty_level is not None
+                or job.certainty_score is not None
+                or job.certainty_reason is not None
             ):
                 repos["jobs"].update(
                     user_id,
@@ -819,7 +826,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             if updated_job is None:
                 return jsonify({"error": "Job not found"}), 404
 
-            new_status = updated_job["job_queue_status"]
+            new_status = updated_job.job_queue_status
             # ai: claude-opus-5-5 | 2026-12-12 -- both are NOT NULL queue statuses now
             if "job_queue_status" in fields and new_status != old_status:
                 repos["job_status_history"].insert(
@@ -841,7 +848,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             # already dismissed via dismiss_duplicate.
             dedup_fields = {"job_title", "company", "url"}
             if dedup_fields & fields.keys():
-                known_jobs: list[dict] = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
+                known_jobs = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-13 -- duplicate checks only
                 (
                     _tracked_status,
                     _tracking_source,
@@ -849,9 +856,9 @@ def patch_job(job_id: int) -> ResponseReturnValue:
                     duplicate_of_id,
                     _match_scores,
                 ) = db_match_for_job(
-                    job_title=str(updated_job.get("job_title") or ""),
-                    company=str(updated_job.get("company") or ""),
-                    job_url=str(updated_job.get("url") or ""),
+                    job_title=str(updated_job.job_title or ""),
+                    company=str(updated_job.company or ""),
+                    job_url=str(updated_job.url or ""),
                     known_jobs=known_jobs,
                     dedup_checker=DuplicateChecker(),
                     exclude_id=job_id,
@@ -863,10 +870,10 @@ def patch_job(job_id: int) -> ResponseReturnValue:
                     duplicate_updates["duplicate_of_id"] = duplicate_of_id
                     duplicate_updates["job_queue_status"] = "possible_duplicate"
                 elif (
-                    updated_job.get("duplicate_hint")
-                    or updated_job.get("job_queue_status") == "possible_duplicate"
+                    updated_job.duplicate_hint
+                    or updated_job.job_queue_status == "possible_duplicate"
                 ):
-                    fit_score = int(updated_job.get("fit_score") or 0)
+                    fit_score = int(updated_job.fit_score or 0)
                     duplicate_updates["duplicate_hint"] = None
                     duplicate_updates["duplicate_of_id"] = None
                     duplicate_updates["job_queue_status"] = (
@@ -880,7 +887,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
                 # The outer `updated_job.get("status")` check above is now
                 # just a cheap pre-filter (it can be stale), not what makes
                 # this safe.
-                if duplicate_updates and updated_job.get("job_queue_status") not in USER_COMMITTED_JOB_STATUSES:
+                if duplicate_updates and updated_job.job_queue_status not in USER_COMMITTED_JOB_STATUSES:
                     result = repos["jobs"].update_if_status_not_in(
                         user_id, job_id, duplicate_updates, USER_COMMITTED_JOB_STATUSES
                     )
@@ -891,7 +898,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
     except Exception as exc:
         logger.warning("Error patching job %s: %s", job_id, exc)
         return jsonify({"error": "Failed to update job"}), 500
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/<int:job_id>/skip", methods=["POST"])
@@ -907,7 +914,7 @@ def skip_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = job["job_queue_status"]
+        from_status = job.job_queue_status
         updates: dict = {"job_queue_status": "skipped", "skip_reason": body.reason}
         if body.feedback:
             updates["skip_feedback"] = body.feedback
@@ -925,9 +932,9 @@ def skip_job(job_id: int) -> ResponseReturnValue:
                 "trigger": "skip",
                 "extra_data": json.dumps(
                     {
-                        "prev_skip_reason": job.get("skip_reason"),
-                        "prev_skip_feedback": job.get("skip_feedback"),
-                        "prev_skip_mismatch_reasons": job.get("skip_mismatch_reasons"),
+                        "prev_skip_reason": job.skip_reason,
+                        "prev_skip_feedback": job.skip_feedback,
+                        "prev_skip_mismatch_reasons": job.skip_mismatch_reasons,
                     }
                 ),
             },
@@ -1010,7 +1017,7 @@ def undo_status_change(history_id: int) -> ResponseReturnValue:
         repos["job_status_history"].delete(user_id, history_id)
         repos["conn"].commit()
         updated_job = repos["jobs"].get_by_id(user_id, job_id)
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/history")
@@ -1045,7 +1052,7 @@ def apply_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = job["job_queue_status"]
+        from_status = job.job_queue_status
         today = datetime.now(UTC).date().isoformat()
         # ai: claude-fable-5 | 2026-07-14
         # The applied date lives on the stage row; found_at keeps the discovery date.
@@ -1064,7 +1071,7 @@ def apply_job(job_id: int) -> ResponseReturnValue:
                 "trigger": "apply",
                 "extra_data": json.dumps(
                     {
-                        "prev_on_sheet": int(job.get("on_sheet") or 0),
+                        "prev_on_sheet": int(job.on_sheet or 0),
                     }
                 ),
             },
@@ -1081,7 +1088,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        if job.get("job_queue_status") != "applied":
+        if job.job_queue_status != "applied":
             return (
                 jsonify({"error": "Only applied jobs can be returned to the queue"}),
                 409,
@@ -1123,7 +1130,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
                     deleted_applied_date = stage.get("date")
                 repos["stages"].delete(user_id, stage["id"])
 
-        fit_score = int(job.get("fit_score") or 0)
+        fit_score = int(job.fit_score or 0)
         new_status = "pending_review" if fit_score >= 70 else "triage"
         # ai: claude-fable-5 | 2026-07-14
         repos["jobs"].update(
@@ -1146,7 +1153,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
                     {
                         # The undo path re-inserts the deleted 'applied' stage with this date.
                         "prev_applied_date": deleted_applied_date
-                        or found_date(job),  # ai: claude-opus-5-5 | 2026-12-08
+                        or found_date(job.found_at),  # ai: claude-opus-5-5 | 2026-12-13
                     }
                 ),
             },
@@ -1164,8 +1171,8 @@ def dismiss_duplicate(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        dismissed_id = job.get("duplicate_of_id")
-        fit_score = int(job.get("fit_score") or 0)
+        dismissed_id = job.duplicate_of_id
+        fit_score = int(job.fit_score or 0)
         base_status = "pending_review" if fit_score >= 70 else "triage"
 
         # Accumulate every match the user has ever dismissed for this job, not just
@@ -1184,9 +1191,9 @@ def dismiss_duplicate(job_id: int) -> ResponseReturnValue:
             duplicate_of_id,
             _match_scores,
         ) = db_match_for_job(
-            job_title=str(job.get("job_title") or ""),
-            company=str(job.get("company") or ""),
-            job_url=str(job.get("url") or ""),
+            job_title=str(job.job_title or ""),
+            company=str(job.company or ""),
+            job_url=str(job.url or ""),
             known_jobs=repos["jobs"].get_duplicate_candidates(user_id),  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
             dedup_checker=DuplicateChecker(),
             exclude_id=job_id,
@@ -1223,9 +1230,9 @@ def dismiss_duplicate(job_id: int) -> ResponseReturnValue:
         if updated_job is None:
             current = repos["jobs"].get_by_id(user_id, job_id)
             repos["conn"].commit()
-            return jsonify(current)
+            return jsonify(current.to_json() if current else None)  # ai: claude-opus-5-5 | 2026-12-13
         repos["conn"].commit()
-    return jsonify(updated_job)
+    return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/<int:job_id>/snooze", methods=["POST"])
@@ -1264,18 +1271,18 @@ def approve_triage_job(job_id: int) -> ResponseReturnValue:
         job = repos["jobs"].get_by_id(user_id, job_id)
         if not job:
             return jsonify({"error": "Job not found"}), 404
-        inputs = ScoringInputs.load(repos, user_id) if job.get("fit_score") is None else None
+        inputs = ScoringInputs.load(repos, user_id) if job.fit_score is None else None
 
-    from_status = job["job_queue_status"]
-    prev_fit_score = job.get("fit_score")
-    prev_fit_reasoning = job.get("fit_reasoning")
+    from_status = job.job_queue_status
+    prev_fit_score = job.fit_score
+    prev_fit_reasoning = job.fit_reasoning
     updates: dict = {"job_queue_status": "pending_review"}
 
     if inputs is not None:
         try:
             result = FitScorer(user_id).score(
-                job_title=str(job.get("job_title") or ""),
-                company=str(job.get("company") or ""),
+                job_title=str(job.job_title or ""),
+                company=str(job.company or ""),
                 # ai: claude-opus-5-5 | 2026-11-19 -- was raw_jd_snippet alone: None for
                 # some jobs (a TypeError the old except Exception hid, leaving the job
                 # unscored), and it ignored a fuller job_description.
@@ -1291,13 +1298,13 @@ def approve_triage_job(job_id: int) -> ResponseReturnValue:
             updates["industry_summary"] = result["industry_summary"]
             # ai: claude-sonnet-5 | 2026-09-21
             updates["import_warnings"] = remove_import_warning(
-                job.get("import_warnings"), SCORING_FAILED_WARNING
+                job.import_warnings, SCORING_FAILED_WARNING
             )
         except (AIProviderError, ValueError) as exc:
             logger.warning("Scoring failed during approval: %s", exc)
 
     with get_repos() as repos:
-        sender = job.get("sender_email", "")
+        sender = job.sender_email
         subject_pattern = body.subject_pattern
         if sender:
             repos["feedback"].insert(
@@ -1306,7 +1313,7 @@ def approve_triage_job(job_id: int) -> ResponseReturnValue:
                     "sender_email": sender,
                     "subject_pattern": subject_pattern,
                     "is_relevant": 1,
-                    "source_name": job.get("source", ""),
+                    "source_name": job.source,
                     "created_at": datetime.now(UTC).isoformat(),
                 },
             )
@@ -1355,13 +1362,13 @@ def refresh_job_from_url(job_id: int) -> ResponseReturnValue:
             {"error": safe_error_message(exc, "Scoring failed")}
         ), ai_error_http_status(exc)
     if updated_job is not None:
-        return jsonify(updated_job)
+        return jsonify(updated_job.to_json() if updated_job else None)  # ai: claude-opus-5-5 | 2026-12-13
 
     # ai: claude-sonnet-4-6 | 2026-06-16
     # Direct fetch got a login wall, redirect, or empty page — queue for browser extension.
     with get_repos() as repos:
-        job = repos["jobs"].get_by_id(user_id, job_id) or {}
-    url = str(job.get("url") or "")
+        job = repos["jobs"].get_by_id(user_id, job_id)
+    url = str(job.url or "") if job else ""  # ai: claude-opus-5-5 | 2026-12-13
     try:
         with get_repos() as repos:
             repos["browser_capture_queue"].enqueue(  # ai: claude-opus-5-5 | 2026-10-14
@@ -1407,7 +1414,7 @@ def reprocess_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        if not job.get(JobColumns.DEDUP_KEY):
+        if not job.dedup_key:
             return jsonify({"error": "Job has no dedup_key — cannot reprocess"}), 422
     # Connection released before external Gmail fetch
 
@@ -1417,7 +1424,7 @@ def reprocess_job(job_id: int) -> ResponseReturnValue:
         return jsonify({"error": str(exc)}), 401
 
     # dedup_key may be suffixed (e.g. "abc123:2") for jobs beyond the first in a digest
-    base_dedup_key = job[JobColumns.DEDUP_KEY].split(":")[0]
+    base_dedup_key = job.dedup_key.split(":")[0]
     try:
         full_msg = gmail.get_message(base_dedup_key)
         subject, sender, email_body = gmail.extract_text(full_msg)
@@ -1444,7 +1451,7 @@ def reprocess_job(job_id: int) -> ResponseReturnValue:
 
     # For suffixed dedup_keys (e.g. "abc123:2"), use the matching index; fall back to first
     try:
-        dedup_key = job[JobColumns.DEDUP_KEY]
+        dedup_key = job.dedup_key
         job_idx = int(dedup_key.split(":")[1]) if ":" in dedup_key else 0
     except (IndexError, ValueError):
         job_idx = 0
@@ -1458,14 +1465,16 @@ def reprocess_job(job_id: int) -> ResponseReturnValue:
         JobColumns.CAPTURE_LABEL: subject,
     }
     # Fill in parsed fields only if the stored value is empty
-    for fld in ("company", "job_title", "url", "source"):
-        if not job.get(fld) and parsed.get(fld):
-            updates[fld] = parsed[fld]
+    # ai: claude-opus-5-5 | 2026-12-13
+    stored = {"company": job.company, "job_title": job.job_title, "url": job.url, "source": job.source}
+    for fld, stored_value in stored.items():
+        if not stored_value and parsed.get(fld):
+            updates[fld] = parsed.get(fld)
 
     # ai: claude-sonnet-5 | 2026-10-09 — a URL-less job never gets a second
     # chance via enrichment, so its snippet needs a much larger cap to
     # actually reach the JD past any lead-in boilerplate (see email_parser.py)
-    effective_url = str(updates.get("url") or job.get("url") or "")
+    effective_url = str(updates.get("url") or job.url or "")
     snippet_chars = URL_JOB_SNIPPET_CHARS if effective_url else NO_URL_JOB_SNIPPET_CHARS
     updates["raw_jd_snippet"] = email_body[:snippet_chars]
 
@@ -1473,7 +1482,7 @@ def reprocess_job(job_id: int) -> ResponseReturnValue:
         repos["jobs"].update(user_id, job_id, updates)
         updated = repos["jobs"].get_by_id(user_id, job_id)
         repos["conn"].commit()
-    return jsonify(updated)
+    return jsonify(updated.to_json() if updated else None)  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/<int:job_id>/reject", methods=["POST"])
@@ -1490,7 +1499,7 @@ def reject_triage_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        sender = job.get("sender_email", "")
+        sender = job.sender_email
         subject_pattern = body.subject_pattern
         if sender:
             repos["feedback"].insert(
@@ -1499,7 +1508,7 @@ def reject_triage_job(job_id: int) -> ResponseReturnValue:
                     "sender_email": sender,
                     "subject_pattern": subject_pattern,
                     "is_relevant": 0,
-                    "source_name": job.get("source", ""),
+                    "source_name": job.source,
                     "created_at": datetime.now(UTC).isoformat(),
                 },
             )
@@ -1574,7 +1583,7 @@ class WttjRepairState:
 WTTJ_REPAIR_TASK_KIND = "wttj_repair"
 
 
-def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[dict]:
+def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
     """All jobs whose current stage/status is not a terminal one (rejected, ghosted, etc.)."""
     jobs = repos["jobs"].get_all_ordered(user_id)
     terminal_keys = {
@@ -1585,11 +1594,11 @@ def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[dict]:
     for stage in all_stages:
         stages_by_job.setdefault(stage["job_id"], []).append(stage)
 
-    non_terminal: list[dict] = []
+    non_terminal: list[JobRow] = []
     for job in jobs:
-        stages = stages_by_job.get(job["id"], [])
+        stages = stages_by_job.get(job.id, [])
         latest_status = normalize_stage_status(
-            effective_application_status(job.get("job_queue_status"), stages)
+            effective_application_status(job.job_queue_status, stages)
         )
         if latest_status in terminal_keys:
             continue
@@ -1598,7 +1607,7 @@ def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[dict]:
 
 
 # ai: claude-fable-5 | 2026-07-17
-def _wttj_repair_candidates(user_id: int, repos: Repositories) -> list[dict]:
+def _wttj_repair_candidates(user_id: int, repos: Repositories) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
     """All non-terminal WTTJ jobs.
 
     Every row is a candidate — not just sendgrid/tracking URLs — because the
@@ -1606,9 +1615,9 @@ def _wttj_repair_candidates(user_id: int, repos: Repositories) -> list[dict]:
     job page. That is what catches the pre-2026-06-22 parser's leftovers:
     salary-line/CTA titles and URLs mis-attributed to a different job's row.
     """
-    candidates: list[dict] = []
+    candidates: list[JobRow] = []
     for job in _non_terminal_jobs(user_id, repos):
-        source = (job.get("source") or "").lower()
+        source = (job.source or "").lower()
         if "welcome to the jungle" not in source and "wttj" not in source:
             continue
         candidates.append(job)
@@ -1700,10 +1709,10 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
         scanner = CareerSiteScanner()
 
         for i, job in enumerate(candidates):
-            company = job.get("company") or ""
-            title = job.get("job_title") or "Untitled"
-            url = (job.get("url") or "").strip()
-            summary = {"id": job["id"], "company": company, "job_title": title}
+            company = job.company or ""
+            title = job.job_title or "Untitled"
+            url = (job.url or "").strip()
+            summary = {"id": job.id, "company": company, "job_title": title}
 
             with progress.update():
                 progress.state.progress = i
@@ -1741,7 +1750,7 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
                 except Exception as exc:
                     logger.warning(
                         "WTTJ repair: JD fetch failed for job %d (%s): %s",
-                        job["id"],
+                        job.id,
                         resolved,
                         exc,
                     )
@@ -1752,7 +1761,7 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
                     url_updates["job_description"] = jd_text
 
                 with get_repos(user_id) as repos:
-                    repos["jobs"].update(user_id, job["id"], url_updates)
+                    repos["jobs"].update(user_id, job.id, url_updates)
                     repos["conn"].commit()
 
                 if jd_text:
@@ -1766,7 +1775,7 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
 
                 # Fall through so the resolved URL also gets the title check.
                 url = resolved
-                job = {**job, "url": resolved}
+                job = replace(job, url=resolved)  # ai: claude-opus-5-5 | 2026-12-13
 
             # ai: claude-fable-5 | 2026-07-17
             # Title/company verification against the live job page. Fixes rows
@@ -1802,18 +1811,18 @@ def _run_wttj_repair(user_id: int, progress: TaskProgress[WttjRepairState]) -> N
                 continue  # title and company already match the page
 
             with get_repos(user_id) as repos:
-                repos["jobs"].update(user_id, job["id"], fix_updates)
+                repos["jobs"].update(user_id, job.id, fix_updates)
                 repos["conn"].commit()
                 # A repaired title can reveal the row as a duplicate of an
                 # already-tracked job (e.g. a retitled "See all top matches"
                 # CTA row). Only re-flag rows still awaiting triage — don't
                 # resurface rows the user already skipped or is tracking.
-                if job.get("job_queue_status") in ("pending_review", "triage"):
-                    updated_job = repos["jobs"].get_by_id(user_id, int(job["id"]))
+                if job.job_queue_status in ("pending_review", "triage"):
+                    updated_job = repos["jobs"].get_by_id(user_id, job.id)
                     if updated_job:
                         post_repair_duplicate_check(user_id, repos["jobs"], updated_job)
                         repos["conn"].commit()
-            queue_certainty_rejudge(user_id, int(job["id"]))  # ai: claude-opus-5-5 | 2026-11-19
+            queue_certainty_rejudge(user_id, job.id)  # ai: claude-opus-5-5 | 2026-12-13
 
             title_fixed.append({**summary, **fix_updates, "url": url})
             with progress.update():
@@ -1913,36 +1922,36 @@ _RESCAN_DECISIVE_TERMINAL_STATUSES = frozenset(
 
 
 # ai: claude-sonnet-5 | 2026-07-10
-def _rescan_import_candidates(user_id: int, repos: Repositories) -> list[dict]:
+def _rescan_import_candidates(user_id: int, repos: Repositories) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
     """Jobs whose url isn't a real http(s) link and whose source email is known,
     excluding only jobs with a decisive terminal outcome unrelated to url recovery."""
-    broken: list[dict] = []
+    broken: list[JobRow] = []
     for job in repos["jobs"].get_all_ordered(user_id):
-        dedup_key = str(job.get(JobColumns.DEDUP_KEY) or "").strip()
+        dedup_key = str(job.dedup_key or "").strip()
         if not dedup_key:
             continue
-        url = str(job.get("url") or "").strip()
+        url = str(job.url or "").strip()
         if url.lower().startswith(("http://", "https://")):
             continue
         broken.append(job)
     # ai: claude-opus-5-5 | 2026-12-10 -- the outcome is the latest application
     # stage. This used to test jobs.job_queue_status, the queue lifecycle, which never holds
     # a stage key, so the exclusion never applied.
-    stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in broken])
+    stages_by_job = repos["stages"].get_by_job_ids(user_id, [job.id for job in broken])
     return [
         job
         for job in broken
-        if effective_application_status(job.get("job_queue_status"), stages_by_job[job["id"]])
+        if effective_application_status(job.job_queue_status, stages_by_job[job.id])
         not in _RESCAN_DECISIVE_TERMINAL_STATUSES
     ]
 
 
 # ai: claude-sonnet-5 | 2026-07-10
-def _group_candidates_by_email(candidates: list[dict]) -> dict[str, list[dict]]:
+def _group_candidates_by_email(candidates: list[JobRow]) -> dict[str, list[JobRow]]:  # ai: claude-opus-5-5 | 2026-12-13
     """Group broken jobs by their base Gmail message id, in original job_idx order
     (dedup_key is "<msg_id>" for the first job extracted from a message, "<msg_id>:N"
     for subsequent ones)."""
-    groups: dict[str, list[dict]] = {}
+    groups: dict[str, list[JobRow]] = {}
 
     def _suffix_index(dedup_key: str) -> int:
         # Non-Gmail sources (manual paste, browser-extension capture) can store
@@ -1958,10 +1967,10 @@ def _group_candidates_by_email(candidates: list[dict]) -> dict[str, list[dict]]:
             return 0
 
     for job in candidates:
-        base_id = str(job[JobColumns.DEDUP_KEY]).split(":")[0]
+        base_id = str(job.dedup_key).split(":")[0]
         groups.setdefault(base_id, []).append(job)
     for group_rows in groups.values():
-        group_rows.sort(key=lambda r: _suffix_index(str(r[JobColumns.DEDUP_KEY])))
+        group_rows.sort(key=lambda r: _suffix_index(str(r.dedup_key)))
     return groups
 
 
@@ -2019,9 +2028,9 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
         for base_id, group_rows in groups.items():
             summaries = [
                 {
-                    "id": r["id"],
-                    "company": r.get("company") or "",
-                    "job_title": r.get("job_title") or "Untitled",
+                    "id": r.id,
+                    "company": r.company or "",
+                    "job_title": r.job_title or "Untitled",
                 }
                 for r in group_rows
             ]
@@ -2065,9 +2074,9 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                 continue
 
             for row, parsed in zip(group_rows, parsed_jobs):
-                job_id = int(row["id"])
-                company = row.get("company") or ""
-                title = row.get("job_title") or "Untitled"
+                job_id = row.id
+                company = row.company or ""
+                title = row.job_title or "Untitled"
                 with progress.update():
                     progress.state.current_company = company
                     progress.state.current_title = title
@@ -2097,14 +2106,14 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                     updates["company"] = str(parsed["company"])
                 effective_company = str(updates.get("company", company))
 
-                if row.get("job_queue_status") == "applied":
+                if row.job_queue_status == "applied":
                     with get_repos(user_id) as write_repos:
                         write_repos["jobs"].update(user_id, job_id, updates)
                         # ai: claude-opus-5-5 | 2026-11-17
                         if queue_tracking_link_jd_capture(
                             write_repos,
                             user_id,
-                            {**row, **updates},
+                            replace(row, **updates),  # ai: claude-opus-5-5 | 2026-12-13
                             origin=CaptureQueueOrigin.IMPORT_REPAIR,
                             origin_detail=f"Job #{job_id}",
                         ):
@@ -2127,7 +2136,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                         progress.state.progress = processed
                     continue
 
-                confidence = str(row.get(JobColumns.CERTAINTY_LEVEL) or "low")
+                confidence = str(row.certainty_level or "low")
                 (
                     tracked_status,
                     tracking_source,
@@ -2161,7 +2170,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                     updates["skip_reason"] = None
                     updates["skip_feedback"] = None
 
-                was_hidden = row.get("job_queue_status") in ("skipped", "possible_duplicate")
+                was_hidden = row.job_queue_status in ("skipped", "possible_duplicate")
                 summary = {
                     "id": job_id,
                     "company": effective_company,
@@ -2174,7 +2183,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                     if corrected_url.startswith("https://"):
                         try:
                             fetched = CareerSiteScanner().scan_single_job_url(
-                                str(row.get("source") or ""), corrected_url
+                                str(row.source or ""), corrected_url
                             )
                             fetched_text = fetched.get("job_text", "")
                             if len(fetched_text) >= 400:
@@ -2210,7 +2219,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                         # ai: claude-opus-5-5 | 2026-11-17 -- start from the warnings
                         # description_fields already updated, not the stale row.
                         updates["import_warnings"] = remove_import_warning(
-                            updates.get("import_warnings", row.get("import_warnings")),
+                            updates.get("import_warnings", row.import_warnings),
                             SCORING_FAILED_WARNING,
                         )
                         if score_result["score"] < 70:
@@ -2233,7 +2242,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                     if queue_tracking_link_jd_capture(
                         write_repos,
                         user_id,
-                        {**row, **updates},
+                        replace(row, **updates),  # ai: claude-opus-5-5 | 2026-12-13
                         origin=CaptureQueueOrigin.IMPORT_REPAIR,
                         origin_detail=f"Job #{job_id}",
                     ):
@@ -2243,8 +2252,8 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
                 with progress.update():
                     progress.state.jd_queued = list(jd_queued)
                 if updated:
-                    known_jobs = [j for j in known_jobs if j.get("id") != job_id] + [
-                        updated
+                    known_jobs = [j for j in known_jobs if j.id != job_id] + [
+                        candidate_from_job_row(updated)  # ai: claude-opus-5-5 | 2026-12-13
                     ]
 
                 if new_status in ("skipped", "possible_duplicate"):
@@ -2371,14 +2380,14 @@ _PATTERN_MIN_COUNT = 3
 _PATTERN_MIN_PERCENT = 15.0
 
 
-def _attempt_import_repair(job: dict, warnings: list[str]) -> tuple[dict, list[str]]:
+def _attempt_import_repair(job: JobRow, warnings: list[str]) -> tuple[dict, list[str]]:  # ai: claude-opus-5-5 | 2026-12-13
     """Try to auto-fix a job's missing title/company or unusable URL in place.
 
     Returns (updates, remaining_warning_codes). `updates` is the DB patch to
     apply (may be empty if nothing could be fixed synchronously). A JD that is
     only a tracking link can't be fixed here; the caller queues a capture.
     """
-    working = dict(job)
+    working = job.to_json()  # ai: claude-opus-5-5 | 2026-12-13 -- the validation helpers read and patch a dict
     updates: dict = {}
 
     if "missing_job_title" in warnings or "missing_company" in warnings:
@@ -2575,10 +2584,10 @@ def _run_import_repair(user_id: int, progress: TaskProgress[ImportRepairState]) 
         warning_counts: dict[tuple[str, str], int] = {}
 
         for i, job in enumerate(candidates):
-            company = job.get("company") or ""
-            title = job.get("job_title") or "Untitled"
-            summary = {"id": job["id"], "company": company, "job_title": title}
-            source = (job.get("source") or "Unknown").strip() or "Unknown"
+            company = job.company or ""
+            title = job.job_title or "Untitled"
+            summary = {"id": job.id, "company": company, "job_title": title}
+            source = (job.source or "Unknown").strip() or "Unknown"
             totals_by_source[source] = totals_by_source.get(source, 0) + 1
 
             with progress.update():
@@ -2589,7 +2598,7 @@ def _run_import_repair(user_id: int, progress: TaskProgress[ImportRepairState]) 
                     f"Checking {i + 1}/{total}: {company} — {title}…"
                 )
 
-            _, warnings = normalize_and_validate(job)
+            _, warnings = normalize_and_validate(job.to_json())  # ai: claude-opus-5-5 | 2026-12-13
             if not warnings:
                 continue
 
@@ -2599,18 +2608,18 @@ def _run_import_repair(user_id: int, progress: TaskProgress[ImportRepairState]) 
             updates, remaining = _attempt_import_repair(job, warnings)
             with get_repos(user_id) as repos:
                 if updates:
-                    repos["jobs"].update(user_id, job["id"], updates)
+                    repos["jobs"].update(user_id, job.id, updates)
                 jd_capture_queued = queue_tracking_link_jd_capture(
                     repos,
                     user_id,
-                    {**job, **updates, "import_warnings": import_warnings_to_json(remaining)},
+                    replace(job, **{**updates, "import_warnings": import_warnings_to_json(remaining)}),  # ai: claude-opus-5-5 | 2026-12-13
                     origin=CaptureQueueOrigin.IMPORT_REPAIR,
-                    origin_detail=f"Job #{job['id']}",
+                    origin_detail=f"Job #{job.id}",
                 )
                 repos["conn"].commit()
 
             if "job_title" in updates or "company" in updates:
-                queue_certainty_rejudge(user_id, int(job["id"]))  # ai: claude-opus-5-5 | 2026-11-19
+                queue_certainty_rejudge(user_id, job.id)  # ai: claude-opus-5-5 | 2026-12-13
                 title_or_company_fixed.append(
                     {
                         **summary,
@@ -2641,7 +2650,7 @@ def _run_import_repair(user_id: int, progress: TaskProgress[ImportRepairState]) 
             # though it's still technically unresolved — don't show it as stuck.
             # Without a URL to capture it is stuck, unless the job is skipped
             # (its JD is never fetched, so there is nothing to resolve).
-            jd_warning_handled = jd_capture_queued or job.get("job_queue_status") == "skipped"
+            jd_warning_handled = jd_capture_queued or job.job_queue_status == "skipped"
             stuck = [
                 w for w in remaining if not (jd_warning_handled and w == TRACKING_LINK_JD_WARNING)
             ]

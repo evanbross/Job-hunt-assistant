@@ -22,8 +22,10 @@ from flask import Flask
 
 import routes.cover_letter as cover_letter_module
 from backend.resume.resume_prompt import MAX_RESUME_PROMPT_CHARS, resume_prompt_text
+from backend.rows.jobs import JobRow
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from routes.cover_letter import cover_letter_bp, job_and_resume_prompt_blocks
+from tests.job_rows import job_row
 
 JOB_DESCRIPTION = "Own the Kubernetes platform and mentor the SRE team."
 EMAIL_SNIPPET = "Short email snippet about the role."
@@ -46,9 +48,9 @@ class FakeJobsRepo:
     def __init__(self, row: dict[str, Any]) -> None:
         self.row = row
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _FAKE_USER_ID
-        return dict(self.row) if job_id == self.row["id"] else None
+        return job_row(**self.row) if job_id == self.row["id"] else None
 
 
 class FakeResumeRepo:
@@ -188,12 +190,12 @@ def test_generate_pitch_prefers_full_job_description_over_snippet(client: Any) -
 
 def test_prompt_blocks_fall_back_to_snippet_and_omit_missing_sections() -> None:
     job_block, resume_block = job_and_resume_prompt_blocks(
-        {"job_description": "", "raw_jd_snippet": EMAIL_SNIPPET}, None
+        job_row(job_description="", raw_jd_snippet=EMAIL_SNIPPET), None
     )
     assert EMAIL_SNIPPET in job_block
     assert resume_block == ""
 
-    job_block, resume_block = job_and_resume_prompt_blocks({}, {"content": RESUME_TEXT})
+    job_block, resume_block = job_and_resume_prompt_blocks(job_row(), {"content": RESUME_TEXT})
     assert job_block == ""
     assert RESUME_TEXT in resume_block
 
@@ -205,7 +207,7 @@ def test_prompt_blocks_keep_the_end_of_a_two_page_resume() -> None:
     the why-fit / why-company prompts."""
     oldest_role = "Boston Technologies, Founding Engineer, FIX bridges to bank APIs"
     two_page_resume = "x" * 7_000 + "\n" + oldest_role
-    _, resume_block = job_and_resume_prompt_blocks({}, {"content": two_page_resume})
+    _, resume_block = job_and_resume_prompt_blocks(job_row(), {"content": two_page_resume})
     assert oldest_role in resume_block
 
 
@@ -216,11 +218,11 @@ def test_prompt_blocks_keep_job_description_past_the_old_4000_cut() -> None:
     never reached the pitch. Both now share MAX_JD_PROMPT_CHARS."""
     late_requirement = "Must have shipped FIX connectivity to a prime broker."
     long_jd = "x" * 5_000 + "\n" + late_requirement
-    job_block, _ = job_and_resume_prompt_blocks({"job_description": long_jd}, None)
+    job_block, _ = job_and_resume_prompt_blocks(job_row(job_description=long_jd), None)
     assert late_requirement in job_block
 
     oversized_jd = "z" * (MAX_JD_PROMPT_CHARS + 500)
-    job_block, _ = job_and_resume_prompt_blocks({"job_description": oversized_jd}, None)
+    job_block, _ = job_and_resume_prompt_blocks(job_row(job_description=oversized_jd), None)
     assert "z" * MAX_JD_PROMPT_CHARS in job_block
     assert "z" * (MAX_JD_PROMPT_CHARS + 1) not in job_block
 

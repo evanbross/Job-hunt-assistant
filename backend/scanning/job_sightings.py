@@ -95,7 +95,7 @@ def insert_or_record_sighting(
         logger.info(
             "%s is already job %s; recording a sighting instead of a second row",
             exc.url,
-            existing["id"],
+            existing.id,
         )
-        record_sighting_from_job_data(repos, user_id, int(existing["id"]), job_data, channel)
+        record_sighting_from_job_data(repos, user_id, existing.id, job_data, channel)
         return None

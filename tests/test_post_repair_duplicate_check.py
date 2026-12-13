@@ -69,10 +69,10 @@ def test_match_does_not_overwrite_applied_status(pg_dsn: str) -> None:
 
         assert found is True
         updated = repo.get_by_id(user_id, fixed_job_id)
-        assert updated["job_queue_status"] == "applied"
+        assert updated.job_queue_status == "applied"
         # Pointer fields are still written -- they're descriptive, not progress.
-        assert updated["duplicate_of_id"] == candidate_id
-        assert updated["duplicate_hint"]
+        assert updated.duplicate_of_id == candidate_id
+        assert updated.duplicate_hint
     finally:
         conn.close()
 
@@ -96,8 +96,8 @@ def test_match_sets_possible_duplicate_when_unacted(pg_dsn: str) -> None:
 
         assert found is True
         updated = repo.get_by_id(user_id, fixed_job_id)
-        assert updated["job_queue_status"] == "possible_duplicate"
-        assert updated["duplicate_of_id"] == candidate_id
+        assert updated.job_queue_status == "possible_duplicate"
+        assert updated.duplicate_of_id == candidate_id
     finally:
         conn.close()
 
@@ -128,8 +128,8 @@ def test_match_does_not_overwrite_a_concurrent_apply(pg_dsn: str) -> None:
 
         assert found is True
         updated = repo.get_by_id(user_id, fixed_job_id)
-        assert updated["job_queue_status"] == "applied"
-        assert updated["duplicate_of_id"] == candidate_id
+        assert updated.job_queue_status == "applied"
+        assert updated.duplicate_of_id == candidate_id
     finally:
         conn.close()
 
@@ -154,7 +154,7 @@ def test_a_pair_the_user_dismissed_is_not_reflagged(pg_dsn: str) -> None:
         found = post_repair_duplicate_check(user_id, repo, repo.get_by_id(user_id, fixed_job_id))
 
         assert found is False
-        assert repo.get_by_id(user_id, fixed_job_id)["job_queue_status"] == "triage"
+        assert repo.get_by_id(user_id, fixed_job_id).job_queue_status == "triage"
     finally:
         conn.close()
 
@@ -179,8 +179,8 @@ def test_an_auto_skip_whose_match_no_longer_holds_returns_to_triage(pg_dsn: str)
 
         assert found is True
         coast = repo.get_by_id(user_id, coast_id)
-        assert (coast["job_queue_status"], coast["skip_reason"], coast["skip_feedback"]) == ("triage", None, None)
-        assert coast["duplicate_of_id"] is None
+        assert (coast.job_queue_status, coast.skip_reason, coast.skip_feedback) == ("triage", None, None)
+        assert coast.duplicate_of_id is None
     finally:
         conn.close()
 
@@ -201,8 +201,8 @@ def test_a_skip_the_user_made_is_kept_even_when_the_match_is_gone(pg_dsn: str) -
         post_repair_duplicate_check(user_id, repo, repo.get_by_id(user_id, coast_id))
 
         coast = repo.get_by_id(user_id, coast_id)
-        assert (coast["job_queue_status"], coast["skip_feedback"]) == ("skipped", "Same role I saw last week")
-        assert coast["duplicate_of_id"] is None
+        assert (coast.job_queue_status, coast.skip_feedback) == ("skipped", "Same role I saw last week")
+        assert coast.duplicate_of_id is None
     finally:
         conn.close()
 
@@ -217,7 +217,7 @@ def test_an_unchanged_link_plans_nothing(pg_dsn: str) -> None:
         job_id = _insert(repo, user_id, job_queue_status="possible_duplicate", duplicate_of_id=candidate_id)
         conn.commit()
 
-        plan = plan_duplicate_recheck(repo.get_by_id(user_id, job_id), repo.get_all_ordered(user_id))
+        plan = plan_duplicate_recheck(repo.get_by_id(user_id, job_id), repo.get_duplicate_candidates(user_id))
 
         assert plan is None
     finally:
@@ -238,7 +238,7 @@ def test_a_link_to_one_copy_of_a_reposted_job_is_kept(pg_dsn: str) -> None:
         job_id = _insert(repo, user_id, job_queue_status="possible_duplicate", duplicate_of_id=first_id)
         conn.commit()
 
-        plan = plan_duplicate_recheck(repo.get_by_id(user_id, job_id), repo.get_all_ordered(user_id))
+        plan = plan_duplicate_recheck(repo.get_by_id(user_id, job_id), repo.get_duplicate_candidates(user_id))
 
         assert plan is None
     finally:
@@ -263,8 +263,8 @@ def test_an_auto_skip_with_a_new_near_certain_match_stays_skipped(pg_dsn: str) -
         post_repair_duplicate_check(user_id, repo, repo.get_by_id(user_id, coast_id))
 
         coast = repo.get_by_id(user_id, coast_id)
-        assert (coast["job_queue_status"], coast["duplicate_of_id"]) == ("skipped", coast_original_id)
-        assert f"job #{coast_original_id}" in coast["skip_feedback"]
+        assert (coast.job_queue_status, coast.duplicate_of_id) == ("skipped", coast_original_id)
+        assert f"job #{coast_original_id}" in coast.skip_feedback
     finally:
         conn.close()
 
@@ -285,7 +285,7 @@ def test_a_link_to_a_since_closed_original_is_kept(pg_dsn: str) -> None:
         )
         conn.commit()
 
-        plan = plan_duplicate_recheck(repo.get_by_id(user_id, repost_id), repo.get_all_ordered(user_id))
+        plan = plan_duplicate_recheck(repo.get_by_id(user_id, repost_id), repo.get_duplicate_candidates(user_id))
 
         assert plan is None
     finally:
@@ -304,7 +304,7 @@ def test_only_the_newer_of_a_pair_is_flagged(pg_dsn: str) -> None:
         newer_id = _insert(repo, user_id, job_queue_status="triage")
         conn.commit()
 
-        all_jobs = repo.get_all_ordered(user_id)
+        all_jobs = repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-13
         older_plan = plan_duplicate_recheck(repo.get_by_id(user_id, older_id), all_jobs)
         newer_plan = plan_duplicate_recheck(repo.get_by_id(user_id, newer_id), all_jobs)
 

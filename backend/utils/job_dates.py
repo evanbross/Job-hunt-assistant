@@ -34,10 +34,11 @@ def found_at_for_date(day: str) -> dict[str, Any]:
     return {"found_at": noon.isoformat(), "found_at_has_time": False}
 
 
-def found_date(job: dict[str, Any]) -> str:
-    """The UTC calendar date (YYYY-MM-DD) of *job*'s found_at, or "" when it has
-    none. found_at arrives as the repository's ISO string or as a datetime."""
-    value = job.get("found_at")
+# ai: claude-opus-5-5 | 2026-12-13 -- takes the value: callers hold a JobRow, a
+# narrowed query's dict, or a migration's raw row
+def found_date(value: datetime | str | None) -> str:
+    """The UTC calendar date (YYYY-MM-DD) of a found_at value, or "" for none. It
+    arrives as a datetime (JobRow, raw cursor rows) or a narrowed query's ISO string."""
     if not value:
         return ""
     found = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))

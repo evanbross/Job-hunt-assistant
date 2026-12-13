@@ -558,4 +558,4 @@ def test_rescore_writes_scores_without_a_caller_connection(
 
     assert jd_enrichment.rescore_active_queue_jobs(owner_id) == {"rescored": 1, "failed": 0}
     with get_repos(owner_id) as repos:
-        assert repos["jobs"].get_by_id(owner_id, job_id)["fit_score"] == 77
+        assert repos["jobs"].get_by_id(owner_id, job_id).fit_score == 77

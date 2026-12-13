@@ -30,6 +30,7 @@ import routes.jobs as jobs_routes
 from backend import tasks
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
+from backend.rows.jobs import JobRow
 from backend.scanning.manual_job_ingest_service import (
     ManualJobIngestService,
     PreparedJob,
@@ -102,7 +103,7 @@ def tracked(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
     return user_id, int(job_id)
 
 
-def _jobs(pg_dsn: str, user_id: int) -> list[dict[str, Any]]:
+def _jobs(pg_dsn: str, user_id: int) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
     repos = open_repositories(pg_dsn)
     try:
         set_current_user(repos["conn"].cursor(), user_id)
@@ -138,10 +139,10 @@ def _stub_prepare(monkeypatch: pytest.MonkeyPatch, seen: list[int], depth: list[
 
 
 def _stub_rescore(monkeypatch: pytest.MonkeyPatch, seen: list[int], depth: list[int]) -> None:
-    def rescore(user_id: int, job: dict[str, Any], description: str, inputs: Any) -> DescriptionRescore:
+    def rescore(user_id: int, job: JobRow, description: str, inputs: Any) -> DescriptionRescore:  # ai: claude-opus-5-5 | 2026-12-13
         seen.append(depth[0])
         return DescriptionRescore(
-            job_id=int(job["id"]),
+            job_id=job.id,
             fields={"job_description": description, "fit_score": 91},
             new_status=None,
         )
@@ -161,7 +162,7 @@ def test_a_new_job_is_prepared_with_no_connection_open(
 
     assert seen == [0]
     assert result["queued"] == 1
-    assert "https://boards.example/other/1" in {j["url"] for j in _jobs(pg_dsn, user_id)}
+    assert "https://boards.example/other/1" in {j.url for j in _jobs(pg_dsn, user_id)}
 
 
 def test_a_richer_capture_of_a_tracked_job_is_rescored_with_no_connection_open(
@@ -175,8 +176,8 @@ def test_a_richer_capture_of_a_tracked_job_is_rescored_with_no_connection_open(
 
     assert seen == [0]
     assert result["enriched"] == 1
-    [job] = [j for j in _jobs(pg_dsn, user_id) if j["id"] == job_id]
-    assert (job["job_description"], job["fit_score"]) == (_RICHER_JD.strip(), 91)
+    [job] = [j for j in _jobs(pg_dsn, user_id) if j.id == job_id]
+    assert (job.job_description, job.fit_score) == (_RICHER_JD.strip(), 91)
 
 
 # ai: claude-opus-5-5 | 2026-12-08
@@ -189,7 +190,7 @@ def test_a_richer_possible_duplicate_is_saved_for_review_and_never_overwrites_th
     Engineer" description that way. It is now saved as its own possible_duplicate
     row, and the original keeps its description and score."""
     user_id, job_id = tracked
-    [original_before] = [j for j in _jobs(pg_dsn, user_id) if j["id"] == job_id]
+    [original_before] = [j for j in _jobs(pg_dsn, user_id) if j.id == job_id]
     prepare_seen: list[int] = []
     rescore_seen: list[int] = []
     _stub_prepare(monkeypatch, prepare_seen, open_connections, _NEW_URL)
@@ -199,14 +200,14 @@ def test_a_richer_possible_duplicate_is_saved_for_review_and_never_overwrites_th
 
     assert (prepare_seen, rescore_seen) == ([0], [])
     assert (result["enriched"], result["queued"]) == (0, 1)
-    jobs = {j["id"]: j for j in _jobs(pg_dsn, user_id)}
+    jobs = {j.id: j for j in _jobs(pg_dsn, user_id)}
     original = jobs.pop(job_id)
-    assert (original["job_description"], original["fit_score"]) == (
-        original_before["job_description"],
-        original_before["fit_score"],
+    assert (original.job_description, original.fit_score) == (
+        original_before.job_description,
+        original_before.fit_score,
     )
     [duplicate] = jobs.values()
-    assert (duplicate["url"], duplicate["job_queue_status"], duplicate["duplicate_of_id"]) == (
+    assert (duplicate.url, duplicate.job_queue_status, duplicate.duplicate_of_id) == (
         _NEW_URL,
         "possible_duplicate",
         job_id,
@@ -258,8 +259,8 @@ def test_approving_an_unscored_job_scores_it_with_no_connection_open(
 
     assert response.status_code == 200
     assert seen == [0]
-    [job] = [j for j in _jobs(pg_dsn, user_id) if j["id"] == job_id]
-    assert (job["job_queue_status"], job["fit_score"]) == ("pending_review", 77)
+    [job] = [j for j in _jobs(pg_dsn, user_id) if j.id == job_id]
+    assert (job.job_queue_status, job.fit_score) == ("pending_review", 77)
 
 
 def test_re_evaluating_career_results_scores_with_no_connection_open(

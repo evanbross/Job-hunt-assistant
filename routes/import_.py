@@ -46,6 +46,7 @@ from backend.db import (
     CAPTURE_QUEUE_ORIGIN_LABELS,
     Repositories,
 )
+from backend.rows.jobs import JobRow
 from backend.scanning.captured_page_import_service import (
     CapturedPageImportService,
     CapturedSourceGuess,
@@ -771,12 +772,12 @@ def reset_import() -> ResponseReturnValue:
 def fix_unknown_companies() -> ResponseReturnValue:
     user_id = current_user_id()
     fixed = 0
-    jobgether_jobs: list[dict] = []
+    jobgether_jobs: list[JobRow] = []  # ai: claude-opus-5-5 | 2026-12-13
     with get_repos() as repos:
         try:
             batch = repos["jobs"].get_with_missing_company(user_id, limit=15)
             for job in batch:
-                url = str(job.get("url") or "")
+                url = str(job.url or "")
                 # ai: claude-sonnet-5 | 2026-10-08
                 # Jobgether's repair needs a live-page fetch -- deferred to a
                 # second pass below so it doesn't hold this connection open
@@ -790,8 +791,8 @@ def fix_unknown_companies() -> ResponseReturnValue:
                 if repaired:
                     fixed += 1
                     repos["conn"].commit()
-                    queue_certainty_rejudge(user_id, int(job["id"]))  # ai: claude-opus-5-5 | 2026-11-19
-                    updated_job = repos["jobs"].get_by_id(user_id, int(job["id"]))
+                    queue_certainty_rejudge(user_id, job.id)  # ai: claude-opus-5-5 | 2026-12-13
+                    updated_job = repos["jobs"].get_by_id(user_id, job.id)
                     if updated_job:
                         post_repair_duplicate_check(user_id, repos["jobs"], updated_job)
                         repos["conn"].commit()
@@ -802,7 +803,7 @@ def fix_unknown_companies() -> ResponseReturnValue:
 
     jobgether_updates: dict[int, dict] = {}
     for job in jobgether_jobs:
-        url = str(job.get("url") or "")
+        url = str(job.url or "")
         try:
             html = fetch_jobgether_page_html(url)
         except (URLError, UnsafeUrlError, TimeoutError) as exc:
@@ -813,7 +814,7 @@ def fix_unknown_companies() -> ResponseReturnValue:
         updates, problem = jobgether_company_repair_updates(job, html)
         if problem or not updates:
             continue
-        jobgether_updates[int(job["id"])] = updates
+        jobgether_updates[job.id] = updates
 
     if jobgether_updates:
         with get_repos() as repos:
@@ -855,7 +856,7 @@ def delete_unknown_companies() -> ResponseReturnValue:
             batch = repos["jobs"].get_with_missing_company(user_id, limit=10_000)
             deleted = 0
             for job in batch:
-                repos["jobs"].delete(user_id, int(job["id"]))
+                repos["jobs"].delete(user_id, job.id)
                 deleted += 1
             repos["conn"].commit()
             return jsonify({"deleted": deleted})

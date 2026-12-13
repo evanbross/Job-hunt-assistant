@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import secrets
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
@@ -55,6 +56,7 @@ from backend.db import (
     IJobRepository,
 )
 from backend.db.job_columns import JobColumns
+from backend.rows.jobs import JobRow
 from backend.scanning.career_scan_digest import send_career_scan_digest
 from backend.scanning.career_site_scanner import CareerSiteScanner, validate_board_scan
 from backend.scanning.platform_detection import (
@@ -66,7 +68,11 @@ from backend.scoring.auto_reject_rules import (
     jd_blocklist_match,
     mongodb_hybrid_rejection_note,  # ai: claude-fable-5 | 2026-07-16
 )
-from backend.scoring.duplicate_checker import DuplicateChecker
+from backend.scoring.duplicate_checker import (
+    DuplicateChecker,
+    DuplicateTarget,
+    UninsertedJob,
+)
 from backend.scoring.duplicate_matching import db_match_for_job
 from backend.scoring.fit_scorer import FitScorer, ScoringInputs
 from backend.scoring.jd_enrichment import (
@@ -167,7 +173,7 @@ def _tracking_status_for_career_job(
     *,
     user_id: int,
     job: dict[str, object],
-    known_jobs: list[dict],
+    known_jobs: Sequence[DuplicateTarget],  # ai: claude-opus-5-5 | 2026-12-13
     jobs_repo: IJobRepository,
     dedup_checker: DuplicateChecker,
 ) -> tuple[str, str | None]:
@@ -188,7 +194,7 @@ def _tracking_status_for_career_job(
 
     job_url = str(job.get("job_url") or "").strip()
     local_job = jobs_repo.get_by_url(user_id, job_url) if job_url else None
-    local_status = (local_job or {}).get("job_queue_status")
+    local_status = local_job.job_queue_status if local_job else None  # ai: claude-opus-5-5 | 2026-12-13
 
     _DISMISSED = {"rejected", "skipped"}
     if (sheet_status and sheet_status.lower() in _DISMISSED) or (
@@ -466,7 +472,8 @@ def run_career_site_scan_task(
 
             inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
             rejection_rules = rejection_rules_repo.get_enabled(user_id)
-            known_jobs: list[dict] = jobs_repo.get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
+            # ai: claude-opus-5-5 | 2026-12-13 -- this scan's accepted jobs join the stored ones below
+            known_jobs: list[DuplicateTarget] = [*jobs_repo.get_duplicate_candidates(user_id)]
 
         logger.info(
             "Career-site scan started: %d site(s), trigger=%s",
@@ -780,7 +787,7 @@ def run_career_site_scan_task(
             with get_repos(user_id) as repos:
                 site_jobs_repo = repos["jobs"]
                 career_results_repo = repos["career_scan_results"]
-                local_job_by_url: dict[str, dict | None] = {}
+                local_job_by_url: dict[str, JobRow | None] = {}  # ai: claude-opus-5-5 | 2026-12-13
                 # ai: claude-sonnet-5 | 2026-10-05 -- a job_url already scored in
                 # any previous scan (this site or another) must not be re-sent
                 # to the AI scorer every run; see the scoring loop below.
@@ -817,7 +824,7 @@ def run_career_site_scan_task(
                 )
 
                 local_job = local_job_by_url.get(current_job_url)
-                local_status = (local_job or {}).get("job_queue_status")
+                local_status = local_job.job_queue_status if local_job else None  # ai: claude-opus-5-5 | 2026-12-13
 
                 _dismissed = {"rejected", "skipped"}
                 listing_filtered = False
@@ -1013,7 +1020,14 @@ def run_career_site_scan_task(
                         and promote_job_dict["job_queue_status"] != "possible_duplicate"
                     ):
                         promote_job_dict["job_queue_status"] = "triage"
-                    known_jobs.append(promote_job_dict)
+                    known_jobs.append(  # ai: claude-opus-5-5 | 2026-12-13
+                        UninsertedJob(
+                            company=promote_job_dict["company"],
+                            job_title=promote_job_dict["job_title"],
+                            url=promote_job_dict["url"],
+                            job_queue_status=promote_job_dict["job_queue_status"],
+                        )
+                    )
 
                 # ai: claude-opus-5-5 | 2026-11-19 -- a richer description for a job
                 # already in the queue is re-scored here, in the no-DB phase; the

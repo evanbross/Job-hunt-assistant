@@ -50,7 +50,7 @@ def test_new_job_resolves_through_alias_at_insert_time(pg_dsn: str) -> None:
         conn.commit()
 
         job = jobs.get_by_id(user_id, job_id)
-        assert job["company_normalized"] == normalize_company_name("Cash App")
+        assert job.company_normalized == normalize_company_name("Cash App")
     finally:
         conn.close()
 
@@ -66,13 +66,13 @@ def test_upsert_backfills_existing_jobs_retroactively(pg_dsn: str) -> None:
         # before the user ever declares the alias.
         job_id = jobs.insert(user_id, {"company": "Block", "job_title": "Engineer", "job_queue_status": "triage"})
         conn.commit()
-        assert jobs.get_by_id(user_id, job_id)["company_normalized"] == normalize_company_name("Block")
+        assert jobs.get_by_id(user_id, job_id).company_normalized == normalize_company_name("Block")
 
         aliases.upsert(user_id, alias_company="Block", canonical_company="Cash App")
         conn.commit()
 
         job = jobs.get_by_id(user_id, job_id)
-        assert job["company_normalized"] == normalize_company_name("Cash App")
+        assert job.company_normalized == normalize_company_name("Cash App")
     finally:
         conn.close()
 
@@ -109,13 +109,13 @@ def test_delete_alias_reverts_backfilled_jobs(pg_dsn: str) -> None:
         conn.commit()
         alias = aliases.upsert(user_id, alias_company="Block", canonical_company="Cash App")
         conn.commit()
-        assert jobs.get_by_id(user_id, job_id)["company_normalized"] == normalize_company_name("Cash App")
+        assert jobs.get_by_id(user_id, job_id).company_normalized == normalize_company_name("Cash App")
 
         aliases.delete(user_id, alias["id"])
         conn.commit()
 
         job = jobs.get_by_id(user_id, job_id)
-        assert job["company_normalized"] == normalize_company_name("Block")
+        assert job.company_normalized == normalize_company_name("Block")
         assert aliases.list(user_id) == []
     finally:
         conn.close()

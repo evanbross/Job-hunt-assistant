@@ -56,7 +56,9 @@ from urllib.error import URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backend.db import Repositories  # noqa: E402
 from backend.logging_setup import configure_logging  # noqa: E402
+from backend.rows.jobs import JobRow  # noqa: E402
 from backend.scanning.import_repair import (  # noqa: E402
     fetch_jobgether_page_html,
     is_jobgether_placeholder_company,
@@ -75,16 +77,16 @@ _USER_ID = 1  # sole account in this single-tenant deployment (evan@eross.com)
 _FETCH_INTERVAL_SECONDS = 1.0
 
 
-def _candidates(repos: dict) -> list[dict]:
+def _candidates(repos: Repositories) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
     jobs = repos["jobs"].get_all_ordered(_USER_ID)
     return [
         job
         for job in jobs
         if (
-            is_jobgether_placeholder_company(job.get("company"))
-            or is_missing_company(job.get("company"))
+            is_jobgether_placeholder_company(job.company)
+            or is_missing_company(job.company)
         )
-        and str(job.get("url") or "").startswith("https://jobgether.com/offer/")
+        and str(job.url or "").startswith("https://jobgether.com/offer/")
     ]
 
 
@@ -103,8 +105,8 @@ def main() -> None:
         unchanged = 0
         failed = 0
         for i, job in enumerate(candidates, start=1):
-            job_id = int(job["id"])
-            url = str(job["url"])
+            job_id = job.id
+            url = str(job.url)
             logger.info("[%d/%d] job %d: %s", i, len(candidates), job_id, url)
             if i > 1:
                 time.sleep(_FETCH_INTERVAL_SECONDS)
@@ -126,7 +128,7 @@ def main() -> None:
                 unchanged += 1
                 continue
 
-            logger.info("  company: %r -> %r", job.get("company") or "", updates["company"])
+            logger.info("  company: %r -> %r", job.company or "", updates["company"])
             if not args.dry_run:
                 repos["jobs"].update(_USER_ID, job_id, updates)
                 repos["conn"].commit()

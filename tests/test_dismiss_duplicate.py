@@ -21,7 +21,10 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.scoring.duplicate_matching import candidate_from_job_row
 from routes.jobs import jobs_bp
+from tests.job_rows import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:
@@ -53,10 +56,10 @@ class FakeMultiJobsRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows: dict[int, dict[str, Any]] = {row["id"]: dict(row) for row in rows}
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _TEST_USER_ID
         row = self.rows.get(job_id)
-        return dict(row) if row else None
+        return job_row(**row) if row else None
 
     def update(self, user_id: int, job_id: int, fields: dict[str, Any]) -> None:
         assert user_id == _TEST_USER_ID
@@ -69,21 +72,21 @@ class FakeMultiJobsRepo:
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: object,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         assert user_id == _TEST_USER_ID
         row = self.rows.get(job_id)
         if row is None or row["job_queue_status"] in excluded_statuses:
             return None
         row.update(fields)
-        return dict(row)
+        return job_row(**row)
 
-    def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all_ordered(self, user_id: int) -> list[JobRow]:
         assert user_id == _TEST_USER_ID
-        return [dict(row) for row in self.rows.values()]
+        return [job_row(**row) for row in self.rows.values()]
 
     # ai: claude-opus-5-5 | 2026-12-08 -- the duplicate-check read the routes use now
-    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]:
-        return self.get_all_ordered(user_id)
+    def get_duplicate_candidates(self, user_id: int) -> list[DuplicateCandidate]:
+        return [candidate_from_job_row(row) for row in self.get_all_ordered(user_id)]
 
 
 def test_dismiss_duplicate_resolves_when_two_jobs_fuzzy_match(
@@ -180,7 +183,7 @@ class FakeRaceJobsRepo(FakeMultiJobsRepo):
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: object,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         if job_id == self._race_job_id and job_id in self.rows:
             # Mutate the backing row itself (not a returned copy) so the
             # "concurrent apply" is visible both to this call's return

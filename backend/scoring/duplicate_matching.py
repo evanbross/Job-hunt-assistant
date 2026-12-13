@@ -17,9 +17,10 @@ normalization)."""
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
-from backend.scoring.duplicate_checker import DuplicateChecker
+from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.scoring.duplicate_checker import DuplicateChecker, DuplicateTarget
 from backend.scoring.posting_identity import is_same_posting
 from backend.scoring.skip_reasons import is_req_closed_job_row
 
@@ -42,24 +43,34 @@ def auto_duplicate_skip_feedback(duplicate_of_id: int | None, duplicate_hint: st
 
 
 # ai: claude-opus-5-5 | 2026-11-13
-def is_auto_duplicate_skip(job: dict) -> bool:
+# ai: claude-opus-5-5 | 2026-12-13 -- keyword fields: callers hold a JobRow or a migration's raw row
+def is_auto_duplicate_skip(
+    *, job_queue_status: str | None, skip_reason: str | None, skip_feedback: str | None
+) -> bool:
     """True when the app, not the user, skipped this job as a duplicate."""
     return (
-        job.get("job_queue_status") == "skipped"
-        and job.get("skip_reason") == "duplicate"
-        and str(job.get("skip_feedback") or "").startswith(_AUTO_DUPLICATE_SKIP_FEEDBACK_PREFIX)
+        job_queue_status == "skipped"
+        and skip_reason == "duplicate"
+        and (skip_feedback or "").startswith(_AUTO_DUPLICATE_SKIP_FEEDBACK_PREFIX)
     )
 
 
+# ai: claude-opus-5-5 | 2026-12-13
+def candidate_from_job_row(job: JobRow) -> DuplicateCandidate:
+    """A full row as a duplicate-check candidate, closed when the row itself is
+    (a single row can't see its duplicate_of_id chain; get_duplicate_candidates can)."""
+    return DuplicateCandidate.from_job_row(job, is_req_closed=is_req_closed_job_row(job))
+
+
 # ai: claude-opus-5 | 2026-09-23
-def dismissed_duplicate_ids(job: dict) -> set[int]:
+def dismissed_duplicate_ids(job: JobRow | DuplicateCandidate) -> set[int]:  # ai: claude-opus-5-5 | 2026-12-13
     """Job ids the user has explicitly dismissed as non-duplicates of *job*.
 
     Stored on the row as a JSON array by the dismiss-duplicate route. Returns an
     empty set for the unset/corrupt cases so callers can filter unconditionally.
     """
     try:
-        raw = json.loads(job.get("dismissed_duplicate_ids") or "[]")
+        raw = json.loads(job.dismissed_duplicate_ids or "[]")  # ai: claude-opus-5-5 | 2026-12-13
     except (TypeError, ValueError):
         return set()
     if not isinstance(raw, list):
@@ -79,7 +90,7 @@ def db_match_for_job(
     job_title: str,
     company: str,
     job_url: str,
-    known_jobs: list[dict],
+    known_jobs: Sequence[DuplicateTarget],  # ai: claude-opus-5-5 | 2026-12-13
     dedup_checker: DuplicateChecker,
     exclude_id: int | None = None,
     dismissed_ids: Collection[int] | None = None,
@@ -104,32 +115,26 @@ def db_match_for_job(
     skip_ids: set[int] = {int(i) for i in (dismissed_ids or ())}
     if exclude_id is not None:
         skip_ids.add(int(exclude_id))
-    known_jobs = [row for row in known_jobs if row.get("id") not in skip_ids]
+    candidates = [row for row in known_jobs if row.id not in skip_ids]  # ai: claude-opus-5-5 | 2026-12-13
 
     current_job_url = job_url.strip()
 
     # ai: claude-opus-5-5 | 2026-10-29 -- is_same_posting covers the exact URL and
     # every site job ID posting_identity knows (Ashby, LinkedIn, Phenom req IDs).
     exact_match = next(
-        (row for row in known_jobs if is_same_posting(row.get("url") or "", current_job_url)),
+        (row for row in candidates if is_same_posting(row.url or "", current_job_url)),  # ai: claude-opus-5-5 | 2026-12-13
         None,
     )
     if exact_match is not None:
-        tracked_status = (exact_match.get("job_queue_status") or "").strip() or "Tracked"
+        # ai: claude-opus-5-5 | 2026-12-13
+        tracked_status = exact_match.job_queue_status.strip() or "Tracked"
         duplicate_hint = (
-            f"Already tracked as \"{exact_match.get('job_title') or job_title}\" "
-            f"at {exact_match.get('company') or company} with status \"{tracked_status}\"."
+            f"Already tracked as \"{exact_match.job_title or job_title}\" "
+            f"at {exact_match.company or company} with status \"{tracked_status}\"."
         )
-        matched_id = exact_match.get("id")
-        return (
-            tracked_status,
-            "db_url",
-            duplicate_hint,
-            (int(matched_id) if matched_id is not None else None),
-            None,
-        )
+        return tracked_status, "db_url", duplicate_hint, exact_match.id, None
 
-    if not company.strip() or not job_title.strip() or not known_jobs:
+    if not company.strip() or not job_title.strip() or not candidates:  # ai: claude-opus-5-5 | 2026-12-13
         return None, None, None, None, None
 
     # ai: claude-opus-5 | 2026-09-23
@@ -141,7 +146,7 @@ def db_match_for_job(
     # fuzzy path is filtered; an exact URL match is the same posting and must
     # still be recognised — see the docstring. DuplicateChecker.check skips
     # these rows too.
-    fuzzy_candidates = [row for row in known_jobs if not is_req_closed_job_row(row)]
+    fuzzy_candidates = [row for row in candidates if not row.is_req_closed]  # ai: claude-opus-5-5 | 2026-12-13
     dup = dedup_checker.check(
         job_title=job_title,
         company=company,
@@ -152,13 +157,12 @@ def db_match_for_job(
         return None, None, None, None, None
 
     matched = dup["row"]  # ai: claude-opus-5-5 | 2026-10-29
-    tracked_status = (matched.get("job_queue_status") or "Tracked").strip()
+    tracked_status = (matched.job_queue_status or "Tracked").strip()  # ai: claude-opus-5-5 | 2026-12-13
     duplicate_hint = (
         f"Possible duplicate of \"{dup['sheet_title']}\" "
         f"at {dup['sheet_company']} already tracked "
         f"(title match: {dup['title_score']}%, company match: {dup['company_score']}%)"
     )
-    matched_id = matched.get("id")
     match_scores: dict[str, float] = {  # ai: claude-opus-5-5 | 2026-12-12
         "title_score": dup["title_score"],
         "company_score": dup["company_score"],
@@ -167,7 +171,7 @@ def db_match_for_job(
         tracked_status,
         "db_fuzzy",
         duplicate_hint,
-        (int(matched_id) if matched_id is not None else None),
+        matched.id,  # ai: claude-opus-5-5 | 2026-12-13
         match_scores,
     )
 

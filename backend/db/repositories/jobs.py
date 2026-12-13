@@ -34,6 +34,7 @@ from urllib.parse import urlparse
 
 import psycopg2
 
+from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scoring.company_matching import normalize_company_name
 from backend.scoring.skip_reasons import REQ_CLOSED_ROW_FLAG, REQ_CLOSED_SKIP_REASON
 from backend.user_events import announce_jobs_changed_after_commit
@@ -170,7 +171,7 @@ class PostgresJobRepository(_BaseRepo):
             f" {cls._description_unavailable_sql()} AS description_unavailable"
         )
 
-    def get_by_statuses(self, user_id: int, statuses: list[str]) -> list[dict[str, Any]]:
+    def get_by_statuses(self, user_id: int, statuses: list[str]) -> list[JobRow]:
         # ai: claude-sonnet-5 | 2026-09-14 — includes snoozed jobs:
         # duplicate-detection callers (jd_enrichment, email rescan, board
         # scan) must still see them so they don't re-create a duplicate of
@@ -189,7 +190,7 @@ class PostgresJobRepository(_BaseRepo):
             " ORDER BY found_at DESC",
             [user_id, *statuses],
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JobRow.from_db(r) for r in cur.fetchall()]  # ai: claude-opus-5-5 | 2026-12-13
 
     # ai: claude-opus-5-5 | 2026-10-23
     # The Job Queue page's server-side listing -- see backend/db/
@@ -355,19 +356,20 @@ class PostgresJobRepository(_BaseRepo):
         )
         return split_keyset_page([_row_to_dict(r) for r in cur.fetchall()], limit, len(keys))
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    # ai: claude-opus-5-5 | 2026-12-13 -- single-row reads return JobRow, not a dict
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         cur = self._execute(
             "SELECT * FROM jobs WHERE id = %s AND user_id = %s", (job_id, user_id)
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return JobRow.from_db(row) if row else None
 
-    def get_by_dedup_key(self, user_id: int, dedup_key: str) -> dict[str, Any] | None:
+    def get_by_dedup_key(self, user_id: int, dedup_key: str) -> JobRow | None:
         cur = self._execute(
             "SELECT * FROM jobs WHERE user_id = %s AND dedup_key = %s", (user_id, dedup_key)
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return JobRow.from_db(row) if row else None
 
     def count_by_base_dedup_key_and_statuses(
         self, user_id: int, base_dedup_key: str, statuses: list[str]
@@ -385,13 +387,13 @@ class PostgresJobRepository(_BaseRepo):
         )
         return int(cur.fetchone()["cnt"])
 
-    def get_by_url(self, user_id: int, url: str) -> dict[str, Any] | None:
+    def get_by_url(self, user_id: int, url: str) -> JobRow | None:
         cur = self._execute(
             "SELECT * FROM jobs WHERE user_id = %s AND url = %s", (user_id, url)
         )
         row = cur.fetchone()
         if row:
-            return _row_to_dict(row)
+            return JobRow.from_db(row)  # ai: claude-opus-5-5 | 2026-12-13
         # ai: claude-sonnet-4-6 | 2026-06-20
         # Fallback: match stored URLs that share the same base (path without query/fragment).
         # Handles auth-token URLs like WTTJ email links — the stored URL may have a ?token=
@@ -403,7 +405,7 @@ class PostgresJobRepository(_BaseRepo):
                 (user_id, base_url),
             )
             row = cur.fetchone()
-            return _row_to_dict(row) if row else None
+            return JobRow.from_db(row) if row else None  # ai: claude-opus-5-5 | 2026-12-13
         return None
 
     def get_not_a_fit_with_feedback(self, user_id: int, limit: int = 20) -> list[dict[str, Any]]:
@@ -422,21 +424,25 @@ class PostgresJobRepository(_BaseRepo):
         )
         return [_row_to_dict(r) for r in cur.fetchall()]
 
-    def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]:
-        """Every one of the user's jobs, full rows, each with REQ_CLOSED_ROW_FLAG."""
-        return self._ordered_with_req_closed_flag(user_id, "jobs.*")
+    # ai: claude-sonnet-5 | 2026-10-21
+    # on_sheet DESC keeps Applications Sheet jobs ahead of queue jobs —
+    # _closed_req_candidates depends on that ordering.
+    _ALL_ORDERED_SQL = "ORDER BY jobs.on_sheet DESC, jobs.found_at DESC, jobs.id DESC"
 
-    # ai: claude-opus-5-5 | 2026-12-08
-    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]:
-        """get_all_ordered's rows and order, narrowed to JobColumns.duplicate_candidate():
-        for duplicate checks, which run against every job and never read JD text."""
-        columns = ", ".join(f"jobs.{c}" for c in JobColumns.duplicate_candidate())
-        return self._ordered_with_req_closed_flag(user_id, columns)
+    # ai: claude-opus-5-5 | 2026-12-13 -- full rows only; the duplicate checks' is_req_closed flag
+    # is get_duplicate_candidates' alone, the one query whose callers read it.
+    def get_all_ordered(self, user_id: int) -> list[JobRow]:
+        """Every one of the user's jobs, full rows, Applications Sheet jobs first."""
+        cur = self._execute(
+            f"SELECT * FROM jobs WHERE user_id = %s {self._ALL_ORDERED_SQL}", (user_id,)
+        )
+        return [JobRow.from_db(r) for r in cur.fetchall()]
 
-    def _ordered_with_req_closed_flag(self, user_id: int, columns_sql: str) -> list[dict[str, Any]]:
-        # ai: claude-sonnet-5 | 2026-10-21
-        # on_sheet DESC keeps Applications Sheet jobs ahead of queue jobs —
-        # _closed_req_candidates depends on that ordering.
+    # ai: claude-opus-5-5 | 2026-12-13
+    def get_duplicate_candidates(self, user_id: int) -> list[DuplicateCandidate]:
+        """get_all_ordered's order, narrowed to JobColumns.duplicate_candidate() plus
+        REQ_CLOSED_ROW_FLAG: for duplicate checks, which run against every job and
+        never read JD text."""
         # ai: claude-sonnet-5 | 2026-09-23
         # REQ_CLOSED_ROW_FLAG folds req-closed status into one column so
         # duplicate detection (the main consumer of these rows) can skip dead
@@ -453,6 +459,7 @@ class PostgresJobRepository(_BaseRepo):
         # duplicate_of_id (any number of hops, capped to guard against a bad
         # cycle) and flags a row closed if it or anything downstream in its
         # chain is closed by either direct shape.
+        columns_sql = ", ".join(f"jobs.{c}" for c in JobColumns.duplicate_candidate())  # ai: claude-opus-5-5 | 2026-12-13
         cur = self._execute(
             "WITH RECURSIVE dup_chain AS ("
             " SELECT id AS start_id, id AS node_id, duplicate_of_id, 0 AS depth"
@@ -471,13 +478,12 @@ class PostgresJobRepository(_BaseRepo):
             " ) AS stage_closed"
             " FROM jobs j WHERE j.user_id = %s"
             ")"
-            f" SELECT {columns_sql}, EXISTS ("  # ai: claude-opus-5-5 | 2026-12-08 -- callers pass only JobColumns-built lists
+            f" SELECT {columns_sql}, EXISTS ("
             " SELECT 1 FROM dup_chain dc"
             " JOIN closed_nodes cn ON cn.id = dc.node_id"
             " WHERE dc.start_id = jobs.id AND (cn.self_closed OR cn.stage_closed)"
             f") AS {REQ_CLOSED_ROW_FLAG}"
-            " FROM jobs WHERE jobs.user_id = %s"
-            " ORDER BY jobs.on_sheet DESC, jobs.found_at DESC, jobs.id DESC",
+            f" FROM jobs WHERE jobs.user_id = %s {self._ALL_ORDERED_SQL}",  # ai: claude-opus-5-5 | 2026-12-13
             (
                 user_id,
                 user_id,
@@ -487,7 +493,7 @@ class PostgresJobRepository(_BaseRepo):
                 user_id,
             ),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [DuplicateCandidate.from_db(r) for r in cur.fetchall()]  # ai: claude-opus-5-5 | 2026-12-13
 
     # ai: claude-sonnet-5 | 2026-08-09
     # ai: claude-fable-5 | 2026-07-14
@@ -651,13 +657,13 @@ class PostgresJobRepository(_BaseRepo):
         "COALESCE(TRIM(LOWER(company)), '') IN ('', 'unknown', 'unknown company', 'null', 'none')"
     )
 
-    def get_with_missing_company(self, user_id: int, limit: int = 15) -> list[dict[str, Any]]:
+    def get_with_missing_company(self, user_id: int, limit: int = 15) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
         cur = self._execute(
             f"SELECT * FROM jobs WHERE user_id = %s AND {self._MISSING_COMPANY_SQL}"
             " ORDER BY id DESC LIMIT %s",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JobRow.from_db(r) for r in cur.fetchall()]
 
     def count_with_missing_company(self, user_id: int) -> int:
         cur = self._execute(
@@ -761,7 +767,7 @@ class PostgresJobRepository(_BaseRepo):
         fields: dict[str, Any],
         condition_sql: str,
         condition_params: Sequence[Any],
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """One atomic UPDATE of *job_id* that applies only while *condition_sql*
         (a SQL boolean over the jobs row) holds -- the check and the write in one
         statement, so nothing can land between them. Returns the updated row, or
@@ -778,7 +784,7 @@ class PostgresJobRepository(_BaseRepo):
         if row is None:
             return None
         announce_jobs_changed_after_commit(self._conn, user_id)
-        return _row_to_dict(row)
+        return JobRow.from_db(row)  # ai: claude-opus-5-5 | 2026-12-13
 
     # ai: claude-opus-5-5 | 2026-12-11
     def _update_if_status(
@@ -789,7 +795,7 @@ class PostgresJobRepository(_BaseRepo):
         statuses: Collection[str],
         *,
         status_in: bool,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """update_if_status_in (status_in=True) and update_if_status_not_in.
         An empty inclusion list matches no status, so nothing is written; an
         empty exclusion list excludes none, so the write is unguarded."""
@@ -829,7 +835,7 @@ class PostgresJobRepository(_BaseRepo):
         job_id: int,
         fields: dict[str, Any],
         excluded_statuses: Collection[str],
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """Atomically update *job_id* with *fields*, but only if its current
         status is not in *excluded_statuses*.
 
@@ -852,7 +858,7 @@ class PostgresJobRepository(_BaseRepo):
         job_id: int,
         fields: dict[str, Any],
         included_statuses: Collection[str],
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """Atomically update *job_id* with *fields*, but only if its current
         status is one of *included_statuses*.
 
@@ -879,7 +885,7 @@ class PostgresJobRepository(_BaseRepo):
     # ai: claude-sonnet-5 | 2026-10-09
     def update_if_company_missing(
         self, user_id: int, job_id: int, fields: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """Atomically update *job_id* with *fields*, but only if its company
         is still missing/placeholder (same definition as
         get_with_missing_company's _MISSING_COMPANY_SQL).
@@ -912,7 +918,7 @@ class PostgresJobRepository(_BaseRepo):
         self,
         user_id: int,
         job_id: int,
-        judged: dict[str, Any],
+        judged: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
         certainty: dict[str, Any],
     ) -> bool:
         """Store a re-judged certainty only if the job's company, title and URL
@@ -937,9 +943,9 @@ class PostgresJobRepository(_BaseRepo):
                 certainty[JobColumns.CERTAINTY_REASON],
                 job_id,
                 user_id,
-                judged.get(JobColumns.COMPANY),
-                judged.get(JobColumns.JOB_TITLE),
-                judged.get(JobColumns.URL),
+                judged.company,
+                judged.job_title,
+                judged.url,
             ],
         )
         # ai: claude-opus-5-5 | 2026-11-20

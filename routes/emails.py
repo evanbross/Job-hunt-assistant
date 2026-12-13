@@ -59,6 +59,7 @@ from backend.email.email_parser import (
     ParsedJob,
 )
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
+from backend.rows.jobs import JobRow
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
 from backend.scanning.job_sightings import (
     email_sighting_capture,
@@ -68,6 +69,7 @@ from backend.scanning.job_sightings import (
 from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.duplicate_matching import (
     auto_duplicate_skip_feedback,
+    candidate_from_job_row,
     db_match_for_job,
     is_near_certain_duplicate,
 )
@@ -115,8 +117,8 @@ def job_url_base(url: str) -> str:
 
 # ai: claude-sonnet-5 | 2026-09-22
 def find_existing_email_job_match(
-    parsed: ParsedJob, candidates: list[dict], dedup_checker: DuplicateChecker  # ai: claude-opus-5-5 | 2026-12-12
-) -> dict | None:
+    parsed: ParsedJob, candidates: list[JobRow], dedup_checker: DuplicateChecker  # ai: claude-opus-5-5 | 2026-12-13
+) -> JobRow | None:
     """Match a freshly re-parsed job against this email's previously-extracted
     active jobs, so a rescan can update a row in place instead of deleting and
     recreating one that still represents the same listing.
@@ -130,19 +132,23 @@ def find_existing_email_job_match(
     if parsed_url:
         parsed_base = job_url_base(parsed_url)
         for candidate in candidates:
-            candidate_url = str(candidate.get("url") or "").strip()
+            candidate_url = str(candidate.url or "").strip()
             if not candidate_url:
                 continue
             if candidate_url == parsed_url or job_url_base(candidate_url) == parsed_base:
                 return candidate
 
+    # ai: claude-opus-5-5 | 2026-12-13 -- these are the email's own active rows, so no
+    # duplicate chain decides anything here; the direct closed mark is enough.
     match = dedup_checker.check(
         job_title=str(parsed.get("job_title") or ""),
         company=str(parsed.get("company") or ""),
         job_url=parsed_url,
-        sheet_jobs=candidates,
+        sheet_jobs=[candidate_from_job_row(candidate) for candidate in candidates],
     )
-    return match["row"] if match else None  # ai: claude-opus-5-5 | 2026-10-29
+    if match is None:
+        return None
+    return next(candidate for candidate in candidates if candidate.id == match["row"].id)
 
 
 # ─── Scanned email routes ────────────────────────────────────────────────────
@@ -401,33 +407,36 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
         # and updated in place; only entries left unmatched after the parse
         # (see the write phase) are deleted, so a rescan no longer wipes rows
         # that still represent the same listing.
-        all_jobs: list[dict] = job_repo.get_all_ordered(user_id)
-        existing_email_jobs: list[dict] = [
+        all_jobs = job_repo.get_all_ordered(user_id)  # ai: claude-opus-5-5 | 2026-12-13
+        existing_email_jobs = [
             job
             for job in all_jobs
-            if job.get("job_queue_status") in _ACTIVE_RESCAN_STATUSES
+            if job.job_queue_status in _ACTIVE_RESCAN_STATUSES
             and (
-                (job.get(JobColumns.DEDUP_KEY) or "") == email_id
-                or (job.get(JobColumns.DEDUP_KEY) or "").startswith(base_id + ":")
+                (job.dedup_key or "") == email_id
+                or (job.dedup_key or "").startswith(base_id + ":")
             )
         ]
-        existing_email_job_ids = {job["id"] for job in existing_email_jobs}
+        existing_email_job_ids = {job.id for job in existing_email_jobs}
         # ai: claude-opus-5-5 | 2026-11-17 -- this email's rows the user already
         # acted on (or the scan auto-skipped). Each rescan used to add every one
         # of them again as a new skipped "duplicate" of the last copy.
-        settled_email_jobs: list[dict] = [
+        settled_email_jobs = [  # ai: claude-opus-5-5 | 2026-12-13
             job
             for job in all_jobs
-            if job["id"] not in existing_email_job_ids
+            if job.id not in existing_email_job_ids
             and (
-                (job.get(JobColumns.DEDUP_KEY) or "") == email_id
-                or (job.get(JobColumns.DEDUP_KEY) or "").startswith(base_id + ":")
+                (job.dedup_key or "") == email_id
+                or (job.dedup_key or "").startswith(base_id + ":")
             )
         ]
         # Duplicate-hint detection must exclude this email's own jobs so a
         # rescanned job is never flagged as a duplicate of itself.
-        known_jobs: list[dict] = [
-            job for job in all_jobs if job["id"] not in existing_email_job_ids
+        # ai: claude-opus-5-5 | 2026-12-13 -- duplicate candidates, which carry the duplicate-chain closed flag
+        known_jobs = [
+            job
+            for job in job_repo.get_duplicate_candidates(user_id)
+            if job.id not in existing_email_job_ids
         ]
 
         subject_rules = repos["email_subject_rules"].get_enabled(user_id)
@@ -523,7 +532,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
     # Pool of this email's still-active jobs available to match against.
     # Consumed as parsed jobs below claim a match; whatever's left at the end
     # no longer corresponds to anything in the fresh parse and gets deleted.
-    unmatched_email_jobs: list[dict] = list(existing_email_jobs)
+    unmatched_email_jobs: list[JobRow] = list(existing_email_jobs)  # ai: claude-opus-5-5 | 2026-12-13
     already_settled = 0  # ai: claude-opus-5-5 | 2026-11-17
 
     jobs_to_write: list[dict] = []
@@ -600,7 +609,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
         # a job-alert digest (LinkedIn, etc.) is often too thin to score well.
         # Skipped when the existing job already has a real JD, so a rescan
         # doesn't re-fetch forever once a job has been properly enriched.
-        existing_description = matched_existing.get(JobColumns.JOB_DESCRIPTION) if matched_existing else None
+        existing_description = matched_existing.job_description if matched_existing else None  # ai: claude-opus-5-5 | 2026-12-13
         existing_jd_text = job_description_text(matched_existing) if matched_existing else ""
         jd_text = ""
         if job_url.startswith("https://") and len(existing_jd_text) < MIN_REFRESHED_TEXT_CHARS:
@@ -678,8 +687,8 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
         jobs_to_write.append({"job_data": job_data, "matched_existing": matched_existing})
 
     # ── Write results (DB reopened only for this fast phase) ──────────────
-    created: list[dict] = []
-    updated: list[dict] = []
+    created: list[JobRow] = []  # ai: claude-opus-5-5 | 2026-12-13
+    updated: list[JobRow] = []
     jd_captures_queued = 0  # ai: claude-opus-5-5 | 2026-11-17
     with get_repos() as repos:
         job_repo = repos["jobs"]
@@ -695,11 +704,11 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
                 # ai: claude-sonnet-5 | 2026-09-22
                 # Update in place — preserve the row's id/dedup_key/found_at
                 # (when this listing was first seen) rather than recreating it.
-                job_repo.update(user_id, matched_existing["id"], job_data)
+                job_repo.update(user_id, matched_existing.id, job_data)  # ai: claude-opus-5-5 | 2026-12-13
                 # ai: claude-opus-5-5 | 2026-12-12 -- written just above in this transaction, so it's there
-                updated_job = job_repo.get_by_id(user_id, matched_existing["id"])
-                if updated_job is not None:
-                    updated.append(updated_job)
+                stored_job = job_repo.get_by_id(user_id, matched_existing.id)
+                if stored_job is not None:
+                    updated.append(stored_job)
             else:
                 job_data[JobColumns.DEDUP_KEY] = _rescan_job_dedup_key(
                     job_repo, user_id, base_id, job_idx
@@ -709,14 +718,15 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
                 new_id = insert_or_record_sighting(
                     repos, user_id, job_data, SightingChannel.EMAIL
                 )
-                created_job = job_repo.get_by_id(user_id, new_id) if new_id is not None else None  # ai: claude-opus-5-5 | 2026-12-12
-                if created_job is not None:
-                    created.append(created_job)
+                stored_job = job_repo.get_by_id(user_id, new_id) if new_id is not None else None  # ai: claude-opus-5-5 | 2026-12-13
+                if stored_job is not None:
+                    created.append(stored_job)
             # ai: claude-opus-5-5 | 2026-11-17 -- as routes/scan.py does for a new job.
-            if queue_tracking_link_jd_capture(
+            # ai: claude-opus-5-5 | 2026-12-13 -- judged on the row as stored; a sighting has none
+            if stored_job is not None and queue_tracking_link_jd_capture(
                 repos,
                 user_id,
-                job_data,
+                stored_job,
                 origin=CaptureQueueOrigin.EMAIL_SCAN,
                 origin_detail=f'{sender} — "{subject}"',
             ):
@@ -725,7 +735,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
         # Active jobs from this email that no longer match anything in the
         # fresh parse (listing removed/replaced) — remove them.
         for stale_job in unmatched_email_jobs:
-            job_repo.delete(user_id, stale_job["id"])
+            job_repo.delete(user_id, stale_job.id)
 
         repos["scanned_emails"].mark_scanned(
             user_id,
@@ -740,7 +750,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
 
     return jsonify(
         {
-            "jobs": created + updated,
+            "jobs": [job.to_json() for job in created + updated],  # ai: claude-opus-5-5 | 2026-12-13
             "message": (
                 f"Rescanned — {len(created)} new, {len(updated)} updated, "
                 f"{len(unmatched_email_jobs)} removed"

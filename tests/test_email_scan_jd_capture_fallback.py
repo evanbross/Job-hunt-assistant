@@ -33,6 +33,7 @@ import pytest
 import config
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
+from backend.rows.jobs import JobRow
 from backend.settings_service import set_setting
 from routes import scan
 from tests.db_roles import runtime_database_url
@@ -143,7 +144,7 @@ def _run_scan(monkeypatch: pytest.MonkeyPatch, dsn: str, user_id: int, scanner: 
     scan.run_scan_task.apply(args=(user_id,))
 
 
-def _jobs_and_queue(dsn: str, user_id: int) -> tuple[list[dict], list[dict]]:
+def _jobs_and_queue(dsn: str, user_id: int) -> tuple[list[JobRow], list[dict]]:  # ai: claude-opus-5-5 | 2026-12-13
     repos = open_repositories(dsn)
     try:
         set_current_user(repos["conn"].cursor(), user_id)
@@ -163,7 +164,7 @@ def test_a_digest_with_no_real_jd_queues_a_browser_capture(
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
     assert len(jobs) == 1
     job = jobs[0]
-    assert not job["job_description"]
+    assert not job.job_description
     [queued] = queue
     assert queued["url"] == _TRACKING_URL
     assert queued["origin"] == "email_scan"
@@ -177,7 +178,7 @@ def test_a_digest_whose_direct_fetch_succeeds_queues_nothing(
 
     jobs, queue = _jobs_and_queue(pg_dsn, user_id)
     assert len(jobs) == 1
-    assert jobs[0]["job_description"] == FetchesARealJd.text
+    assert jobs[0].job_description == FetchesARealJd.text
     assert queue == []
 
 

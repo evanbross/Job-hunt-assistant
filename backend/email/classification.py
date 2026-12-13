@@ -16,8 +16,8 @@ import logging
 from datetime import UTC, datetime
 
 from backend.db import IJobRepository
-from backend.db.job_columns import JobColumns
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
+from backend.rows.jobs import JobRow
 from backend.utils.utils import ACTIVE_JOB_STATUSES
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ def email_date_from_message(full_msg: dict) -> str | None:
 # ai: claude-sonnet-4-6 | 2026-07-02
 # ai: claude-sonnet-5 | 2026-08-20 — added user_id (multi-tenancy migration)
 def maybe_mark_source_email_read(
-    user_id: int, job: dict[str, object], job_repo: IJobRepository
+    user_id: int, job: JobRow, job_repo: IJobRepository  # ai: claude-opus-5-5 | 2026-12-13
 ) -> None:
     """Mark the source Gmail message read once no active queue jobs remain for it.
 
@@ -64,8 +64,8 @@ def maybe_mark_source_email_read(
     scan) per FLASK_STANDARDS.md — any helper used by two or more blueprints
     belongs in this shared module, not in one of the blueprints.
     """
-    dedup_key = str(job.get(JobColumns.DEDUP_KEY) or "").strip()
-    sender_email = str(job.get("sender_email") or "").strip()
+    dedup_key = str(job.dedup_key or "").strip()
+    sender_email = str(job.sender_email or "").strip()
     if not dedup_key or not sender_email:
         return
 

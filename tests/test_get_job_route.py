@@ -51,7 +51,9 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.jobs import JobRow
 from routes.jobs import jobs_bp
+from tests.job_rows import job_row
 
 _TEST_USER_ID = 1
 
@@ -76,10 +78,10 @@ class FakeJobsRepo:
     def __init__(self, jobs_by_id: dict[int, dict[str, Any]]) -> None:
         self.jobs_by_id = jobs_by_id
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _TEST_USER_ID
         job = self.jobs_by_id.get(job_id)
-        return dict(job) if job is not None else None
+        return job_row(**job) if job is not None else None
 
 
 class FakeStagesRepo:

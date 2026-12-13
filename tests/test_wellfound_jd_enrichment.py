@@ -293,10 +293,10 @@ def test_scan_enriches_wellfound_job_via_fetcher(
     assert FakeWellfoundJobFetcher.fetched_urls == [_CANONICAL_URL]
     # The fetched JD is stored as the real description and as the snippet,
     # instead of the first 300 chars of the email body (a tracking URL).
-    assert job["job_description"] == _FAKE_JD
-    assert job["raw_jd_snippet"] == _FAKE_JD[:6000]
+    assert job.job_description == _FAKE_JD
+    assert job.raw_jd_snippet == _FAKE_JD[:6000]
     # The stored URL is canonicalized for stable duplicate detection.
-    assert job["url"] == _CANONICAL_URL
+    assert job.url == _CANONICAL_URL
 
 
 # ai: claude-opus-5-5 | 2026-11-07
@@ -333,5 +333,5 @@ def test_hosted_scan_queues_wellfound_jobs_for_the_extension(
     finally:
         repos["conn"].close()
 
-    assert [job["url"] for job in jobs] == [_CANONICAL_URL]
+    assert [job.url for job in jobs] == [_CANONICAL_URL]
     assert [(row["url"], row["site_name"]) for row in queued] == [(_CANONICAL_URL, "Wellfound")]

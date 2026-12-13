@@ -39,12 +39,14 @@ import argparse
 import logging
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TypeVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.logging_setup import configure_logging  # noqa: E402
+from backend.rows.jobs import DuplicateCandidate, JobRow  # noqa: E402
 from backend.scanning.import_repair import (  # noqa: E402
     DuplicateRecheck,
     plan_duplicate_recheck,
@@ -59,25 +61,35 @@ logger = logging.getLogger(__name__)
 
 _USER_ID = 1  # sole account in this single-tenant deployment
 _WAAS_JOB_URL_PREFIX = "https://www.workatastartup.com/jobs/"
+RowT = TypeVar("RowT", JobRow, DuplicateCandidate)
 
 
-def _targets(all_jobs: list[dict[str, Any]], url_prefixes: list[str]) -> list[dict[str, Any]]:
+# ai: claude-opus-5-5 | 2026-12-13 -- JobRow rows
+def _targets(all_jobs: list[JobRow], url_prefixes: list[str]) -> list[JobRow]:
     return [
         job
         for job in all_jobs
         if (
-            job.get("duplicate_of_id") is not None
-            and (job.get("job_queue_status") == "possible_duplicate" or is_auto_duplicate_skip(job))
+            job.duplicate_of_id is not None
+            and (
+                job.job_queue_status == "possible_duplicate"
+                or is_auto_duplicate_skip(
+                    job_queue_status=job.job_queue_status,
+                    skip_reason=job.skip_reason,
+                    skip_feedback=job.skip_feedback,
+                )
+            )
         )
-        or any(str(job.get("url") or "").startswith(prefix) for prefix in url_prefixes)
+        or any(str(job.url or "").startswith(prefix) for prefix in url_prefixes)
     ]
 
 
-def _describe(plan: DuplicateRecheck, job: dict[str, Any], by_id: dict[int, dict[str, Any]]) -> tuple[str, str]:
-    def label(row: dict[str, Any] | None) -> str:
-        return f"#{row['id']} {row.get('company')} | {row.get('job_title')}" if row else "-"
+# ai: claude-opus-5-5 | 2026-12-13 -- JobRow rows
+def _describe(plan: DuplicateRecheck, job: JobRow, by_id: dict[int, JobRow]) -> tuple[str, str]:
+    def label(row: JobRow | None) -> str:
+        return f"#{row.id} {row.company} | {row.job_title}" if row else "-"
 
-    old = by_id.get(job["duplicate_of_id"]) if job.get("duplicate_of_id") else None
+    old = by_id.get(job.duplicate_of_id) if job.duplicate_of_id else None
     new = by_id.get(plan.duplicate_of_id) if plan.duplicate_of_id else None
     if plan.restores_auto_skip and new is None:
         kind = "auto-skip undone"
@@ -87,8 +99,16 @@ def _describe(plan: DuplicateRecheck, job: dict[str, Any], by_id: dict[int, dict
         kind = "newly flagged"
     else:
         kind = "re-pointed"
-    status = f"{job.get('job_queue_status')} -> {plan.status}" if plan.status else f"{job.get('job_queue_status')} (kept)"
+    status = f"{job.job_queue_status} -> {plan.status}" if plan.status else f"{job.job_queue_status} (kept)"
     return kind, f"{label(job)}  [{status}]  was {label(old)}  now {label(new)}"
+
+
+# ai: claude-opus-5-5 | 2026-12-13
+def _waas_renamed(row: RowT) -> RowT:
+    """*row* with a Work at a Startup listing's company line cleaned, in memory."""
+    if not str(row.url or "").startswith(_WAAS_JOB_URL_PREFIX):
+        return row
+    return replace(row, company=workatastartup_company_name(str(row.company or "")))
 
 
 def main() -> None:
@@ -102,17 +122,18 @@ def main() -> None:
 
     with get_repos(_USER_ID) as repos:
         all_jobs = repos["jobs"].get_all_ordered(_USER_ID)
+        candidates = repos["jobs"].get_duplicate_candidates(_USER_ID)  # ai: claude-opus-5-5 | 2026-12-13
     if args.preview_waas_renames:
-        for job in all_jobs:
-            if str(job.get("url") or "").startswith(_WAAS_JOB_URL_PREFIX):
-                job["company"] = workatastartup_company_name(str(job.get("company") or ""))
-    by_id = {int(job["id"]): job for job in all_jobs}
+        # ai: claude-opus-5-5 | 2026-12-13 -- rows are frozen: rename in copies of both lists
+        all_jobs = [_waas_renamed(job) for job in all_jobs]
+        candidates = [_waas_renamed(candidate) for candidate in candidates]
+    by_id = {job.id: job for job in all_jobs}
     targets = _targets(all_jobs, args.url_prefix)
     logger.info("Re-checking %d job(s) of %d", len(targets), len(all_jobs))
 
     counts: Counter[str] = Counter()
     for job in targets:
-        plan = plan_duplicate_recheck(job, all_jobs)
+        plan = plan_duplicate_recheck(job, candidates)  # ai: claude-opus-5-5 | 2026-12-13
         if plan is None:
             counts["unchanged"] += 1
             continue
@@ -124,7 +145,7 @@ def main() -> None:
         # Re-plan from a live read under the duplicate-check lock: the
         # snapshot above is only for choosing targets and for the report.
         with get_repos(_USER_ID) as repos:
-            live_job = repos["jobs"].get_by_id(_USER_ID, int(job["id"]))
+            live_job = repos["jobs"].get_by_id(_USER_ID, job.id)
             if live_job and post_repair_duplicate_check(_USER_ID, repos["jobs"], live_job):
                 repos["conn"].commit()
 

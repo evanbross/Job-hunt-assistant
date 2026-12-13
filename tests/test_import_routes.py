@@ -287,7 +287,7 @@ def test_fix_unknown_companies_repairs_jobgether_row_via_live_page_fetch(
         updated = PostgresJobRepository(conn).get_by_id(user_id, job_id)
     finally:
         conn.close()
-    assert updated["company"] == "TestCo"
+    assert updated.company == "TestCo"
     # ai: claude-opus-5-5 | 2026-11-19 -- its capture-time "company missing" reason is now stale
     assert queued_certainty_rejudges == [(user_id, job_id)]
 
@@ -329,7 +329,7 @@ def test_fix_unknown_companies_still_repairs_non_jobgether_rows(
         updated = PostgresJobRepository(conn).get_by_id(user_id, job_id)
     finally:
         conn.close()
-    assert updated["company"] == "Acmeco"
+    assert updated.company == "Acmeco"
     assert queued_certainty_rejudges == [(user_id, job_id)]  # ai: claude-opus-5-5 | 2026-11-19
 
 
@@ -389,4 +389,4 @@ def test_fix_unknown_companies_does_not_overwrite_concurrent_user_correction(
         updated = PostgresJobRepository(conn).get_by_id(user_id, job_id)
     finally:
         conn.close()
-    assert updated["company"] == "UserCorrectedCo"
+    assert updated.company == "UserCorrectedCo"

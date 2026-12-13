@@ -31,6 +31,7 @@ from backend.db import (
     get_connection,
 )
 from backend.db.row_level_security import set_current_user
+from backend.rows.jobs import JobRow
 from routes.applications import applications_bp
 from tests.db_roles import runtime_database_url
 from tests.login_session import sign_in
@@ -92,7 +93,7 @@ def _tracked_job_with_a_later_stage(pg_dsn: str, user_id: int) -> int:
     return _with_repo(pg_dsn, user_id, seed)
 
 
-def _job(pg_dsn: str, user_id: int, job_id: int) -> dict[str, Any]:
+def _job(pg_dsn: str, user_id: int, job_id: int) -> JobRow | None:  # ai: claude-opus-5-5 | 2026-12-13
     return _with_repo(pg_dsn, user_id, lambda conn: PostgresJobRepository(conn).get_by_id(user_id, job_id))
 
 
@@ -105,10 +106,10 @@ def _sheet_row(client: Any, job_id: int) -> tuple[dict[str, Any], dict[str, int]
     return row, columns
 
 
-def _instant(value: str) -> datetime:
+def _instant(value: str | datetime) -> datetime:  # ai: claude-opus-5-5 | 2026-12-13
     """found_at as an instant: Postgres renders timestamptz in the session's time
     zone, so the same moment can come back as 10:20-05:00 or 15:20+00:00."""
-    return datetime.fromisoformat(value)
+    return value if isinstance(value, datetime) else datetime.fromisoformat(value)
 
 
 def _cell(row: dict[str, Any], columns: dict[str, int], label: str) -> str:
@@ -140,10 +141,10 @@ def test_saving_only_notes_keeps_found_at_and_the_queue_status(
 
     assert response.status_code == 200
     job = _job(pg_dsn, user_id, job_id)
-    assert job["notes"] == "Recruiter called back"
-    assert _instant(job["found_at"]) == _instant(_FOUND_AT)
-    assert job["found_at_has_time"] is True
-    assert job["job_queue_status"] == "applied"
+    assert job.notes == "Recruiter called back"
+    assert _instant(job.found_at) == _instant(_FOUND_AT)
+    assert job.found_at_has_time is True
+    assert job.job_queue_status == "applied"
 
 
 def test_a_stale_tab_sending_the_old_form_shape_changes_neither(
@@ -168,8 +169,8 @@ def test_a_stale_tab_sending_the_old_form_shape_changes_neither(
 
     assert response.status_code == 200
     job = _job(pg_dsn, user_id, job_id)
-    assert _instant(job["found_at"]) == _instant(_FOUND_AT)
-    assert job["job_queue_status"] == "applied"
+    assert _instant(job.found_at) == _instant(_FOUND_AT)
+    assert job.job_queue_status == "applied"
 
 
 def test_an_explicit_found_date_replaces_found_at_with_a_date_only_value(
@@ -185,8 +186,8 @@ def test_an_explicit_found_date_replaces_found_at_with_a_date_only_value(
 
     assert response.status_code == 200
     job = _job(pg_dsn, user_id, job_id)
-    assert _instant(job["found_at"]) == _instant("2026-11-28T12:00:00+00:00")
-    assert job["found_at_has_time"] is False
+    assert _instant(job.found_at) == _instant("2026-11-28T12:00:00+00:00")
+    assert job.found_at_has_time is False
     row, columns = _sheet_row(client, job_id)
     assert _cell(row, columns, "Date") == "2026-12-08"  # still the latest stage's
 
@@ -208,8 +209,8 @@ def test_adding_a_row_with_a_status_label_records_it_as_the_first_stage(
     [row] = [row for row in response.get_json()["rows"] if row["stages"]]
     assert [stage["status"] for stage in row["stages"]] == ["recruiter_screen"]
     job = _job(pg_dsn, user_id, row["row_number"])
-    assert job["job_queue_status"] == "applied"
-    assert _instant(job["found_at"]) == _instant("2026-12-05T12:00:00+00:00")
+    assert job.job_queue_status == "applied"
+    assert _instant(job.found_at) == _instant("2026-12-05T12:00:00+00:00")
 
 
 def test_emptying_notes_clears_them(pg_dsn: str, client_and_user: tuple[Any, int]) -> None:
@@ -222,4 +223,4 @@ def test_emptying_notes_clears_them(pg_dsn: str, client_and_user: tuple[Any, int
     response = client.put(f"/api/applications/{job_id}", json={"company": "Acme", "job_title": "Engineer", "notes": ""})
 
     assert response.status_code == 200
-    assert _job(pg_dsn, user_id, job_id)["notes"] is None
+    assert _job(pg_dsn, user_id, job_id).notes is None

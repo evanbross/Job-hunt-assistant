@@ -55,6 +55,7 @@ from backend.cover_letter.document_render import DOCUMENT_MIMETYPES, render_docu
 from backend.cover_letter.phrase_book import format_phrase_book_section
 from backend.cover_letter.resume_tailor import ResumeTailoringGenerator
 from backend.resume.resume_prompt import resume_prompt_text
+from backend.rows.jobs import JobRow
 from backend.scoring.jd_enrichment import job_description_text
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from backend.utils.utils import (
@@ -74,7 +75,7 @@ cover_letter_bp = Blueprint("cover_letter", __name__)
 
 
 # ai: claude-fable-5 | 2026-07-13
-def job_and_resume_prompt_blocks(job: dict, resume_row: dict | None) -> tuple[str, str]:
+def job_and_resume_prompt_blocks(job: JobRow, resume_row: dict | None) -> tuple[str, str]:  # ai: claude-opus-5-5 | 2026-12-13
     """Build the job-description and resume prompt sections shared by the
     pitch/chat routes in this blueprint.
 
@@ -352,13 +353,13 @@ def generate_pitch(job_id: int) -> ResponseReturnValue:
     if not job:
         return jsonify({"error": "Job not found"}), 404
 
-    company = job.get("company") or "the company"
-    job_title = job.get("job_title") or "the position"
+    company = job.company or "the company"
+    job_title = job.job_title or "the position"
 
     # ai: claude-fable-5 | 2026-07-13
     context_block, resume_block = job_and_resume_prompt_blocks(job, resume_row)
     if not context_block:
-        fit_reasoning = (job.get("fit_reasoning") or "").strip()
+        fit_reasoning = (job.fit_reasoning or "").strip()
         if fit_reasoning:
             context_block = (
                 f"\nJOB CONTEXT (from fit analysis):\n{fit_reasoning[:1500]}\n"
@@ -462,8 +463,8 @@ def pitch_chat(job_id: int) -> ResponseReturnValue:
     current_text = body.current_text
     pitch_type = body.type
 
-    company = job.get("company") or "the company"
-    job_title = job.get("job_title") or "the position"
+    company = job.company or "the company"
+    job_title = job.job_title or "the position"
     pitch_label = (
         "why you want to work at this company"
         if pitch_type == "why_company"
@@ -555,8 +556,8 @@ def cover_letter_chat(job_id: int) -> ResponseReturnValue:
     messages = body.messages
     cover_letter = body.cover_letter
 
-    company = job.get("company") or "the company"
-    job_title = job.get("job_title") or "the position"
+    company = job.company or "the company"
+    job_title = job.job_title or "the position"
 
 
     # ai: claude-fable-5 | 2026-07-13
@@ -667,8 +668,8 @@ def resume_tailor_chat(job_id: int) -> ResponseReturnValue:
     messages = body.messages
     current_analysis = body.analysis
 
-    company = job.get("company") or "the company"
-    job_title = job.get("job_title") or "the position"
+    company = job.company or "the company"
+    job_title = job.job_title or "the position"
 
     # ai: claude-fable-5 | 2026-07-13
     job_block, resume_block = job_and_resume_prompt_blocks(job, resume_row)

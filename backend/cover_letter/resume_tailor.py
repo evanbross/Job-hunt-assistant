@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.resume.resume_prompt import resume_prompt_text
+from backend.rows.jobs import JobRow
 from backend.scoring.jd_enrichment import job_description_text
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 
@@ -39,7 +40,7 @@ class ResumeTailoringGenerator:
     def __init__(self, user_id: int) -> None:
         self._client = AIProviderClient(user_id)
 
-    def generate(self, job: dict, resume_text: str | None = None) -> str:
+    def generate(self, job: JobRow, resume_text: str | None = None) -> str:  # ai: claude-opus-5-5 | 2026-12-13
         """
         Analyze the resume against job requirements and return structured markdown with:
         - Keyword & Skill Gaps
@@ -49,10 +50,10 @@ class ResumeTailoringGenerator:
         if not resume_text or not resume_text.strip():
             return "No resume uploaded. Upload your resume in Settings to use this feature."
 
-        company = job.get("company") or "the company"
-        job_title = job.get("job_title") or "the position"
+        company = job.company or "the company"
+        job_title = job.job_title or "the position"
         job_description = job_description_text(job)
-        fit_reasoning = (job.get("fit_reasoning") or "").strip()
+        fit_reasoning = (job.fit_reasoning or "").strip()
 
         if job_description:
             jd_block = f"JOB DESCRIPTION:\n{job_description[:MAX_JD_PROMPT_CHARS]}"  # ai: claude-opus-5-5 | 2026-10-30

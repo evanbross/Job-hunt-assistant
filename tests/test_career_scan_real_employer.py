@@ -162,8 +162,8 @@ def test_promoted_job_uses_the_real_employer_not_the_boards_own_name(
         set_current_user(repos["conn"].cursor(), user_id)
         promoted = repos["jobs"].get_by_url(user_id, _JOB_URL)
         assert promoted is not None
-        assert promoted["company"] == "Conga"
-        assert promoted["source"] == "Insight Partners"
+        assert promoted.company == "Conga"
+        assert promoted.source == "Insight Partners"
 
         scan_result = repos["career_scan_results"].get_by_job_url(user_id, _JOB_URL)
         assert scan_result is not None
@@ -235,4 +235,4 @@ def test_promoted_job_falls_back_to_site_name_when_scanner_found_no_company(
         set_current_user(repos["conn"].cursor(), user_id)
         promoted = repos["jobs"].get_by_url(user_id, "https://acme.example/careers/123")
         assert promoted is not None
-        assert promoted["company"] == "Acme Careers"
+        assert promoted.company == "Acme Careers"

@@ -72,6 +72,7 @@ from backend.scoring.auto_reject_rules import (
 from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.duplicate_matching import (
     auto_duplicate_skip_feedback,
+    candidate_from_job_row,
     db_match_for_job,
     is_near_certain_duplicate,
 )
@@ -312,7 +313,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
             penalty_rules = repos["penalties"].get_enabled(user_id)
             fit_feedback = repos["jobs"].get_not_a_fit_with_feedback(user_id)
             # Load all known jobs once for duplicate detection.
-            known_jobs: list[dict] = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
+            known_jobs = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-13 -- duplicate checks only
 
         _update_scan(
             progress=10, message=f"Fetching emails (last {lookback_days} days)..."
@@ -1015,7 +1016,9 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                     if new_job_id is None:
                         continue
                     # Later emails in this scan see it as tracked, by URL or job ID.
-                    known_jobs.append({**item["job_data"], "id": new_job_id})
+                    inserted = repos["jobs"].get_by_id(user_id, new_job_id)  # ai: claude-opus-5-5 | 2026-12-13
+                    if inserted is not None:
+                        known_jobs.append(candidate_from_job_row(inserted))
                     if item["capture_url"]:
                         try:
                             repos["browser_capture_queue"].enqueue(  # ai: claude-opus-5-5 | 2026-10-14
@@ -1311,8 +1314,8 @@ def rescan_all_emails() -> ResponseReturnValue:
             # Remove only active email-sourced jobs so applied/skipped history remains
             # available for duplicate detection after the retry.
             for job in job_repo.get_by_statuses(user_id, list(ACTIVE_JOB_STATUSES)):
-                if job.get("sender_email"):
-                    job_repo.delete(user_id, job["id"])
+                if job.sender_email:  # ai: claude-opus-5-5 | 2026-12-13
+                    job_repo.delete(user_id, job.id)
             repos["scanned_emails"].delete_all(user_id)
             repos["conn"].commit()
 

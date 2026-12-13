@@ -48,8 +48,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.db.job_columns import JobColumns  # noqa: E402
+from backend.db import Repositories  # noqa: E402
 from backend.logging_setup import configure_logging  # noqa: E402
+from backend.rows.jobs import JobRow  # noqa: E402
 from backend.scanning.import_repair import workatastartup_company_name  # noqa: E402
 from backend.scoring.jd_enrichment import refresh_job_description_from_url  # noqa: E402
 from backend.utils.utils import ACTIVE_JOB_STATUSES, get_repos  # noqa: E402
@@ -62,11 +63,11 @@ _WAAS_JOB_URL_PREFIX = "https://www.workatastartup.com/jobs/"
 _FETCH_INTERVAL_SECONDS = 1.0
 
 
-def _waas_jobs(repos: dict) -> list[dict]:
+def _waas_jobs(repos: Repositories) -> list[JobRow]:  # ai: claude-opus-5-5 | 2026-12-13
     return [
         job
         for job in repos["jobs"].get_all_ordered(_USER_ID)
-        if str(job.get("url") or "").startswith(_WAAS_JOB_URL_PREFIX)
+        if str(job.url or "").startswith(_WAAS_JOB_URL_PREFIX)
     ]
 
 
@@ -74,15 +75,15 @@ def repair_companies(dry_run: bool) -> None:
     with get_repos(_USER_ID) as repos:
         repairs = []
         for job in _waas_jobs(repos):
-            company = str(job.get("company") or "")
+            company = str(job.company or "")
             cleaned = workatastartup_company_name(company)
             if cleaned and cleaned != company:
                 repairs.append((job, cleaned))
         logger.info("Found %d Work at a Startup job(s) with a batch/tagline company", len(repairs))
 
         for job, cleaned in repairs:
-            job_id = int(job["id"])
-            logger.info("job %d [%s]: %r -> %r", job_id, job.get("job_queue_status"), job.get("company"), cleaned)
+            job_id = job.id
+            logger.info("job %d [%s]: %r -> %r", job_id, job.job_queue_status, job.company, cleaned)
             if dry_run:
                 continue
             repos["jobs"].update(_USER_ID, job_id, {"company": cleaned})
@@ -102,17 +103,17 @@ def refetch_missing_jds(dry_run: bool) -> None:
         candidates = [
             job
             for job in _waas_jobs(repos)
-            if job.get("job_queue_status") in ACTIVE_JOB_STATUSES
-            and not str(job.get(JobColumns.JOB_DESCRIPTION) or "").strip()
+            if job.job_queue_status in ACTIVE_JOB_STATUSES
+            and not str(job.job_description or "").strip()
         ]
     logger.info("Found %d active Work at a Startup job(s) with no JD", len(candidates))
 
     counts = {"refreshed": 0, "to_queue": 0, "no_text": 0, "failed": 0}
     for i, job in enumerate(candidates, start=1):
-        job_id = int(job["id"])
-        label = f"[{i}/{len(candidates)}] job {job_id} [{job.get('job_queue_status')}] {job.get('company')} - {job.get('job_title')}"
+        job_id = job.id
+        label = f"[{i}/{len(candidates)}] job {job_id} [{job.job_queue_status}] {job.company} - {job.job_title}"
         if dry_run:
-            logger.info("%s: would re-fetch %s", label, job.get("url"))
+            logger.info("%s: would re-fetch %s", label, job.url)
             continue
         if i > 1:
             time.sleep(_FETCH_INTERVAL_SECONDS)
@@ -127,15 +128,15 @@ def refetch_missing_jds(dry_run: bool) -> None:
             counts["no_text"] += 1
             continue
         counts["refreshed"] += 1
-        if updated.get("job_queue_status") == "pending_review" and job.get("job_queue_status") != "pending_review":
+        if updated.job_queue_status == "pending_review" and job.job_queue_status != "pending_review":
             counts["to_queue"] += 1
         logger.info(
             "%s: %d chars, fit %s -> %s, status -> %s",
             label,
-            len(str(updated.get(JobColumns.JOB_DESCRIPTION) or "")),
-            job.get("fit_score"),
-            updated.get("fit_score"),
-            updated.get("job_queue_status"),
+            len(str(updated.job_description or "")),
+            job.fit_score,
+            updated.fit_score,
+            updated.job_queue_status,
         )
 
     logger.info(

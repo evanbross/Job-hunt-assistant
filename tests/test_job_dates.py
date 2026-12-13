@@ -32,12 +32,12 @@ def test_a_chosen_date_that_is_not_a_calendar_date_is_rejected() -> None:
 
 
 def test_found_date_is_the_utc_calendar_date_of_an_iso_string_or_datetime() -> None:
-    assert found_date({"found_at": "2026-12-09T01:20:10+00:00"}) == "2026-12-09"
+    assert found_date("2026-12-09T01:20:10+00:00") == "2026-12-09"
     eastern_evening = datetime(2026, 12, 8, 20, 20, tzinfo=timezone(timedelta(hours=-5)))
-    assert found_date({"found_at": eastern_evening}) == "2026-12-09"
-    assert found_date({"found_at": datetime(2026, 11, 14, 12, tzinfo=UTC)}) == "2026-11-14"
+    assert found_date(eastern_evening) == "2026-12-09"
+    assert found_date(datetime(2026, 11, 14, 12, tzinfo=UTC)) == "2026-11-14"
 
 
-def test_found_date_is_empty_without_a_found_at() -> None:
-    assert found_date({}) == ""
-    assert found_date({"found_at": None}) == ""
+def test_found_date_is_empty_without_a_found_at() -> None:  # ai: claude-opus-5-5 | 2026-12-13 -- takes the value now
+    assert found_date("") == ""
+    assert found_date(None) == ""

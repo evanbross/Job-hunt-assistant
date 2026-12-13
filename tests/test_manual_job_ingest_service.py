@@ -31,44 +31,40 @@ import pytest
 
 from backend.db import DuplicateJobUrlError
 from backend.email.email_parser import KnownJobFields
+from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scanning.manual_job_ingest_service import (
     ManualJobIngestResult,
     ManualJobIngestService,
 )
+from backend.scoring.duplicate_matching import candidate_from_job_row
 from backend.scoring.fit_scorer import ScoringInputs
+from tests.job_rows import job_row
 
 _TEST_USER_ID = 1
 
 
+# ai: claude-opus-5-5 | 2026-12-13 -- stores and returns rows, as the real repository does
 class StubJobRepo:
     def __init__(self) -> None:
-        self.inserted: list[dict] = []
+        self.inserted: list[JobRow] = []
 
     def insert(self, user_id: int, job: dict) -> int:
         assert user_id == _TEST_USER_ID
-        stored = dict(job)
-        stored["id"] = len(self.inserted) + 1
+        stored = job_row(**{**job, "id": len(self.inserted) + 1})
         self.inserted.append(stored)
-        return stored["id"]
+        return stored.id
 
-    def get_by_id(self, user_id: int, job_id: int) -> dict | None:
+    def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
         assert user_id == _TEST_USER_ID
-        for row in self.inserted:
-            if row["id"] == job_id:
-                return dict(row)
-        return None
+        return next((row for row in self.inserted if row.id == job_id), None)
 
     def get_not_a_fit_with_feedback(self, user_id: int, limit: int = 20) -> list[dict]:
         assert user_id == _TEST_USER_ID
         return []
 
-    def get_all_ordered(self, user_id: int) -> list[dict]:
+    def get_duplicate_candidates(self, user_id: int) -> list[DuplicateCandidate]:
         assert user_id == _TEST_USER_ID
-        return [dict(row) for row in self.inserted]
-
-    # ai: claude-opus-5-5 | 2026-12-08 -- what save() reads now
-    def get_duplicate_candidates(self, user_id: int) -> list[dict]:
-        return self.get_all_ordered(user_id)
+        return [candidate_from_job_row(row) for row in self.inserted]
 
     def lock_for_duplicate_check(self, user_id: int) -> None:
         assert user_id == _TEST_USER_ID
@@ -197,11 +193,11 @@ def test_ingest_creates_pending_review_job_from_best_match() -> None:
     result = service.ingest("Pasted listing text")
 
     assert result.parsed_job_count == 2
-    assert result.job["company"] == "Acme"
-    assert result.job["job_title"] == "Senior Software Engineer"
-    assert result.job["job_queue_status"] == "pending_review"
-    assert result.job["fit_score"] == 88
-    assert result.job["source"] == "Greenhouse"
+    assert result.job.company == "Acme"
+    assert result.job.job_title == "Senior Software Engineer"
+    assert result.job.job_queue_status == "pending_review"
+    assert result.job.fit_score == 88
+    assert result.job.source == "Greenhouse"
 
 
 # ai: claude-sonnet-5 | 2026-10-09
@@ -236,7 +232,7 @@ def test_ingest_ignores_synthetic_sender_as_parsed_source() -> None:
 
     result = service.ingest(long_description, trigger="listener")
 
-    assert result.job["source"] == "Browser Extension - Jobgether"
+    assert result.job.source == "Browser Extension - Jobgether"
 
 
 def test_ingest_uses_manual_overrides_when_parser_is_incomplete() -> None:
@@ -265,9 +261,9 @@ def test_ingest_uses_manual_overrides_when_parser_is_incomplete() -> None:
         job_title_override="Senior Platform Engineer",
     )
 
-    assert result.job["company"] == "Acme"
-    assert result.job["job_title"] == "Senior Platform Engineer"
-    assert result.job["job_queue_status"] == "pending_review"
+    assert result.job.company == "Acme"
+    assert result.job.job_title == "Senior Platform Engineer"
+    assert result.job.job_queue_status == "pending_review"
 
 
 # ai: claude-opus-5-5 | 2026-11-19
@@ -307,7 +303,7 @@ def test_ingest_shows_the_parser_the_fields_its_overrides_will_store() -> None:
     assert parser.known == KnownJobFields(
         company="Lockheed Martin", job_title="Full Stack Engineer Stf", url=job_url
     )
-    assert result.job["certainty_reason"] == "Title, company and URL are all present."
+    assert result.job.certainty_reason == "Title, company and URL are all present."
 
 
 def test_ingest_stores_linkedin_ai_insight_when_given() -> None:
@@ -335,7 +331,7 @@ def test_ingest_stores_linkedin_ai_insight_when_given() -> None:
         linkedin_ai_insight="You'd be a top applicant, based on your skills, experience, and chances of hearing back",
     )
 
-    assert result.job["linkedin_ai_insight"] == (
+    assert result.job.linkedin_ai_insight == (
         "You'd be a top applicant, based on your skills, experience, and chances of hearing back"
     )
 
@@ -362,7 +358,7 @@ def test_ingest_leaves_linkedin_ai_insight_null_when_not_given() -> None:
 
     result = service.ingest("Pasted listing text")
 
-    assert result.job["linkedin_ai_insight"] is None
+    assert result.job.linkedin_ai_insight is None
 
 
 def test_ingest_marks_possible_duplicate_when_sheet_match_exists() -> None:
@@ -392,9 +388,9 @@ def test_ingest_marks_possible_duplicate_when_sheet_match_exists() -> None:
 
     result = service.ingest("Pasted listing text")
 
-    assert result.job["job_queue_status"] == "possible_duplicate"
-    assert "Possible duplicate" in result.job["duplicate_hint"]
-    assert result.job["duplicate_of_id"] == existing_id  # what run_import_task now relies on
+    assert result.job.job_queue_status == "possible_duplicate"
+    assert "Possible duplicate" in result.job.duplicate_hint
+    assert result.job.duplicate_of_id == existing_id  # what run_import_task now relies on
 
 
 # ai: claude-sonnet-4-6 | 2026-06-14
@@ -440,7 +436,7 @@ def test_ingest_enriches_thin_listener_text_from_job_url() -> None:
         trigger="listener",
     )
 
-    assert result.job["raw_jd_snippet"] == long_description[:6000]
+    assert result.job.raw_jd_snippet == long_description[:6000]
 
 
 # ai: claude-sonnet-4-6 | 2026-06-14
@@ -482,7 +478,7 @@ def test_ingest_keeps_short_text_when_enrichment_returns_too_little() -> None:
 
     result = service.ingest(short_text, trigger="listener")
 
-    assert result.job["raw_jd_snippet"] == short_text[:6000]
+    assert result.job.raw_jd_snippet == short_text[:6000]
 
 
 # ai: claude-sonnet-5 | 2026-10-12
@@ -535,8 +531,8 @@ def test_ingest_prefers_fetched_company_and_title_for_linkedin_over_wrong_dom_ca
         trigger="listener",
     )
 
-    assert result.job["company"] == "Rythm"
-    assert result.job["job_title"] == "Staff Backend Engineer"
+    assert result.job.company == "Rythm"
+    assert result.job.job_title == "Staff Backend Engineer"
 
 
 def test_ingest_from_public_job_url_without_pasted_text() -> None:
@@ -553,10 +549,10 @@ def test_ingest_from_public_job_url_without_pasted_text() -> None:
         source_url="https://job-boards.greenhouse.io/acme/jobs/12345",
     )
 
-    assert result.job["job_title"] == "Principal Engineer"
-    assert result.job["source"] == "Greenhouse"
-    assert result.job["url"] == "https://job-boards.greenhouse.io/acme/jobs/12345"
-    assert result.job["job_queue_status"] == "pending_review"
+    assert result.job.job_title == "Principal Engineer"
+    assert result.job.source == "Greenhouse"
+    assert result.job.url == "https://job-boards.greenhouse.io/acme/jobs/12345"
+    assert result.job.job_queue_status == "pending_review"
 
 
 def test_ingest_rejects_empty_text() -> None:
@@ -678,7 +674,7 @@ def test_ingest_uses_prefetched_jd_instead_of_calling_scanner() -> None:
     )
 
     assert scanner.call_count == 0
-    assert result.job["raw_jd_snippet"] == long_description[:6000]
+    assert result.job.raw_jd_snippet == long_description[:6000]
 
 
 def test_ingest_treats_failed_prefetch_as_no_enrichment() -> None:
@@ -715,7 +711,7 @@ def test_ingest_treats_failed_prefetch_as_no_enrichment() -> None:
     )
 
     assert scanner.call_count == 0
-    assert result.job["raw_jd_snippet"] == short_text[:6000]
+    assert result.job.raw_jd_snippet == short_text[:6000]
 
 
 # ai: claude-opus-5-5 | 2026-11-15
@@ -751,6 +747,6 @@ def test_ingest_returns_the_tracked_job_for_the_same_posting_without_inserting()
     result = service.ingest("Staff Engineer at Acme, a long enough listing body " * 20)
 
     assert result.already_tracked is True
-    assert result.job["id"] == tracked_id
+    assert result.job.id == tracked_id
     assert result.capture is not None and result.capture["url"] == captured_url
     assert len(job_repo.inserted) == 1

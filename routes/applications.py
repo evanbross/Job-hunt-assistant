@@ -54,6 +54,7 @@ from backend.db import (
     Repositories,
 )
 from backend.email.classification import maybe_mark_source_email_read
+from backend.rows.jobs import JobRow
 from backend.scanning.closed_req_scan_helpers import (
     canonicalize_wttj_url,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
     rate_limit_backoff_seconds,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
@@ -309,7 +310,7 @@ def get_application_sheet() -> ResponseReturnValue:
         stages = stages_by_job_id.get(job["id"], [])
         latest_stage = stages[-1] if stages else None
         # ai: claude-fable-5 | 2026-07-14
-        status_date = (latest_stage or {}).get("date") or found_date(job)  # ai: claude-opus-5-5 | 2026-12-08
+        status_date = (latest_stage or {}).get("date") or found_date(job["found_at"])  # ai: claude-opus-5-5 | 2026-12-13
         values = [
             job.get("company") or "",
             effective_application_status(job.get("job_queue_status"), stages),
@@ -508,13 +509,13 @@ def run_mark_ghosts() -> tuple[dict, int]:
                 stages_by_job_id.setdefault(stage["job_id"], []).append(stage)
 
             for job in jobs:
-                stages = stages_by_job_id.get(job["id"], [])
+                stages = stages_by_job_id.get(job.id, [])
                 latest_stage = stages[-1] if stages else None
                 latest_status = normalize_stage_status(
-                    effective_application_status(job.get("job_queue_status"), stages)
+                    effective_application_status(job.job_queue_status, stages)
                 )
                 latest_date = str(
-                    (latest_stage or {}).get("date") or found_date(job)  # ai: claude-opus-5-5 | 2026-12-08
+                    (latest_stage or {}).get("date") or found_date(job.found_at)  # ai: claude-opus-5-5 | 2026-12-13
                 ).strip()
 
                 if latest_status != "applied" or not latest_date:
@@ -524,7 +525,7 @@ def run_mark_ghosts() -> tuple[dict, int]:
                 except ValueError:
                     logger.warning(
                         "Skipping ghost check for job %s with invalid date %s",
-                        job.get("id"),
+                        job.id,
                         latest_date,
                     )
                     continue
@@ -535,7 +536,7 @@ def run_mark_ghosts() -> tuple[dict, int]:
                 repos["stages"].insert(
                     user_id,
                     {
-                        "job_id": job["id"],
+                        "job_id": job.id,
                         "status": "ghosted",
                         "date": today,
                         "notes": f"Marked ghosted after {days_applied} days in Applied.",
@@ -543,9 +544,9 @@ def run_mark_ghosts() -> tuple[dict, int]:
                 )
                 marked.append(
                     {
-                        "id": job["id"],
-                        "company": job.get("company") or "",
-                        "job_title": job.get("job_title") or "",
+                        "id": job.id,
+                        "company": job.company or "",
+                        "job_title": job.job_title or "",
                         "applied_date": applied_date.isoformat(),
                         "days_applied": days_applied,
                     }
@@ -567,10 +568,10 @@ def mark_ghost_applications() -> ResponseReturnValue:
     return jsonify(body), status
 
 
-def _detect_closed_req_platform(job: dict, url: str) -> str | None:
+def _detect_closed_req_platform(job: JobRow, url: str) -> str | None:  # ai: claude-opus-5-5 | 2026-12-13
     """Return 'linkedin', 'wttj', 'wellfound', 'mongodb', 'jobgether', 'kforce',
     or 'workatastartup' if job/url belongs to a supported platform, else None."""
-    source = str(job.get("source") or "").lower()
+    source = str(job.source or "").lower()
     netloc = urlparse(url).netloc.lower()
     if "linkedin" in source or "linkedin.com" in netloc or "lnkd.in" in netloc:
         return "linkedin"
@@ -750,7 +751,7 @@ def _submit_closed_req_scan(
     )
 
 
-def _closed_req_candidates(repos: Repositories, user_id: int) -> list[tuple[dict, str, str]]:
+def _closed_req_candidates(repos: Repositories, user_id: int) -> list[tuple[JobRow, str, str]]:  # ai: claude-opus-5-5 | 2026-12-13
     """Non-terminal jobs from a closed-req platform (see _PLATFORM_LABELS), with their platform."""
     jobs = repos["jobs"].get_all_ordered(user_id)
     all_stages = repos["stages"].get_all(user_id)
@@ -761,25 +762,25 @@ def _closed_req_candidates(repos: Repositories, user_id: int) -> list[tuple[dict
     for stage in all_stages:
         stages_by_job_id.setdefault(stage["job_id"], []).append(stage)
 
-    candidates: list[tuple[dict, str, str]] = []
+    candidates: list[tuple[JobRow, str, str]] = []
     for job in jobs:
-        url = str(job.get("url") or "").strip()
+        url = str(job.url or "").strip()
         if not url:
             continue
         platform = _detect_closed_req_platform(job, url)
         if not platform:
             continue
-        stages = stages_by_job_id.get(job["id"], [])
+        stages = stages_by_job_id.get(job.id, [])
         latest_stage = stages[-1] if stages else None
         latest_status = normalize_stage_status(
-            effective_application_status(job.get("job_queue_status"), stages)
+            effective_application_status(job.job_queue_status, stages)
         )
         if latest_status in terminal_keys:
             continue
         # A queue job already skipped for another reason (not_a_fit, duplicate,
         # etc.) is no longer active — checking it would risk overwriting its
         # real skip_reason with "req_closed" if the posting later expires.
-        if not latest_stage and job.get("job_queue_status") == "skipped":
+        if not latest_stage and job.job_queue_status == "skipped":
             continue
         candidates.append((job, url, platform))
     return candidates
@@ -819,7 +820,7 @@ def _closed_req_browser_queue_snapshot(repos: Repositories, user_id: int) -> dic
 
 # ai: claude-sonnet-5 | 2026-08-09
 def _persist_unreachable_flag(
-    repos: Repositories, user_id: int, job: dict, today: str, is_unreachable: bool
+    repos: Repositories, user_id: int, job: JobRow, today: str, is_unreachable: bool  # ai: claude-opus-5-5 | 2026-12-13
 ) -> None:
     """Set jobs.unreachable_since to *today* the first time a scan finds this job
     unreachable, or clear it once a later check gets a real response (closed/open/
@@ -827,16 +828,16 @@ def _persist_unreachable_flag(
     failures so staleness is visible in the Unreachable tab. No-ops (and doesn't
     touch the connection) when the flag's value wouldn't change.
     """
-    current = job.get("unreachable_since")
+    current = job.unreachable_since
     if is_unreachable and not current:
-        repos["jobs"].update(user_id, job["id"], {"unreachable_since": today})
+        repos["jobs"].update(user_id, job.id, {"unreachable_since": today})
         repos["conn"].commit()
     elif not is_unreachable and current:
-        repos["jobs"].update(user_id, job["id"], {"unreachable_since": None})
+        repos["jobs"].update(user_id, job.id, {"unreachable_since": None})
         repos["conn"].commit()
 
 
-def _record_closed_req(user_id: int, job: dict, platform_label: str, today: str) -> None:
+def _record_closed_req(user_id: int, job: JobRow, platform_label: str, today: str) -> None:  # ai: claude-opus-5-5 | 2026-12-13
     """Record a detected closed req in whichever place the UI actually reads from.
 
     Jobs already on the Applications Sheet (on_sheet flag set) are
@@ -850,39 +851,37 @@ def _record_closed_req(user_id: int, job: dict, platform_label: str, today: str)
     actually leaves the queue.
     """
     with get_repos(user_id) as repos:
-        if job.get("on_sheet"):  # ai: claude-fable-5 | 2026-07-14
+        if job.on_sheet:  # ai: claude-opus-5-5 | 2026-12-13
             repos["stages"].insert(
                 user_id,
                 {
-                    "job_id": job["id"],
+                    "job_id": job.id,
                     "status": REQ_CLOSED_SKIP_REASON,
                     "date": today,
                     "notes": f"Req closed on {platform_label} (auto-detected).",
                 },
             )
         else:
-            from_status = job["job_queue_status"]
+            from_status = job.job_queue_status
             repos["jobs"].update(
                 user_id,
-                job["id"],
+                job.id,
                 {"job_queue_status": "skipped", "skip_reason": REQ_CLOSED_SKIP_REASON},
             )
             maybe_mark_source_email_read(user_id, job, repos["jobs"])
             repos["job_status_history"].insert(
                 user_id,
                 {
-                    "job_id": job["id"],
+                    "job_id": job.id,
                     "from_status": from_status,
                     "to_status": "skipped",
                     "changed_at": datetime.now(UTC).isoformat(timespec="seconds"),
                     "trigger": "req_closed_scan",
                     "extra_data": json.dumps(
                         {
-                            "prev_skip_reason": job.get("skip_reason"),
-                            "prev_skip_feedback": job.get("skip_feedback"),
-                            "prev_skip_mismatch_reasons": job.get(
-                                "skip_mismatch_reasons"
-                            ),
+                            "prev_skip_reason": job.skip_reason,
+                            "prev_skip_feedback": job.skip_feedback,
+                            "prev_skip_mismatch_reasons": job.skip_mismatch_reasons,
                         }
                     ),
                 },
@@ -920,7 +919,7 @@ def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
 
         if job:
             platform = (
-                _detect_closed_req_platform(job, str(job.get("url") or captured_url))
+                _detect_closed_req_platform(job, str(job.url or captured_url))
                 or "linkedin"
             )
             page_text = content.lower()
@@ -953,7 +952,7 @@ def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
 
 
 # ai: claude-fable-5 | 2026-07-17
-def _browser_recheck_found_closed(repos: Repositories, user_id: int, job: dict) -> bool:
+def _browser_recheck_found_closed(repos: Repositories, user_id: int, job: JobRow) -> bool:  # ai: claude-opus-5-5 | 2026-12-13
     """True if *job* has been recorded closed since the scan snapshotted it.
 
     Mirrors the two storage shapes _record_closed_req writes (a req_closed
@@ -961,10 +960,10 @@ def _browser_recheck_found_closed(repos: Repositories, user_id: int, job: dict) 
     queue jobs) — the browser-extension capture path lands its result through
     that same function, so this is how the scan thread observes it.
     """
-    if job.get("on_sheet"):
-        stages = repos["stages"].get_by_job_id(user_id, job["id"])
+    if job.on_sheet:
+        stages = repos["stages"].get_by_job_id(user_id, job.id)
         return any(s.get("status") == REQ_CLOSED_SKIP_REASON for s in stages)
-    fresh = repos["jobs"].get_by_id(user_id, job["id"])
+    fresh = repos["jobs"].get_by_id(user_id, job.id)
     # ai: claude-opus-5 | 2026-09-23 — shared with duplicate_matching's req-closed exclusion
     return fresh is not None and is_req_closed_job_row(fresh)
 
@@ -1054,7 +1053,7 @@ def run_req_closed_scan_task(
     # place; _drain_browser_recheck_batch (and the main body below, after the
     # batch loop) read it straight back with no separate synchronization.
     def _fold_browser_recheck_outcome(
-        repos: Repositories, item: tuple[dict, str, str, str], row_status: str, today: str
+        repos: Repositories, item: tuple[JobRow, str, str, str], row_status: str, today: str
     ) -> None:
         """Fold one finished authenticated recheck into the live scan state.
 
@@ -1070,9 +1069,9 @@ def run_req_closed_scan_task(
         # unreachable verdict (the browser extension exhausted its retries).
         _persist_unreachable_flag(repos, user_id, job, today, row_status == "failed")
         summary = {
-            "id": job["id"],
-            "company": job.get("company") or "",
-            "job_title": job.get("job_title") or "",
+            "id": job.id,
+            "company": job.company or "",
+            "job_title": job.job_title or "",
             "platform": platform_label,
         }
         state["browser_checks_done"] += 1
@@ -1094,7 +1093,7 @@ def run_req_closed_scan_task(
 
     # ai: claude-fable-5 | 2026-07-17
     def _drain_browser_recheck_batch(
-        batch: list[tuple[dict, str, str, str]], total_rechecks: int, today: str
+        batch: list[tuple[JobRow, str, str, str]], total_rechecks: int, today: str
     ) -> bool:
         """Wait for this batch's queued authenticated rechecks to finish, folding
         each outcome into the scan state as it lands so the progress dialog stays
@@ -1102,7 +1101,7 @@ def run_req_closed_scan_task(
         sleeping. Returns False when the extension appears offline (the batch made
         no progress for _BROWSER_DRAIN_STALL_TIMEOUT_SECONDS).
         """
-        items_by_job_id = {item[0]["id"]: item for item in batch}
+        items_by_job_id = {item[0].id: item for item in batch}
         settled: set[int] = set()
         last_remaining: int | None = None
         last_progress_at = time.monotonic()
@@ -1191,14 +1190,14 @@ def run_req_closed_scan_task(
         # all three are collected here and escalated to the browser-extension capture
         # queue after the fetch loop, which keeps its "no DB connection held during
         # external fetches" behavior.
-        to_browser_check: list[tuple[dict, str, str, str]] = []
+        to_browser_check: list[tuple[JobRow, str, str, str]] = []
         for i, (job, url, platform) in enumerate(candidates):
             platform_label = _PLATFORM_LABELS.get(platform, platform)
-            job_title = job.get("job_title") or "Untitled"
+            job_title = job.job_title or "Untitled"
             state.update(
                 {
                     "current_platform": platform_label,
-                    "current_company": str(job.get("company") or ""),
+                    "current_company": str(job.company or ""),
                     "current_job_title": str(job_title),
                     "message": f"Checking {i + 1} of {total} — {platform_label}: {job_title}…",
                 }
@@ -1209,13 +1208,13 @@ def run_req_closed_scan_task(
             # ai: claude-sonnet-5 | 2026-08-09 — only opens a connection when the
             # flag's value would actually change (see _persist_unreachable_flag).
             is_unreachable = result == "unreachable"
-            if is_unreachable != bool(job.get("unreachable_since")):
+            if is_unreachable != bool(job.unreachable_since):
                 with get_repos(user_id) as repos:
                     _persist_unreachable_flag(repos, user_id, job, today, is_unreachable)
             job_summary = {
-                "id": job["id"],
-                "company": job.get("company") or "",
-                "job_title": job.get("job_title") or "",
+                "id": job.id,
+                "company": job.company or "",
+                "job_title": job.job_title or "",
                 "platform": platform_label,
             }
             if result == "closed":
@@ -1269,7 +1268,7 @@ def run_req_closed_scan_task(
                     if created > last_checked.get(row["job_id"], ""):
                         last_checked[row["job_id"]] = created
                 to_browser_check.sort(
-                    key=lambda item: last_checked.get(item[0]["id"], "")
+                    key=lambda item: last_checked.get(item[0].id, "")
                 )
 
             # ai: claude-fable-5 | 2026-07-17
@@ -1301,7 +1300,7 @@ def run_req_closed_scan_task(
                             url,
                             f"{platform_label} (closed-req check)",
                             "closed_req",
-                            job["id"],
+                            job.id,
                         )
                         if new_id is not None:
                             browser_checks_queued += 1

@@ -41,7 +41,9 @@ import pytest
 from flask import Flask
 
 from backend.db import DuplicateJobUrlError
+from backend.rows.jobs import JobRow
 from routes.jobs import jobs_bp
+from tests.job_rows import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:
@@ -74,13 +76,13 @@ class FakeJobsRepo:
     def __init__(self, existing_job: dict[str, Any]) -> None:
         self._existing_job = existing_job
 
-    def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all_ordered(self, user_id: int) -> list[JobRow]:
         assert user_id == _TEST_USER_ID
         return []
 
-    def get_by_url(self, user_id: int, url: str) -> dict[str, Any] | None:
+    def get_by_url(self, user_id: int, url: str) -> JobRow | None:
         assert user_id == _TEST_USER_ID
-        return dict(self._existing_job) if url == self._existing_job["url"] else None
+        return job_row(**self._existing_job) if url == self._existing_job["url"] else None
 
     # ai: claude-opus-5-5 | 2026-11-19
     def get_not_a_fit_with_feedback(self, user_id: int) -> list[dict[str, Any]]:
