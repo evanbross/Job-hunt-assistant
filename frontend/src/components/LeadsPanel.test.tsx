@@ -11,7 +11,7 @@
 // The Leads board: which leads each filter shows, the stale highlight, and the
 // conversations-without-a-role list. Fixtures follow GET /api/leads's real shape
 // (backend/leads/lead_service.py's LeadService.board).
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LeadsPanel from "./LeadsPanel.tsx";
 import type { LeadSummary, LeadsBoard } from "../types/leads.ts";
@@ -131,7 +131,10 @@ describe("LeadsPanel", () => {
     const onAttentionCountChange = vi.fn();
     render(<LeadsPanel onAttentionCountChange={onAttentionCountChange} />);
     await screen.findByText("Fresh Co");
-    expect(onAttentionCountChange).toHaveBeenLastCalledWith(2);
+    // ai: claude-sonnet-5-5 | 2026-12-13 -- the count is reported from an effect that runs
+    // after the board renders, so the row can appear a tick before the call; asserting
+    // straight after findByText failed intermittently under a loaded full-suite run.
+    await waitFor(() => expect(onAttentionCountChange).toHaveBeenLastCalledWith(2));
   });
 
   // ai: claude-opus-5-5 | 2026-11-22
