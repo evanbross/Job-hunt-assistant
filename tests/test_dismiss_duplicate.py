@@ -24,7 +24,7 @@ from flask import Flask
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from routes.jobs import jobs_bp
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:

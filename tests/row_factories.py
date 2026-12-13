@@ -8,7 +8,7 @@
 # =============================================================================
 
 # ai: claude-opus-5-5 | 2026-12-13
-"""Row objects for tests that don't touch the database: a JobRow, StageRow or
+"""Row objects for tests that don't touch the database: a JobRow, StageRow, UserAccountRow or
 DuplicateCandidate with every column filled with a neutral default, so a test
 names only the fields it is about. Fake repositories that keep their jobs as
 dicts return them through these, as the real repository returns rows."""
@@ -20,6 +20,7 @@ from typing import Any
 
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.rows.stages import StageRow
+from backend.rows.user_accounts import UserAccountRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 
 _FOUND_AT = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
@@ -95,3 +96,30 @@ def stage_row(**fields: Any) -> StageRow:
         "created_at": _FOUND_AT,
     }
     return StageRow(**{**defaults, **fields})
+
+
+# ai: claude-opus-5-5 | 2026-12-13
+def user_account_row(**fields: Any) -> UserAccountRow:
+    """A registered, active UserAccountRow with *fields* over the defaults."""
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "email": "owner@example.com",
+        "password_hash": "hash",
+        "updated_at": _FOUND_AT,
+        "name": None,
+        "pending_email": None,
+        "verification_token_hash": None,
+        "verification_purpose": None,
+        "verification_expires_at": None,
+        "must_complete_setup": False,
+        "bootstrap_password_pending": False,
+        "deletion_requested_at": None,
+        "role": "user",
+        "disabled_at": None,
+        "created_at": _FOUND_AT,
+        "last_login_at": None,
+        "terms_accepted_version": None,
+        "terms_accepted_at": None,
+        "session_version": 1,
+    }
+    return UserAccountRow(**{**defaults, **fields})

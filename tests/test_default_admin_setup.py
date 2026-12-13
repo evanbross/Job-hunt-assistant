@@ -115,8 +115,8 @@ def test_fresh_db_seeds_default_admin_account() -> None:
     with get_repos() as repos:
         account = repos["user_accounts"].get_by_email(DEFAULT_ADMIN_EMAIL)
     assert account is not None
-    assert account["role"] == "admin"
-    assert account["must_complete_setup"] is True
+    assert account.role == "admin"
+    assert account.must_complete_setup is True
 
 
 def test_login_with_default_admin_credentials_succeeds(client) -> None:
@@ -399,8 +399,8 @@ def test_a_fresh_install_without_a_provisioned_password_gets_a_random_one_time_p
     assert len(logged) == 1
     one_time = logged[0].split("ONE-TIME password is ")[1].split(" ")[0]
     assert len(one_time) >= 20 and one_time != "changeme"
-    assert check_password_hash(account["password_hash"], one_time)
-    assert account["bootstrap_password_pending"] is True and account["must_complete_setup"] is True
+    assert check_password_hash(account.password_hash, one_time)
+    assert account.bootstrap_password_pending is True and account.must_complete_setup is True
 
 
 def test_a_provisioned_password_is_used_and_not_logged(
@@ -420,7 +420,7 @@ def test_a_provisioned_password_is_used_and_not_logged(
 
     with get_repos() as repos:
         account = repos["user_accounts"].get_by_email(DEFAULT_ADMIN_EMAIL)
-    assert check_password_hash(account["password_hash"], provisioned)
+    assert check_password_hash(account.password_hash, provisioned)
     assert provisioned not in caplog.text
 
 
@@ -459,8 +459,8 @@ def test_an_install_still_holding_the_old_default_password_gets_it_replaced(
 
     with get_repos() as repos:
         account = repos["user_accounts"].get_by_email(DEFAULT_ADMIN_EMAIL)
-    assert not check_password_hash(account["password_hash"], LEGACY_DEFAULT_ADMIN_PASSWORD)
-    assert account["bootstrap_password_pending"] is True
+    assert not check_password_hash(account.password_hash, LEGACY_DEFAULT_ADMIN_PASSWORD)
+    assert account.bootstrap_password_pending is True
     assert "still had the old documented default password" in caplog.text
 
 
@@ -476,5 +476,5 @@ def test_an_account_that_already_changed_its_password_is_left_alone(client) -> N
 
     with get_repos() as repos:
         account = repos["user_accounts"].get_by_email(DEFAULT_ADMIN_EMAIL)
-    assert check_password_hash(account["password_hash"], _NEW_PASSWORD)
-    assert account["bootstrap_password_pending"] is False
+    assert check_password_hash(account.password_hash, _NEW_PASSWORD)
+    assert account.bootstrap_password_pending is False

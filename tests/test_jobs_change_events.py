@@ -31,7 +31,7 @@ from backend.db.row_level_security import set_current_user
 from backend.scoring.company_matching import normalize_company_name
 from backend.user_events import UserEventTopic
 from tests.conftest import RecordingUserEvents
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _FUTURE = "2099-01-01"
 
@@ -43,9 +43,9 @@ def db(pg_dsn: str) -> Iterator[tuple[Any, PostgresJobRepository, int]]:
         account = PostgresUserAccountRepository(conn).create_pending(
             "jobs-events@example.com", "seed-jobs-events@example.com", _FUTURE
         )
-        set_current_user(conn.cursor(), account["id"])
+        set_current_user(conn.cursor(), account.id)
         conn.commit()
-        yield conn, PostgresJobRepository(conn), account["id"]
+        yield conn, PostgresJobRepository(conn), account.id
     finally:
         conn.close()
 

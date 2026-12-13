@@ -37,7 +37,7 @@ from backend.scoring.duplicate_matching import (
     db_match_for_job,
     dismissed_duplicate_ids,
 )
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _TAPCART_URL = "https://jobs.ashbyhq.com/tapcart/react-native"
 
@@ -193,7 +193,7 @@ def test_get_duplicate_candidates_flags_both_req_closed_shapes(pg_dsn: str) -> N
         account = PostgresUserAccountRepository(conn).create_pending(
             "owner@example.com", "seed-owner@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         stages = PostgresApplicationStageRepository(conn)
@@ -242,7 +242,7 @@ def test_get_duplicate_candidates_flags_duplicate_chain_of_req_closed(pg_dsn: st
         account = PostgresUserAccountRepository(conn).create_pending(
             "owner2@example.com", "seed-owner2@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         stages = PostgresApplicationStageRepository(conn)
@@ -299,7 +299,7 @@ def test_get_duplicate_candidates_matches_get_all_ordered_without_text(pg_dsn: s
         account = PostgresUserAccountRepository(conn).create_pending(
             "owner3@example.com", "seed-owner3@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         stages = PostgresApplicationStageRepository(conn)

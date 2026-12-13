@@ -61,7 +61,7 @@ def test_postgres_backend_initializes_and_supports_repositories(pg_dsn: str) -> 
     conn = get_connection(pg_dsn)
     try:
         account = PostgresUserAccountRepository(conn).create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         settings = PostgresUserSettingsRepository(conn)
@@ -121,7 +121,7 @@ def test_jobs_linkedin_ai_insight_round_trips_through_real_schema(pg_dsn: str) -
         account = repos["user_accounts"].create_pending(
             "ai-insight@example.com", "seed-ai-insight@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         job_id = repos["jobs"].insert(
@@ -174,7 +174,7 @@ def test_jobs_date_posted_round_trips_through_real_schema(pg_dsn: str) -> None:
         account = repos["user_accounts"].create_pending(
             "date-posted@example.com", "seed-date-posted@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         job_id = repos["jobs"].insert(
@@ -226,7 +226,7 @@ def test_jobs_found_at_is_stamped_by_the_database_on_insert(pg_dsn: str) -> None
         account = repos["user_accounts"].create_pending(
             "found-at@example.com", "seed-found-at@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         before = datetime.now(UTC)
 
@@ -266,7 +266,7 @@ def test_migrate_converts_a_legacy_date_found_column_to_found_at(pg_dsn: str) ->
     try:
         user_id = repos["user_accounts"].create_pending(
             "legacy-dates@example.com", "seed-legacy-dates@example.com", "2099-01-01"
-        )["id"]
+        ).id
         cur = conn.cursor()
         cur.execute("ALTER TABLE jobs ALTER COLUMN found_at DROP NOT NULL")
         cur.execute("ALTER TABLE jobs ALTER COLUMN found_at_has_time DROP NOT NULL")
@@ -311,7 +311,7 @@ def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None
     repos = open_repositories(pg_dsn)
     try:
         account = repos["user_accounts"].create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         job_id = repos["jobs"].insert(
             user_id,
@@ -383,7 +383,7 @@ def test_get_due_automatic_filters_enabled_automatic_and_overdue(pg_dsn: str) ->
         account = repos["user_accounts"].create_pending(
             "due-automatic@example.com", "seed-due-automatic@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         overdue_id = repos["career_sites"].insert(
@@ -466,7 +466,7 @@ def test_flag_attention_excludes_a_source_from_automatic_scheduling(pg_dsn: str)
         account = repos["user_accounts"].create_pending(
             "flag-attention@example.com", "seed-flag-attention@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         source_id = repos["career_sites"].insert(
@@ -508,7 +508,7 @@ def test_browser_capture_queue_retry_only_flips_a_failed_item(pg_dsn: str) -> No
         account = repos["user_accounts"].create_pending(
             "retry-queue@example.com", "seed-retry-queue@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         failed_id = repos["browser_capture_queue"].enqueue(
@@ -552,7 +552,7 @@ def test_get_by_match_finds_an_existing_email_source_case_insensitively(pg_dsn: 
         account = repos["user_accounts"].create_pending(
             "get-by-match@example.com", "seed-get-by-match@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         source_id = repos["sources"].insert(
@@ -587,7 +587,7 @@ def test_claim_for_scan_is_atomic_and_single_winner(pg_dsn: str) -> None:
         account = repos["user_accounts"].create_pending(
             "claim-for-scan@example.com", "seed-claim-for-scan@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         source_id = repos["career_sites"].insert(
@@ -629,7 +629,7 @@ def test_update_if_status_not_in_rejects_when_status_is_excluded(pg_dsn: str) ->
         account = repos["user_accounts"].create_pending(
             "status-guard@example.com", "seed-status-guard@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         # is_local=false still only survives a later rollback if committed
         # now (see row_level_security.py's set_current_user docstring) --
@@ -687,7 +687,7 @@ def test_career_scan_digest_log_claim_is_atomic_and_single_winner(pg_dsn: str) -
         account = repos["user_accounts"].create_pending(
             "digest-claim@example.com", "seed-digest-claim@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         # Must commit now: claim()'s UniqueViolation handling rolls back the
         # connection, and is_local=false's session-level SET only survives a
@@ -720,7 +720,7 @@ def test_career_scan_digest_log_claim_refuses_a_retry_within_the_cooldown(pg_dsn
         account = repos["user_accounts"].create_pending(
             "digest-retry-cooldown@example.com", "seed-digest-retry-cooldown@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         repos["conn"].commit()
 
@@ -740,7 +740,7 @@ def test_career_scan_digest_log_allows_a_retry_once_the_prior_attempt_is_stale(p
         account = repos["user_accounts"].create_pending(
             "digest-retry-stale@example.com", "seed-digest-retry-stale@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         repos["conn"].commit()
 
@@ -778,7 +778,7 @@ def test_career_scan_digest_log_gives_up_after_max_delivery_attempts(pg_dsn: str
         account = repos["user_accounts"].create_pending(
             "digest-exhausted@example.com", "seed-digest-exhausted@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         repos["conn"].commit()
 
@@ -804,7 +804,7 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
     repos = open_repositories(pg_dsn)
     try:
         account = repos["user_accounts"].create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         repos["scanned_emails"].mark_scanned(
             user_id,
@@ -858,7 +858,7 @@ def test_scanned_email_get_by_id_returns_disposition(pg_dsn: str) -> None:
     repos = open_repositories(pg_dsn)
     try:
         account = repos["user_accounts"].create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         repos["scanned_emails"].mark_scanned(
             user_id,
@@ -888,7 +888,7 @@ def test_relevance_feedback_requires_subject_overlap_for_exact_sender(
     conn = get_connection(pg_dsn)
     try:
         account = PostgresUserAccountRepository(conn).create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         feedback = PostgresRelevanceFeedbackRepository(conn)
         feedback.insert(
@@ -935,7 +935,7 @@ def test_jobs_url_unique_index_rejects_concurrent_duplicate_insert(
     repos = open_repositories(pg_dsn)
     try:
         account = repos["user_accounts"].create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         first_id = repos["jobs"].insert(
             user_id,
@@ -1002,7 +1002,7 @@ def test_career_site_sources_url_unique_index_rejects_concurrent_duplicate_inser
         account = repos["user_accounts"].create_pending(
             "career-site-race@example.com", "seed-career-site-race@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         first_id = repos["career_sites"].insert(
             user_id,
@@ -1061,7 +1061,7 @@ def test_email_sources_match_unique_index_rejects_concurrent_duplicate_insert(
         account = repos["user_accounts"].create_pending(
             "email-source-race@example.com", "seed-email-source-race@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         first_id = repos["sources"].insert(
             user_id,
@@ -1115,7 +1115,7 @@ def test_email_sources_with_different_subject_filters_are_not_duplicates(pg_dsn:
         account = repos["user_accounts"].create_pending(
             "subject-filter@example.com", "seed-subject-filter@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         unfiltered_id = repos["sources"].insert(
             user_id,
@@ -1173,7 +1173,7 @@ def test_jobs_url_unique_index_allows_multiple_empty_urls(pg_dsn: str) -> None:
     repos = open_repositories(pg_dsn)
     try:
         account = repos["user_accounts"].create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         first_id = repos["jobs"].insert(
             user_id,
@@ -1238,7 +1238,7 @@ def test_migrate_skips_url_unique_index_when_legacy_duplicates_exist(
         assert not _index_exists(conn, JOBS_URL_UNIQUE_INDEX)
 
         account = PostgresUserAccountRepository(conn).create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         first_id = jobs.insert(
@@ -1309,13 +1309,13 @@ def test_first_account_becomes_admin_and_stays_admin_across_migrations(
         )
         conn.commit()
         assert second is not None
-        assert second["role"] == "user"
+        assert second.role == "user"
 
         migrate_schema(conn)  # idempotent re-run, e.g. app restart
 
         cur.execute("SELECT role FROM user_accounts WHERE id = %s", (first["id"],))
         assert cur.fetchone()["role"] == "admin"
-        cur.execute("SELECT role FROM user_accounts WHERE id = %s", (second["id"],))
+        cur.execute("SELECT role FROM user_accounts WHERE id = %s", (second.id,))
         assert cur.fetchone()["role"] == "user"
     finally:
         conn.close()
@@ -1327,7 +1327,7 @@ def test_history_page_query_paginates_searches_and_batches_stages(pg_dsn: str) -
     try:
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "pager@example.com", "seed-pager@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         stages = PostgresApplicationStageRepository(conn)
@@ -1413,7 +1413,7 @@ def test_migrate_renames_eval_stages_to_interview_and_code_eval(pg_dsn: str) -> 
         )
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "stages@example.com", "seed-stages@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         stages = PostgresApplicationStageRepository(conn)
@@ -1473,7 +1473,7 @@ def test_migrate_ties_jobs_status_to_the_queue_catalog(pg_dsn: str) -> None:
         )
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "queue@example.com", "seed-queue@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         stages = PostgresApplicationStageRepository(conn)
@@ -1540,7 +1540,7 @@ def test_migrate_gives_every_job_a_queue_status(pg_dsn: str) -> None:
         cur.execute("ALTER TABLE jobs ALTER COLUMN job_queue_status DROP NOT NULL")
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "nostatus@example.com", "seed-nostatus@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(cur, user_id)
         jobs = PostgresJobRepository(conn)
 
@@ -1585,7 +1585,7 @@ def test_migrate_ties_job_status_history_to_the_queue_catalog(pg_dsn: str) -> No
         cur.execute("ALTER TABLE job_status_history DROP CONSTRAINT job_status_history_to_status_fkey")
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "history@example.com", "seed-history@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(cur, user_id)
         job_id = PostgresJobRepository(conn).insert(
             user_id, {"dedup_key": "h", "company": "Acme", "job_title": "Engineer", "job_queue_status": "skipped"}
@@ -1646,7 +1646,7 @@ def test_migrate_renames_jobs_status_to_job_queue_status(pg_dsn: str) -> None:
         cur.execute("ALTER TABLE jobs RENAME CONSTRAINT jobs_job_queue_status_fkey TO jobs_status_fkey")
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "rename@example.com", "seed-rename@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(cur, user_id)
         cur.execute(
             "INSERT INTO jobs (user_id, dedup_key, company, job_title, status) VALUES (%s, 'r', 'Acme', 'Engineer', 'triage')"
@@ -1754,7 +1754,7 @@ def test_migrate_renumbers_interview_stages(
         old_colors = {key: f"#{sort_order:06d}" for sort_order, key in enumerate(old_keys, start=35)}
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "renumber@example.com", "seed-renumber@example.com", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(conn.cursor(), user_id)
         job_id = PostgresJobRepository(conn).insert(
             user_id,

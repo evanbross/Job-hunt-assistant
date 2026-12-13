@@ -25,7 +25,7 @@ from backend.resume.resume_prompt import MAX_RESUME_PROMPT_CHARS, resume_prompt_
 from backend.rows.jobs import JobRow
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from routes.cover_letter import cover_letter_bp, job_and_resume_prompt_blocks
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 JOB_DESCRIPTION = "Own the Kubernetes platform and mentor the SRE team."
 EMAIL_SNIPPET = "Short email snippet about the role."

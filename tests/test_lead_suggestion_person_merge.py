@@ -60,8 +60,8 @@ def _rows(conn: Any) -> dict[tuple[int, str], dict[str, Any]]:
 def seeded(pg_dsn: str) -> Any:
     repos = open_repositories(pg_dsn)
     conn = repos["conn"]
-    user_a = int(repos["user_accounts"].create_pending("sugg-a@example.com", "seed-sugg-a", "2099-01-01")["id"])
-    user_b = int(repos["user_accounts"].create_pending("sugg-b@example.com", "seed-sugg-b", "2099-01-01")["id"])
+    user_a = int(repos["user_accounts"].create_pending("sugg-a@example.com", "seed-sugg-a", "2099-01-01").id)
+    user_b = int(repos["user_accounts"].create_pending("sugg-b@example.com", "seed-sugg-b", "2099-01-01").id)
     cur = conn.cursor()
     ids = {
         # One recruiter, two conversations (a message, then the same pitch as an InMail).

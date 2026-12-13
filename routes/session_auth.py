@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 
 from flask import Blueprint, jsonify, request, session
 from flask.typing import ResponseReturnValue
@@ -64,6 +65,8 @@ from backend.db.repositories.user_accounts import (
 from backend.email.smtp_sender import send_verification_email
 from backend.extension_auth.token_service import ExtensionTokenService
 from backend.public_urls import public_base_url
+from backend.rows.serialize import iso_or_none
+from backend.rows.user_accounts import UserAccountRow
 from backend.security.account_email import is_plausible_email, normalize_email
 from backend.security.account_tokens import (
     EMAIL_CHANGE_TOKEN_LIFETIME,
@@ -227,16 +230,16 @@ _MIN_PASSWORD_LENGTH = 8
 
 # ai: claude-opus-5-5 | 2026-11-18 -- takes the account row (was its id) so the session
 # carries the session_version get_repos() checks on every request.
-def _start_session(account: dict) -> None:
+def _start_session(account: UserAccountRow) -> None:  # ai: claude-opus-5-5 | 2026-12-13
     session.clear()
     session["authenticated"] = True
-    session["user_id"] = account["id"]
-    session["session_version"] = account["session_version"]
+    session["user_id"] = account.id
+    session["session_version"] = account.session_version
     session.permanent = True
 
 
 # ai: claude-sonnet-5 | 2026-08-27
-def _maybe_clear_setup_gate(account: dict, repos: Repositories) -> None:
+def _maybe_clear_setup_gate(account: UserAccountRow, repos: Repositories) -> None:  # ai: claude-opus-5-5 | 2026-12-13
     """Clear must_complete_setup once BOTH a real email and a real password
     are set on the seeded default-admin account (see DEFAULT_ADMIN_EMAIL's
     docstring in backend/db/repositories/user_accounts.py) -- order-independent:
@@ -245,12 +248,12 @@ def _maybe_clear_setup_gate(account: dict, repos: Repositories) -> None:
     every other account, since must_complete_setup is only ever TRUE for that
     one bootstrap row.
     """
-    if not account.get("must_complete_setup"):
+    if not account.must_complete_setup:
         return
-    email_done = account["email"] != DEFAULT_ADMIN_EMAIL
-    password_done = not account["bootstrap_password_pending"]
+    email_done = account.email != DEFAULT_ADMIN_EMAIL
+    password_done = not account.bootstrap_password_pending
     if email_done and password_done:
-        repos["user_accounts"].mark_setup_complete(account["id"])
+        repos["user_accounts"].mark_setup_complete(account.id)
         repos["conn"].commit()
 
 
@@ -328,23 +331,23 @@ def complete_registration() -> ResponseReturnValue:
         )
         # ai: claude-opus-5-5 | 2026-11-07 -- same transaction: an invite revoked since
         # registration started also stops this link (backend/security/registration_invites.py)
-        if account is not None and not consume_invite(account["email"], repos):
+        if account is not None and not consume_invite(account.email, repos):
             repos["conn"].rollback()
             return jsonify({"error": _NOT_INVITED_MESSAGE}), 403
         if account is not None:
             # ai: claude-opus-5-5 | 2026-11-10 -- same transaction as the password
             if terms_apply:
-                repos["user_accounts"].record_terms_acceptance(account["id"], TERMS_VERSION)
+                repos["user_accounts"].record_terms_acceptance(account.id, TERMS_VERSION)
             repos["conn"].commit()
 
     if account is None:
         get_rate_limiter().record_all([token_check])
         return jsonify({"error": "This link is invalid or has expired"}), 400
 
-    with get_repos(account["id"]) as event_repos:
-        record_event(event_repos, account["id"], ACCOUNT_REGISTERED)
+    with get_repos(account.id) as event_repos:
+        record_event(event_repos, account.id, ACCOUNT_REGISTERED)
         if terms_apply:  # ai: claude-opus-5-5 | 2026-11-10
-            record_event(event_repos, account["id"], TERMS_ACCEPTED, {"version": TERMS_VERSION})
+            record_event(event_repos, account.id, TERMS_ACCEPTED, {"version": TERMS_VERSION})
         event_repos["conn"].commit()
     _start_session(account)
     return jsonify({"authenticated": True})
@@ -394,8 +397,8 @@ def forgot_password() -> ResponseReturnValue:
             # Still fall through to the generic response below -- an SMTP
             # failure here must not be distinguishable from "no such account"
             # by an unauthenticated caller.
-        with get_repos(account["id"]) as event_repos:
-            record_event(event_repos, account["id"], PASSWORD_RESET_REQUESTED)
+        with get_repos(account.id) as event_repos:
+            record_event(event_repos, account.id, PASSWORD_RESET_REQUESTED)
             event_repos["conn"].commit()
 
     return jsonify({"status": "check_email"}), 202
@@ -426,17 +429,17 @@ def reset_password() -> ResponseReturnValue:
         )
         if account is not None:
             # ai: claude-opus-5-5 | 2026-11-18 -- same transaction as the new password
-            revoked_tokens = ExtensionTokenService(repos["extension_tokens"]).revoke_all(account["id"])
+            revoked_tokens = ExtensionTokenService(repos["extension_tokens"]).revoke_all(account.id)
             repos["conn"].commit()
 
     if account is None:
         get_rate_limiter().record_all([token_check])
         return jsonify({"error": "This link is invalid or has expired"}), 400
 
-    with get_repos(account["id"]) as event_repos:
+    with get_repos(account.id) as event_repos:
         record_event(
             event_repos,
-            account["id"],
+            account.id,
             PASSWORD_RESET_COMPLETED,
             {"extension_tokens_revoked": revoked_tokens},  # ai: claude-opus-5-5 | 2026-11-18
         )
@@ -477,15 +480,15 @@ def login() -> ResponseReturnValue:
     # registrations.
     valid = (
         account is not None
-        and account["password_hash"] is not None
-        and check_password_hash(account["password_hash"], body.password)
+        and account.password_hash is not None
+        and check_password_hash(account.password_hash, body.password)
     )
     if account is None or not valid:  # ai: claude-opus-5-5 | 2026-12-12 -- valid implies an account; says so to the type checker
         limiter.record_all([ip_check, account_check, pair_check])
         logger.warning("Failed login attempt from %s", ip)
         if account is not None:  # nothing to attach the event to for an unknown email
-            with get_repos(account["id"]) as event_repos:
-                record_event(event_repos, account["id"], LOGIN_FAILURE)
+            with get_repos(account.id) as event_repos:
+                record_event(event_repos, account.id, LOGIN_FAILURE)
                 event_repos["conn"].commit()
         return jsonify({"error": "Invalid email or password"}), 401
 
@@ -494,14 +497,14 @@ def login() -> ResponseReturnValue:
     limiter.reset(*pair_check)
     # ai: claude-opus-5-5 | 2026-11-09 -- an admin disabled it (plan 4.5). Said only after
     # the right password, so it tells a stranger nothing about which accounts exist.
-    if account["disabled_at"] is not None:
-        with get_repos(account["id"]) as event_repos:
-            record_event(event_repos, account["id"], LOGIN_FAILURE, {"reason": "account_disabled"})
+    if account.disabled_at is not None:
+        with get_repos(account.id) as event_repos:
+            record_event(event_repos, account.id, LOGIN_FAILURE, {"reason": "account_disabled"})
             event_repos["conn"].commit()
         return jsonify({"error": _DISABLED_MESSAGE, "code": "account_disabled"}), 403
-    with get_repos(account["id"]) as event_repos:
-        event_repos["user_accounts"].record_login(account["id"])
-        record_event(event_repos, account["id"], LOGIN_SUCCESS)
+    with get_repos(account.id) as event_repos:
+        event_repos["user_accounts"].record_login(account.id)
+        record_event(event_repos, account.id, LOGIN_SUCCESS)
         event_repos["conn"].commit()
     _start_session(account)
     return jsonify({"authenticated": True})
@@ -520,16 +523,16 @@ def session_status() -> ResponseReturnValue:
         # public homepage when hosted and goes straight to login on the desktop.
         return jsonify({"authenticated": False, "app_mode": app_mode()})
     with get_repos() as repos:
-        account = repos["user_accounts"].get(session.get("user_id"))
+        user_id = session.get("user_id")  # ai: claude-opus-5-5 | 2026-12-13
+        account = repos["user_accounts"].get(user_id) if isinstance(user_id, int) else None
     return jsonify(
         {
             "authenticated": True,
             # ai: claude-sonnet-5 | 2026-08-27 — lets the frontend show the
             # forced setup screen (app.py's _require_setup_completion enforces
             # it server-side; this is just so the UI doesn't have to guess).
-            "must_complete_setup": bool(account and account.get("must_complete_setup")),
-            # Already an ISO string (see get_account()'s identical field below).
-            "deletion_requested_at": account.get("deletion_requested_at") if account else None,
+            "must_complete_setup": bool(account and account.must_complete_setup),
+            "deletion_requested_at": iso_or_none(account.deletion_requested_at) if account else None,  # ai: claude-opus-5-5 | 2026-12-13
             # ai: claude-opus-5-5 | 2026-11-10 -- the app shows the Terms to accept
             # before anything else (backend/security/terms_of_service.py).
             "terms_acceptance_required": bool(account and terms_acceptance_required(account)),
@@ -564,22 +567,20 @@ def get_account() -> ResponseReturnValue:
         account = repos["user_accounts"].get(current_user_id())
     if account is None:
         return jsonify({"error": "Account not found"}), 404
-    must_complete_setup = bool(account.get("must_complete_setup"))
+    must_complete_setup = bool(account.must_complete_setup)
     return jsonify(
         {
-            "name": account["name"],
-            "email": account["email"],
-            "role": account["role"],
+            "name": account.name,
+            "email": account.email,
+            "role": account.role,
             "must_complete_setup": must_complete_setup,
             # ai: claude-sonnet-5 | 2026-08-27 — lets CompleteSetupPage.jsx show
             # which of the two forced steps is still outstanding without being
             # able to see the password itself.
             "password_pending_default": (
-                must_complete_setup and bool(account["bootstrap_password_pending"])
+                must_complete_setup and bool(account.bootstrap_password_pending)
             ),
-            # Already an ISO string, not a datetime -- repos["user_accounts"].get()
-            # returns rows through _row_to_dict(), which converts timestamps itself.
-            "deletion_requested_at": account["deletion_requested_at"],
+            "deletion_requested_at": iso_or_none(account.deletion_requested_at),  # ai: claude-opus-5-5 | 2026-12-13
             # ai: claude-opus-5-5 | 2026-11-07 -- "desktop" | "hosted": lets Settings hide
             # sections that only configure the user's own machine (e.g. Import Listener).
             "app_mode": app_mode(),
@@ -619,7 +620,7 @@ def update_account() -> ResponseReturnValue:
     with get_repos() as repos:
         account = repos["user_accounts"].update_name(current_user_id(), body.name.strip())
         repos["conn"].commit()
-    return jsonify({"name": account["name"], "email": account["email"]})
+    return jsonify({"name": account.name, "email": account.email})
 
 
 @session_auth_bp.route("/account/request-email-change", methods=["POST"])
@@ -648,7 +649,8 @@ def request_email_change() -> ResponseReturnValue:
         record_event(repos, user_id, EMAIL_CHANGE_REQUESTED, {"new_email": new_email})
         repos["conn"].commit()
         app_base_url = public_base_url(repos)  # ai: claude-opus-5-5 | 2026-11-07
-        is_admin = (repos["user_accounts"].get(user_id) or {}).get("role") == "admin"  # ai: claude-opus-5-5 | 2026-11-10
+        viewer = repos["user_accounts"].get(user_id)  # ai: claude-opus-5-5 | 2026-12-13
+        is_admin = viewer is not None and viewer.role == "admin"
 
     link = f"{app_base_url}/confirm-email-change?token={token}"
     try:
@@ -689,10 +691,10 @@ def confirm_email_change() -> ResponseReturnValue:
     if account is None:
         get_rate_limiter().record_all([token_check])
         return jsonify({"error": "This link is invalid or has expired"}), 400
-    with get_repos(account["id"]) as event_repos:
-        record_event(event_repos, account["id"], EMAIL_CHANGE_CONFIRMED, {"email": account["email"]})
+    with get_repos(account.id) as event_repos:
+        record_event(event_repos, account.id, EMAIL_CHANGE_CONFIRMED, {"email": account.email})
         event_repos["conn"].commit()
-    return jsonify({"email": account["email"]})
+    return jsonify({"email": account.email})
 
 
 @session_auth_bp.route("/account/change-password", methods=["POST"])
@@ -720,8 +722,8 @@ def change_password() -> ResponseReturnValue:
         account = repos["user_accounts"].get(user_id)
         if (
             account is None
-            or account["password_hash"] is None
-            or not check_password_hash(account["password_hash"], body.current_password)
+            or account.password_hash is None
+            or not check_password_hash(account.password_hash, body.current_password)
         ):
             # A session (a stolen cookie, an unlocked laptop) must not be able to
             # brute-force the current password, which is what protects the account
@@ -737,12 +739,12 @@ def change_password() -> ResponseReturnValue:
         repos["conn"].commit()
         # ai: claude-opus-5-5 | 2026-11-18 -- the change ended every other session;
         # this one carries the new version so the person making it stays logged in.
-        session["session_version"] = updated["session_version"]
+        session["session_version"] = updated.session_version
         # account still holds the pre-update row -- swap in the new hash so
         # _maybe_clear_setup_gate checks against what the password now is,
         # not what it was a moment ago.
         _maybe_clear_setup_gate(
-            {**account, "password_hash": new_hash, "bootstrap_password_pending": False}, repos
+            replace(account, password_hash=new_hash, bootstrap_password_pending=False), repos  # ai: claude-opus-5-5 | 2026-12-13
         )
 
     get_rate_limiter().reset(*password_check)
@@ -800,8 +802,8 @@ def request_account_deletion() -> ResponseReturnValue:
         account = repos["user_accounts"].get(user_id)
         if (
             account is None
-            or account["password_hash"] is None
-            or not check_password_hash(account["password_hash"], body.password)
+            or account.password_hash is None
+            or not check_password_hash(account.password_hash, body.password)
         ):
             get_rate_limiter().record_all([deletion_check])
             return jsonify({"error": "Current password is incorrect"}), 401
@@ -810,7 +812,7 @@ def request_account_deletion() -> ResponseReturnValue:
         repos["conn"].commit()
 
     get_rate_limiter().reset(*deletion_check)
-    return jsonify({"deletion_requested_at": updated["deletion_requested_at"]})
+    return jsonify({"deletion_requested_at": iso_or_none(updated.deletion_requested_at)})  # ai: claude-opus-5-5 | 2026-12-13
 
 
 @session_auth_bp.route("/account/cancel-deletion", methods=["POST"])

@@ -38,8 +38,8 @@ from web.extension_listener import (
 def _make_user_id(conn) -> int:
     account = PostgresUserAccountRepository(conn).create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
     conn.commit()
-    set_current_user(conn.cursor(), account["id"])
-    return account["id"]
+    set_current_user(conn.cursor(), account.id)
+    return account.id
 
 
 def test_profile_get_returns_none_before_first_upsert(pg_dsn: str) -> None:
@@ -119,7 +119,7 @@ def test_profile_upsert_is_scoped_per_user(pg_dsn: str) -> None:
         user_a = _make_user_id(conn)
         account_b = PostgresUserAccountRepository(conn).create_pending("second@example.com", "seed-second@example.com", "2099-01-01")
         conn.commit()
-        user_b = account_b["id"]
+        user_b = account_b.id
 
         repo = PostgresApplicationProfileRepository(conn)
         set_current_user(conn.cursor(), user_a)
@@ -209,7 +209,7 @@ def test_answers_upsert_is_scoped_per_user(pg_dsn: str) -> None:
         user_a = _make_user_id(conn)
         account_b = PostgresUserAccountRepository(conn).create_pending("second@example.com", "seed-second@example.com", "2099-01-01")
         conn.commit()
-        user_b = account_b["id"]
+        user_b = account_b.id
 
         repo = PostgresApplicationAnswerRepository(conn)
         # Same normalized question text for two different users must not collide.
@@ -265,7 +265,7 @@ def _other_user_id(conn) -> int:
         "second@example.com", "seed-second@example.com", "2099-01-01"
     )
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 def test_answers_start_unused_with_no_aliases(pg_dsn: str) -> None:

@@ -56,9 +56,9 @@ def _make_user(conn) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         "triage-display@example.com", "seed-triage-display@example.com", "2099-01-01"
     )
-    set_current_user(conn.cursor(), account["id"])
+    set_current_user(conn.cursor(), account.id)
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 def test_queue_view_omits_heavy_columns_and_computes_flags(pg_dsn: str) -> None:

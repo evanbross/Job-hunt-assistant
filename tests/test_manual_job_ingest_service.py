@@ -38,7 +38,7 @@ from backend.scanning.manual_job_ingest_service import (
 )
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from backend.scoring.fit_scorer import ScoringInputs
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _TEST_USER_ID = 1
 

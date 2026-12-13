@@ -72,19 +72,19 @@ def sweep_scheduled_deletions(conn: Any) -> int:
     # must not keep the account's data alive past its grace period.
     token_store = GoogleTokenStore(PostgresGoogleTokenRepository(conn))
     for account in due:
-        token = token_store.revocable_token(account["id"])
+        token = token_store.revocable_token(account.id)
         if token and not revoke_google_access(token):
-            logger.warning("Could not revoke Google access for account %s before deleting it", account["id"])
+            logger.warning("Could not revoke Google access for account %s before deleting it", account.id)
     for account in due:
         # Logged here, not to audit_log: that table's own row for this account is
         # about to cascade-delete along with everything else, so it would never be
         # read back. This is the one record of the deletion that survives it.
         logger.warning(
             "Deleting account %s (%s): past its %sd grace period (requested %s)",
-            account["id"], account["email"], config.ACCOUNT_DELETION_GRACE_DAYS,
-            account["deletion_requested_at"],
+            account.id, account.email, config.ACCOUNT_DELETION_GRACE_DAYS,
+            account.deletion_requested_at,
         )
-        accounts_repo.delete(account["id"])
+        accounts_repo.delete(account.id)
     return len(due)
 
 

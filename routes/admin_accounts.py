@@ -30,6 +30,7 @@ from flask.typing import ResponseReturnValue
 
 from backend.email.smtp_sender import send_verification_email
 from backend.public_urls import public_base_url
+from backend.rows.user_accounts import AdminAccountSummary
 from backend.security.account_tokens import (
     REGISTRATION_TOKEN_LIFETIME,
     new_token,
@@ -54,31 +55,25 @@ def _no_such_account() -> ResponseReturnValue:
     return jsonify({"error": "No such account"}), 404
 
 
-def account_status(account: dict[str, Any]) -> str:
+def account_status(account: AdminAccountSummary) -> str:  # ai: claude-opus-5-5 | 2026-12-13
     """One word for the list: disabled wins over everything, since it is what an admin
     did and what decides whether the person can get in."""
-    if account["disabled_at"] is not None:
+    if account.disabled_at is not None:
         return "disabled"
-    if account["registration_pending"]:
+    if account.registration_pending:
         return "pending_verification"
-    if account["deletion_requested_at"] is not None:
+    if account.deletion_requested_at is not None:
         return "deletion_scheduled"
     return "active"
 
 
-def _account_json(account: dict[str, Any]) -> dict[str, Any]:
-    """Timestamps are already ISO strings (the repositories' _row_to_dict)."""
-    return {
-        "id": account["id"],
-        "email": account["email"],
-        "name": account["name"],
-        "role": account["role"],
-        "status": account_status(account),
-        "created_at": account["created_at"],
-        "last_login_at": account["last_login_at"],
-        "disabled_at": account["disabled_at"],
-        "deletion_requested_at": account["deletion_requested_at"],
-    }
+def _account_json(account: AdminAccountSummary) -> dict[str, Any]:  # ai: claude-opus-5-5 | 2026-12-13
+    """The summary's own fields (timestamps as ISO strings), registration_pending
+    folded into "status"."""
+    data = account.to_json()
+    del data["registration_pending"]
+    data["status"] = account_status(account)
+    return data
 
 
 @admin_accounts_bp.route(_ACCOUNTS)
@@ -99,7 +94,7 @@ def _set_disabled(account_id: int, disabled: bool) -> ResponseReturnValue:
             return _no_such_account()
         record_event(
             repos, admin_id, ACCOUNT_DISABLED if disabled else ACCOUNT_ENABLED,
-            {"account_id": account_id, "email": account["email"]},
+            {"account_id": account_id, "email": account.email},
         )
         repos["conn"].commit()
     logger.info("Account %s %s by admin %s", account_id, "disabled" if disabled else "enabled", admin_id)
@@ -129,15 +124,15 @@ def resend_verification(account_id: int) -> ResponseReturnValue:
         account = repos["user_accounts"].renew_registration_token(account_id, token, expires_at)
         if account is None:
             return jsonify({"error": "This account has already finished registering"}), 409
-        if account["disabled_at"] is not None:
+        if account.disabled_at is not None:
             repos["conn"].rollback()
             return jsonify({"error": "Enable the account before resending its link"}), 409
-        record_event(repos, admin_id, REGISTRATION_LINK_RESENT, {"account_id": account_id, "email": account["email"]})
+        record_event(repos, admin_id, REGISTRATION_LINK_RESENT, {"account_id": account_id, "email": account.email})
         repos["conn"].commit()
         app_base_url = public_base_url(repos)
 
     try:
-        send_verification_email(account["email"], registration_link(app_base_url, token), "registration")
+        send_verification_email(account.email, registration_link(app_base_url, token), "registration")
     except OSError as exc:
         logger.error("Could not resend the registration link for account %s: %s", account_id, exc)
         return jsonify({"error": f"Could not send the email — check the SMTP settings. {exc}"}), 502  # ai: claude-opus-5-5 | 2026-11-10

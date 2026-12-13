@@ -129,7 +129,7 @@ def user_id(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> int:
     repos = open_repositories(pg_dsn)
     try:
         account_id = int(
-            repos["user_accounts"].create_pending("jd-capture@example.com", "seed", "2099-01-01")["id"]
+            repos["user_accounts"].create_pending("jd-capture@example.com", "seed", "2099-01-01").id
         )
         repos["conn"].commit()
     finally:

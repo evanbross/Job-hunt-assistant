@@ -39,7 +39,7 @@ from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from backend.scoring.job_validator import SCORING_FAILED_WARNING
 from routes.fit import fit_bp, run_re_evaluate_task
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:

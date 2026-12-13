@@ -18,7 +18,9 @@ import pytest
 
 import config
 from backend.email import notification_recipient
+from backend.rows.user_accounts import UserAccountRow
 from backend.scanning import career_scan_digest
+from tests.row_factories import user_account_row
 
 
 # ai: gpt-5 | 2026-10-04
@@ -147,9 +149,9 @@ def test_hosted_sends_the_digest_only_to_the_accounts_own_email(
 
 # ai: gpt-5 | 2026-10-04
 class FakeAccountsRepository:
-    def get(self, user_id: int) -> dict[str, str]:
+    def get(self, user_id: int) -> UserAccountRow:  # ai: claude-opus-5-5 | 2026-12-13
         assert user_id == 7
-        return {"email": "owner@example.com"}
+        return user_account_row(id=7, email="owner@example.com")
 
 
 # ai: gpt-5 | 2026-10-04

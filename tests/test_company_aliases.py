@@ -31,9 +31,9 @@ def _make_user(conn) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         "owner@example.com", "seed-owner@example.com", "2099-01-01"
     )
-    set_current_user(conn.cursor(), account["id"])
+    set_current_user(conn.cursor(), account.id)
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 def test_new_job_resolves_through_alias_at_insert_time(pg_dsn: str) -> None:

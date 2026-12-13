@@ -28,8 +28,8 @@ from backend.db.row_level_security import set_current_user
 def _make_user_id(conn) -> int:
     account = PostgresUserAccountRepository(conn).create_pending("owner@example.com", "seed-owner@example.com", "2099-01-01")
     conn.commit()
-    set_current_user(conn.cursor(), account["id"])
-    return account["id"]
+    set_current_user(conn.cursor(), account.id)
+    return account.id
 
 
 def _result_row(**overrides: object) -> dict[str, object]:

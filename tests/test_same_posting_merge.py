@@ -106,8 +106,8 @@ def dirty_db(pg_dsn: str) -> Any:
     cur = conn.cursor()
     cur.execute(f"DROP INDEX IF EXISTS {JOBS_URL_UNIQUE_INDEX}")
     conn.commit()
-    user_id = int(repos["user_accounts"].create_pending("merge-a@example.com", "seed-merge-a", "2099-01-01")["id"])
-    other_user = int(repos["user_accounts"].create_pending("merge-b@example.com", "seed-merge-b", "2099-01-01")["id"])
+    user_id = int(repos["user_accounts"].create_pending("merge-a@example.com", "seed-merge-a", "2099-01-01").id)
+    other_user = int(repos["user_accounts"].create_pending("merge-b@example.com", "seed-merge-b", "2099-01-01").id)
     set_current_user(cur, user_id)
     s = _Seeder(repos, user_id)
     ids: dict[str, int] = {}

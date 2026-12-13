@@ -105,7 +105,7 @@ def account(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
     """An account with a LinkedIn email source and one applied job (the tracked posting)."""
     repos = open_repositories(pg_dsn)
     try:
-        user_id = int(repos["user_accounts"].create_pending("scan-sightings@example.com", "seed", "2099-01-01")["id"])
+        user_id = int(repos["user_accounts"].create_pending("scan-sightings@example.com", "seed", "2099-01-01").id)
         set_current_user(repos["conn"].cursor(), user_id)
         repos["sources"].insert(
             user_id,

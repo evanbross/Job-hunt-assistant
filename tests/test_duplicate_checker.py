@@ -18,7 +18,7 @@ import pytest
 
 from backend.scoring.duplicate_checker import DuplicateChecker, companies_match
 from backend.scoring.duplicate_matching import AUTO_REJECT_DUPLICATE_COMPANY_THRESHOLD
-from tests.job_rows import duplicate_candidate
+from tests.row_factories import duplicate_candidate
 
 
 def _match(title_a: str, title_b: str) -> bool:

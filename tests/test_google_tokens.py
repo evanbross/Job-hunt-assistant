@@ -121,8 +121,8 @@ def _new_user(conn: Any, email: str = "owner@example.com") -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         email, f"seed-{email}", "2099-01-01"
     )
-    set_current_user(conn.cursor(), account["id"])
-    return account["id"]
+    set_current_user(conn.cursor(), account.id)
+    return account.id
 
 
 # ─── token store ────────────────────────────────────────────────────────────────
@@ -572,7 +572,7 @@ def setup_client(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dic
     monkeypatch.setattr(config, "DATABASE_URL", runtime_database_url(pg_dsn))
     conn = get_connection(pg_dsn)
     try:
-        admin = PostgresUserAccountRepository(conn).get_by_email(DEFAULT_ADMIN_EMAIL)["id"]
+        admin = PostgresUserAccountRepository(conn).get_by_email(DEFAULT_ADMIN_EMAIL).id
         member = _new_user(conn, "member@example.com")
         conn.commit()
     finally:

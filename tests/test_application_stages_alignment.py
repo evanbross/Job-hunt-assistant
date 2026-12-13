@@ -37,7 +37,7 @@ def test_migrate_aligns_a_drifted_application_stages_table(pg_dsn: str) -> None:
     conn = repos["conn"]
     cur = conn.cursor()
     try:
-        user_id = int(repos["user_accounts"].create_pending("stages-fk@example.com", "seed", "2099-01-01")["id"])
+        user_id = int(repos["user_accounts"].create_pending("stages-fk@example.com", "seed", "2099-01-01").id)
         set_current_user(cur, user_id)
         job_id = repos["jobs"].insert(
             user_id,

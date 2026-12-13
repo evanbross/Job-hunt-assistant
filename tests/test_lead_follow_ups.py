@@ -65,8 +65,8 @@ def client_and_user(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
     app.register_blueprint(leads_bp, url_prefix="/api")
     client = app.test_client()
     with client.session_transaction() as sess:
-        sign_in(sess, account["id"])
-    return client, int(account["id"])
+        sign_in(sess, account.id)
+    return client, int(account.id)
 
 
 @pytest.fixture

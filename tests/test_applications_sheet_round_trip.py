@@ -55,8 +55,8 @@ def client_and_user(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
     app.register_blueprint(applications_bp, url_prefix="/api")
     client = app.test_client()
     with client.session_transaction() as sess:
-        sign_in(sess, account["id"])
-    return client, int(account["id"])
+        sign_in(sess, account.id)
+    return client, int(account.id)
 
 
 def _with_repo(pg_dsn: str, user_id: int, action: Any) -> Any:

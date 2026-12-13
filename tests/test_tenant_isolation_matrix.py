@@ -265,13 +265,13 @@ def _register(app: Flask, email: str) -> int:
     # reading it back. ai: claude-opus-5-5 | 2026-11-18
     token, expires_at = new_token(REGISTRATION_TOKEN_LIFETIME)
     with get_repos() as repos:
-        pending_id = repos["user_accounts"].get_by_email(email)["id"]
+        pending_id = repos["user_accounts"].get_by_email(email).id
         repos["user_accounts"].renew_registration_token(pending_id, token, expires_at)
         repos["conn"].commit()
     done = client.post("/api/account/complete-registration", json={"token": token, "password": _PASSWORD})
     assert done.status_code == 200, done.get_json()
     with get_repos() as repos:
-        return int(repos["user_accounts"].get_by_email(email)["id"])
+        return int(repos["user_accounts"].get_by_email(email).id)
 
 
 def _login(app: Flask, email: str) -> Any:

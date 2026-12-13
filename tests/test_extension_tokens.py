@@ -35,7 +35,7 @@ def _new_user(conn: object, email: str = "owner@example.com") -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         email, f"seed-{email}", "2099-01-01"
     )
-    return account["id"]
+    return account.id
 
 
 def test_issue_returns_plaintext_once_and_stores_only_a_hash(pg_dsn: str) -> None:

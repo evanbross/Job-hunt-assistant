@@ -178,7 +178,7 @@ class CandidateProfileFileSync:
             return None
         with get_repos() as repos:
             account = repos["user_accounts"].get_by_email(settings.account_email)
-        return None if account is None else int(account["id"])
+        return None if account is None else int(account.id)
 
     def status(self, user_id: int) -> FileSyncStatus:
         return self._compare(self.load_settings(), user_id).status

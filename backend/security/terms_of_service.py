@@ -24,9 +24,10 @@ their own machine. Admins are exempt too, since they run the service.
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Final
 
 from backend.app_mode import is_hosted
+from backend.rows.user_accounts import UserAccountRow
 
 TERMS_VERSION: Final = "2026-11-10"
 
@@ -38,8 +39,8 @@ def terms_required() -> bool:
     return is_hosted()
 
 
-def terms_acceptance_required(account: dict[str, Any]) -> bool:
+def terms_acceptance_required(account: UserAccountRow) -> bool:  # ai: claude-opus-5-5 | 2026-12-13
     """True when *account* has not yet accepted the current TERMS_VERSION and has to."""
-    if not terms_required() or account.get("role") == ADMIN_ROLE:
+    if not terms_required() or account.role == ADMIN_ROLE:
         return False
-    return account.get("terms_accepted_version") != TERMS_VERSION
+    return account.terms_accepted_version != TERMS_VERSION

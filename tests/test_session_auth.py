@@ -108,7 +108,7 @@ def _seed_active_account(email: str = _TEST_EMAIL, password: str = _TEST_PASSWOR
             f"seed-{email}", generate_password_hash(password)
         )
         repos["conn"].commit()
-    return account["id"]
+    return account.id
 
 
 def _login(client, *, email: str = _TEST_EMAIL, password: str = _TEST_PASSWORD):
@@ -176,8 +176,8 @@ def test_start_registration_claims_the_pre_seeded_placeholder(client, sent_email
 
     with get_repos() as repos:
         pending = repos["user_accounts"].get_by_email(_TEST_EMAIL)
-        assert pending["id"] == placeholder["id"]  # same row, not a new one
-        assert pending["password_hash"] is None
+        assert pending.id == placeholder.id  # same row, not a new one
+        assert pending.password_hash is None
         assert repos["user_accounts"].get_by_email("unclaimed@localhost") is None
 
     # no session yet -- registration hasn't been completed

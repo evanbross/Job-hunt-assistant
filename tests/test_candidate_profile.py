@@ -47,7 +47,7 @@ def _new_user(conn: Any, email: str = "owner@example.com") -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         email, f"seed-{email}", "2099-01-01"
     )
-    return account["id"]
+    return account.id
 
 
 def _save(pg_dsn: str, user_id: int, content: str) -> None:

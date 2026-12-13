@@ -63,7 +63,7 @@ def _create_account(pg_dsn: str, email: str) -> int:
         conn.commit()
     finally:
         conn.close()
-    return int(account["id"])
+    return int(account.id)
 
 
 @pytest.fixture

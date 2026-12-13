@@ -56,7 +56,7 @@ def _new_user(email: str) -> int:
     finally:
         conn.close()
     assert account is not None, f"{email} already exists"
-    return account["id"]
+    return account.id
 
 
 def test_reads_the_calling_accounts_own_api_key_and_provider() -> None:

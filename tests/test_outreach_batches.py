@@ -46,7 +46,7 @@ def _setup(pg_dsn: str, names: list[str]) -> tuple[object, int, dict[str, int], 
     conn = get_connection(pg_dsn)
     user_id = PostgresUserAccountRepository(conn).create_pending(
         "owner@example.com", "seed-owner", "2099-01-01"
-    )["id"]
+    ).id
     set_current_user(conn.cursor(), user_id)
     contacts = PostgresContactRepository(conn)
     contacts.sync_import(
@@ -232,7 +232,7 @@ def test_batches_are_scoped_to_their_owner(pg_dsn: str) -> None:
 
         other_id = PostgresUserAccountRepository(conn).create_pending(
             "other@example.com", "seed-other", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(conn.cursor(), other_id)
         assert repos["outreach_batches"].get_active(other_id) is None
         assert stop_batch(other_id, repos, _NOW) is False

@@ -40,8 +40,8 @@ _TS = "2026-11-22T12:00:00+00:00"
 
 def _new_user(conn: Any, email: str) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(email, f"seed-{email}", "2099-01-01")
-    set_current_user(conn.cursor(), account["id"])
-    return int(account["id"])
+    set_current_user(conn.cursor(), account.id)
+    return int(account.id)
 
 
 def _contact(conn: Any, user_id: int, name: str) -> int:

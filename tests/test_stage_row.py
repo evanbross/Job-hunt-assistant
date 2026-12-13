@@ -43,7 +43,7 @@ def test_repository_returns_stage_rows_and_the_api_json_shape(pg_dsn: str) -> No
         account = repos["user_accounts"].create_pending(
             "stage-row@example.com", "seed-stage-row@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         job_id = repos["jobs"].insert(
             user_id, {"company": "Acme", "job_title": "Engineer", "job_queue_status": "applied"}

@@ -43,8 +43,8 @@ def main() -> None:
         if existing is None:
             print(f"No account found for {email!r} — nothing to reset.")
             return
-        print(f"Deleting account for {existing['email']}...")
-        repos["user_accounts"].delete(existing["id"])
+        print(f"Deleting account for {existing.email}...")
+        repos["user_accounts"].delete(existing.id)
         repos["conn"].commit()
     print("Done. Re-register with this email via the Create Account form.")
 

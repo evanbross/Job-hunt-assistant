@@ -55,7 +55,7 @@ def _job(dedup_key: str, url: str = _URL, **overrides: Any) -> dict[str, Any]:
 def repos_and_user(pg_dsn: str) -> Any:
     repos = open_repositories(pg_dsn)
     account = repos["user_accounts"].create_pending("sightings@example.com", "seed-sightings", "2099-01-01")
-    user_id = int(account["id"])
+    user_id = int(account.id)
     set_current_user(repos["conn"].cursor(), user_id)
     repos["conn"].commit()
     try:
@@ -151,9 +151,9 @@ def client_and_user(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
         app.register_blueprint(blueprint, url_prefix="/api")
     client = app.test_client()
     with client.session_transaction() as sess:
-        sign_in(sess, account["id"])
+        sign_in(sess, account.id)
 
-    return client, int(account["id"])
+    return client, int(account.id)
 
 
 def _seed_job_with_sightings(pg_dsn: str, user_id: int, **job_overrides: Any) -> int:

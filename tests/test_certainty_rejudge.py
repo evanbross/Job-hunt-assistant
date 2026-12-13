@@ -35,7 +35,7 @@ from backend.db.row_level_security import set_current_user
 from backend.email.email_parser import KnownJobFields
 from backend.rows.jobs import JobRow
 from backend.scoring.certainty_rejudge import CertaintyRejudger, rejudge_job_certainty
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _STALE_REASON = "Job title, location, and salary are present but the company name is missing or ambiguous."
 _FRESH = {
@@ -81,7 +81,7 @@ def stale_job(pg_dsn: str) -> Any:
         account = PostgresUserAccountRepository(conn).create_pending(
             "owner@example.com", "seed-owner@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         job_id = jobs.insert(

@@ -63,7 +63,7 @@ def _log(cur: Any, user_id: int, contact_id: int, ref: str, when: str) -> None:
 def seeded(pg_dsn: str) -> Any:
     repos = open_repositories(pg_dsn)
     conn = repos["conn"]
-    user_id = int(repos["user_accounts"].create_pending("rekey@example.com", "seed-rekey", "2099-01-01")["id"])
+    user_id = int(repos["user_accounts"].create_pending("rekey@example.com", "seed-rekey", "2099-01-01").id)
     contact_id, _ = repos["contacts"].create_manual(
         user_id, contact_identity_columns("Rita Recruiter", "", "", "https://www.linkedin.com/in/rita-r"), {}, _CREATED
     )

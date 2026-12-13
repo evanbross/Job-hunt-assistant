@@ -242,7 +242,7 @@ def _populate(pg_dsn: str) -> dict[str, int]:
     try:
         user_id = PostgresUserAccountRepository(repos["conn"]).create_pending(
             "rot@example.com", "seed-rot", "2099-01-01"
-        )["id"]
+        ).id
         set_current_user(repos["conn"].cursor(), user_id)
         repos["resume"].insert(
             user_id,
@@ -351,7 +351,7 @@ def test_a_resume_row_without_a_stored_file_is_skipped(pg_dsn: str, monkeypatch:
     _clear_seeded_secrets(pg_dsn)
     conn = get_connection(pg_dsn)
     try:
-        user_id = PostgresUserAccountRepository(conn).create_pending("nofile@example.com", "s", "2099-01-01")["id"]
+        user_id = PostgresUserAccountRepository(conn).create_pending("nofile@example.com", "s", "2099-01-01").id
         set_current_user(conn.cursor(), user_id)
         PostgresResumeRepository(conn).insert(user_id, {"filename": "a.pdf", "content": "t", "uploaded_at": "2026-01-01"})
         conn.commit()

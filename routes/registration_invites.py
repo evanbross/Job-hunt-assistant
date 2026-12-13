@@ -74,7 +74,7 @@ def add_invite() -> ResponseReturnValue:
     admin_id = current_user_id()
     with get_repos() as repos:
         existing = repos["user_accounts"].get_by_email(email)
-        if existing is not None and existing.get("password_hash"):
+        if existing is not None and existing.password_hash:
             return jsonify({"error": "That email already has an account"}), 409
         invite = repos["registration_invites"].add(email, admin_id)
         if invite is None:

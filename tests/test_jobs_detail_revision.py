@@ -46,7 +46,7 @@ def seeded_job(pg_dsn: str) -> Any:
         account = PostgresUserAccountRepository(conn).create_pending(
             "owner@example.com", "seed-owner@example.com", "2099-01-01"
         )
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(conn.cursor(), user_id)
         jobs = PostgresJobRepository(conn)
         job_id = jobs.insert(

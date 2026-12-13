@@ -384,7 +384,7 @@ def test_answer_routes_against_the_real_tables(pg_dsn: str, monkeypatch: pytest.
         conn.commit()
     finally:
         conn.close()
-    user_id = account["id"]
+    user_id = account.id
     app = Flask(__name__)
     app.register_blueprint(application_profile_bp, url_prefix="/api")
     monkeypatch.setattr("routes.application_profile.get_repos", lambda: get_repos(user_id))

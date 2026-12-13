@@ -85,9 +85,9 @@ def user_id(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> int:
             "owner@example.com", "seed-owner@example.com", "2099-01-01"
         )
         conn.commit()
-        set_current_user(conn.cursor(), account["id"])
+        set_current_user(conn.cursor(), account.id)
         conn.commit()
-        return int(account["id"])
+        return int(account.id)
     finally:
         conn.close()
 

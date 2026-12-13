@@ -70,7 +70,7 @@ def _seed_active_account(email: str = _EMAIL, password: str = _PASSWORD) -> int:
             f"seed-{email}", generate_password_hash(password)
         )
         repos["conn"].commit()
-    return account["id"]
+    return account.id
 
 
 def _login(client, *, email: str = _EMAIL, password: str = _PASSWORD):

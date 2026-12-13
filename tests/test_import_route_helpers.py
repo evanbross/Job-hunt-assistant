@@ -35,7 +35,7 @@ from backend.scanning.import_repair import (  # ai: claude-fable-5 | 2026-07-17
     repair_existing_job_company,
     wttj_title_repair_updates,
 )
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _TEST_USER_ID = 1
 

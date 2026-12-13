@@ -33,9 +33,9 @@ def _make_user(conn) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         "owner@example.com", "seed-owner@example.com", "2099-01-01"
     )
-    set_current_user(conn.cursor(), account["id"])
+    set_current_user(conn.cursor(), account.id)
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 # ai: claude-sonnet-5 | 2026-10-05
@@ -43,7 +43,7 @@ def _new_other_user(conn) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         "other@example.com", "seed-other@example.com", "2099-01-01"
     )
-    return account["id"]
+    return account.id
 
 
 def test_get_by_company_matches_across_corporate_suffix(pg_dsn: str) -> None:

@@ -84,7 +84,7 @@ def tracked(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
     repos = open_repositories(pg_dsn)
     try:
         user_id = int(
-            repos["user_accounts"].create_pending("conn-lifetime@example.com", "seed", "2099-01-01")["id"]
+            repos["user_accounts"].create_pending("conn-lifetime@example.com", "seed", "2099-01-01").id
         )
         set_current_user(repos["conn"].cursor(), user_id)
         job_id = repos["jobs"].insert(

@@ -38,10 +38,10 @@ from typing import Any
 
 import psycopg2
 
+from backend.rows.user_accounts import AdminAccountSummary, UserAccountRow
 from backend.security.account_tokens import hash_account_token
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 # ai: claude-sonnet-5 | 2026-08-20
 # Sentinel email for the placeholder account backend/db/schema.py's migrate_schema()
@@ -95,11 +95,12 @@ def bootstrap_password_problem(value: str) -> str | None:
     return None
 
 
+# ai: claude-opus-5-5 | 2026-12-13 -- reads and RETURNING writes return UserAccountRow
 class PostgresUserAccountRepository(_BaseRepo):
-    def get(self, user_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int) -> UserAccountRow | None:
         cur = self._execute("SELECT * FROM user_accounts WHERE id = %s", [user_id])
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-09-26
     def list_active_user_ids(self) -> list[int]:
@@ -114,15 +115,15 @@ class PostgresUserAccountRepository(_BaseRepo):
         )
         return [row["id"] for row in cur.fetchall()]
 
-    def get_by_email(self, email: str) -> dict[str, Any] | None:
+    def get_by_email(self, email: str) -> UserAccountRow | None:
         cur = self._execute("SELECT * FROM user_accounts WHERE email = %s", [email])
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-08-21
     def claim_placeholder_pending(
         self, email: str, token: str, expires_at: str
-    ) -> dict[str, Any] | None:
+    ) -> UserAccountRow | None:
         """Start registration by claiming the placeholder account (if one
         exists), leaving password_hash NULL until complete_registration().
 
@@ -149,11 +150,11 @@ class PostgresUserAccountRepository(_BaseRepo):
             self._conn.rollback()
             return None
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     def create_pending(
         self, email: str, token: str, expires_at: str
-    ) -> dict[str, Any] | None:
+    ) -> UserAccountRow | None:
         """Insert a new account with no password yet. Returns None (no-op) if
         the email is already registered — callers use that to reject the
         signup with a 409 rather than silently overwriting another user's
@@ -170,11 +171,11 @@ class PostgresUserAccountRepository(_BaseRepo):
             [email, hash_account_token(token), expires_at],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     def complete_registration(
         self, token: str, password_hash: str
-    ) -> dict[str, Any] | None:
+    ) -> UserAccountRow | None:
         """Set the password for a pending registration and clear the token.
         Returns None if the token doesn't exist, is for a different purpose,
         or has expired — the check and the write are one atomic statement so
@@ -193,11 +194,11 @@ class PostgresUserAccountRepository(_BaseRepo):
             [password_hash, hash_account_token(token)],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     def request_email_change(
         self, user_id: int, new_email: str, token: str, expires_at: str
-    ) -> dict[str, Any]:
+    ) -> UserAccountRow:
         """Stage a pending email change. The account's real `email` (and
         password) are untouched until confirm_email_change() — the old
         email keeps working for login in the meantime."""
@@ -212,9 +213,9 @@ class PostgresUserAccountRepository(_BaseRepo):
             """,
             [new_email, hash_account_token(token), expires_at, user_id],
         )
-        return _row_to_dict(cur.fetchone())
+        return UserAccountRow.from_db(cur.fetchone())
 
-    def confirm_email_change(self, token: str) -> dict[str, Any] | None:
+    def confirm_email_change(self, token: str) -> UserAccountRow | None:
         """Apply a pending email change. Returns None if the token doesn't
         exist, is for a different purpose, or has expired. Can also fail with
         a UniqueViolation if the pending email was claimed by a different
@@ -238,12 +239,12 @@ class PostgresUserAccountRepository(_BaseRepo):
             self._conn.rollback()
             return None
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-08-21
     def request_password_reset(
         self, email: str, token: str, expires_at: str
-    ) -> dict[str, Any] | None:
+    ) -> UserAccountRow | None:
         """Stage a password-reset token. Only matches accounts that already
         have a password (password_hash IS NOT NULL) — an account still mid
         registration has no password to reset, and directing it through this
@@ -262,11 +263,11 @@ class PostgresUserAccountRepository(_BaseRepo):
             [hash_account_token(token), expires_at, email],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     # ai: claude-opus-5-5 | 2026-11-18 -- both password writers below increment
     # session_version, which ends every login session issued before the change.
-    def reset_password(self, token: str, password_hash: str) -> dict[str, Any] | None:
+    def reset_password(self, token: str, password_hash: str) -> UserAccountRow | None:
         """Set a new password from a password-reset token and clear it.
         Returns None if the token doesn't exist, is for a different purpose,
         or has expired — same atomic check-and-write shape as
@@ -286,16 +287,16 @@ class PostgresUserAccountRepository(_BaseRepo):
             [password_hash, hash_account_token(token)],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
-    def update_name(self, user_id: int, name: str) -> dict[str, Any]:
+    def update_name(self, user_id: int, name: str) -> UserAccountRow:
         cur = self._execute(
             "UPDATE user_accounts SET name = %s, updated_at = NOW() WHERE id = %s RETURNING *",
             [name, user_id],
         )
-        return _row_to_dict(cur.fetchone())
+        return UserAccountRow.from_db(cur.fetchone())
 
-    def update_password(self, user_id: int, password_hash: str) -> dict[str, Any]:
+    def update_password(self, user_id: int, password_hash: str) -> UserAccountRow:
         cur = self._execute(
             """
             UPDATE user_accounts
@@ -306,7 +307,7 @@ class PostgresUserAccountRepository(_BaseRepo):
             """,
             [password_hash, user_id],
         )
-        return _row_to_dict(cur.fetchone())
+        return UserAccountRow.from_db(cur.fetchone())
 
     # ai: claude-opus-5-5 | 2026-11-18
     def end_sessions(self, user_id: int) -> int:
@@ -324,7 +325,7 @@ class PostgresUserAccountRepository(_BaseRepo):
         self._execute("DELETE FROM user_accounts WHERE id = %s", [user_id])
 
     # ai: claude-sonnet-5 | 2026-09-28
-    def request_deletion(self, user_id: int) -> dict[str, Any]:
+    def request_deletion(self, user_id: int) -> UserAccountRow:
         """Start the deletion grace period (backend/security/data_lifecycle.py sweeps
         past it). Idempotent: re-requesting does not push the clock back out."""
         cur = self._execute(
@@ -332,16 +333,16 @@ class PostgresUserAccountRepository(_BaseRepo):
             " WHERE id = %s RETURNING *",
             [user_id],
         )
-        return _row_to_dict(cur.fetchone())
+        return UserAccountRow.from_db(cur.fetchone())
 
-    def cancel_deletion(self, user_id: int) -> dict[str, Any]:
+    def cancel_deletion(self, user_id: int) -> UserAccountRow:
         cur = self._execute(
             "UPDATE user_accounts SET deletion_requested_at = NULL WHERE id = %s RETURNING *",
             [user_id],
         )
-        return _row_to_dict(cur.fetchone())
+        return UserAccountRow.from_db(cur.fetchone())
 
-    def get_accounts_past_deletion_grace_period(self, cutoff: Any) -> list[dict[str, Any]]:
+    def get_accounts_past_deletion_grace_period(self, cutoff: Any) -> list[UserAccountRow]:
         """Accounts whose grace period (deletion_requested_at + the configured number of
         days) ended before *cutoff*, a UTC datetime the caller computes from `NOW()`
         minus the grace period -- keeps the grace-period length a config value read once
@@ -351,7 +352,7 @@ class PostgresUserAccountRepository(_BaseRepo):
             " WHERE deletion_requested_at IS NOT NULL AND deletion_requested_at <= %s",
             [cutoff],
         )
-        return [_row_to_dict(row) for row in cur.fetchall()]
+        return [UserAccountRow.from_db(row) for row in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-08-27
     def mark_setup_complete(self, user_id: int) -> None:
@@ -365,7 +366,7 @@ class PostgresUserAccountRepository(_BaseRepo):
         )
 
     # ai: claude-opus-5-5 | 2026-11-09 -- admin account tooling (plan 4.5)
-    def list_for_admin(self) -> list[dict[str, Any]]:
+    def list_for_admin(self) -> list[AdminAccountSummary]:
         """Every account, for the admin's account list: identity and state only, never a
         password hash or a verification token."""
         cur = self._execute(
@@ -377,9 +378,9 @@ class PostgresUserAccountRepository(_BaseRepo):
             ORDER BY id
             """
         )
-        return [_row_to_dict(row) for row in cur.fetchall()]
+        return [AdminAccountSummary.from_db(row) for row in cur.fetchall()]
 
-    def set_disabled(self, user_id: int, disabled: bool) -> dict[str, Any] | None:
+    def set_disabled(self, user_id: int, disabled: bool) -> UserAccountRow | None:
         """Disable (keeping the first time it was disabled) or re-enable an account.
         None if there is no such account."""
         cur = self._execute(
@@ -393,7 +394,7 @@ class PostgresUserAccountRepository(_BaseRepo):
             [disabled, user_id],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None
 
     # ai: claude-opus-5-5 | 2026-11-10
     def record_terms_acceptance(self, user_id: int, version: str) -> None:
@@ -410,7 +411,7 @@ class PostgresUserAccountRepository(_BaseRepo):
 
     def renew_registration_token(
         self, user_id: int, token: str, expires_at: str
-    ) -> dict[str, Any] | None:
+    ) -> UserAccountRow | None:
         """Give a registration that hasn't been completed a fresh link (the old one stops
         working). None unless the account is still waiting to set its first password."""
         cur = self._execute(
@@ -424,4 +425,4 @@ class PostgresUserAccountRepository(_BaseRepo):
             [hash_account_token(token), expires_at, user_id],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return UserAccountRow.from_db(row) if row else None

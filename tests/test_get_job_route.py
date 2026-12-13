@@ -54,7 +54,7 @@ from flask import Flask
 from backend.rows.jobs import JobRow
 from backend.rows.stages import StageRow
 from routes.jobs import jobs_bp
-from tests.job_rows import job_row, stage_row
+from tests.row_factories import job_row, stage_row
 
 _TEST_USER_ID = 1
 

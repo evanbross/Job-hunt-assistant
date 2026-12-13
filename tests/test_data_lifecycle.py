@@ -52,7 +52,7 @@ def _raw_connection(dsn: str):
 def _new_user(conn, email: str = "owner@example.com") -> int:
     account = PostgresUserAccountRepository(conn).create_pending(email, f"seed-{email}", "2099-01-01")
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 def _set_deletion_requested_at(dsn: str, user_id: int, when: datetime) -> None:

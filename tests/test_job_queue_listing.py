@@ -52,9 +52,9 @@ _PAST = "2020-01-01"
 
 def _make_user(conn: Any, email: str = "queue-listing@example.com") -> int:
     account = PostgresUserAccountRepository(conn).create_pending(email, f"seed-{email}", _FUTURE)
-    set_current_user(conn.cursor(), account["id"])
+    set_current_user(conn.cursor(), account.id)
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 def _act_as(conn: Any, user_id: int) -> None:

@@ -96,6 +96,7 @@ from .interfaces import (
     ISystemSettingsRepository,
     ITaskFailureRepository,
     ITitleRuleRepository,
+    IUserAccountRepository,  # ai: claude-opus-5-5 | 2026-12-13
     IUserSettingsRepository,
 )
 from .readonly_role import ensure_readonly_role
@@ -227,6 +228,7 @@ __all__ = [
     "IScannedEmailRepository",
     "ISystemSettingsRepository",
     "ITitleRuleRepository",
+    "IUserAccountRepository",  # ai: claude-opus-5-5 | 2026-12-13
     "IUserSettingsRepository",
     "BROWSER_QUEUE_CLAIM_BATCH_SIZE",
     "BROWSER_QUEUE_MAX_RETRIES",
@@ -445,7 +447,7 @@ def migrate_database_with_retry(
 class Repositories(TypedDict):
     """What open_repositories() returns: the same dict as before, with a type per key
     so pyright can check what each repository returns at every repos["..."] call.
-    Typed so far: jobs and stages (row classes in backend/rows/). Each other key is Any until its table gets
+    Typed so far: jobs, stages and user_accounts (row classes in backend/rows/). Each other key is Any until its table gets
     the same treatment; type it with its Protocol from interfaces.py then."""
 
     conn: Any  # the pooled psycopg2 connection (get_connection)
@@ -455,7 +457,7 @@ class Repositories(TypedDict):
     feedback: Any
     scanned_emails: Any
     resume: Any
-    user_accounts: Any
+    user_accounts: IUserAccountRepository  # ai: claude-opus-5-5 | 2026-12-13
     application_profile: Any
     application_answers: Any
     audit_log: Any

@@ -65,9 +65,9 @@ def suggestions_client(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[An
         app.register_blueprint(blueprint, url_prefix="/api")
     client = app.test_client()
     with client.session_transaction() as sess:
-        sign_in(sess, account["id"])
+        sign_in(sess, account.id)
 
-    return client, int(account["id"])
+    return client, int(account.id)
 
 
 def upload(client: Any, rows: list[dict[str, str]], *, use_ai: bool = False, days: int = 0, name: str = "messages.csv") -> Any:

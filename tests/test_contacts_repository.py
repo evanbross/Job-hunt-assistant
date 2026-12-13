@@ -57,8 +57,8 @@ def _new_user(conn: object, email: str = "owner@example.com") -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         email, f"seed-{email}", "2099-01-01"
     )
-    set_current_user(conn.cursor(), account["id"])
-    return account["id"]
+    set_current_user(conn.cursor(), account.id)
+    return account.id
 
 
 # ai: claude-opus-5-5 | 2026-11-11 -- outreach is now an outbound message in

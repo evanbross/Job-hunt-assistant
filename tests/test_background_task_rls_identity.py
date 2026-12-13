@@ -46,7 +46,7 @@ def _test_db(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> None:
 def _new_user(conn, email: str) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(email, f"seed-{email}", "2099-01-01")
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 class TwoUsers:

@@ -52,7 +52,7 @@ from backend.scanning.import_repair import (
     apply_linkedin_repair,
     repair_linkedin_company,
 )
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _USER_ID = 1
 _URL = "https://www.linkedin.com/jobs/view/4463769316/"

@@ -43,9 +43,9 @@ def _make_user(conn: Any) -> int:
     account = PostgresUserAccountRepository(conn).create_pending(
         "owner@example.com", "seed-owner@example.com", "2099-01-01"
     )
-    set_current_user(conn.cursor(), account["id"])
+    set_current_user(conn.cursor(), account.id)
     conn.commit()
-    return account["id"]
+    return account.id
 
 
 def test_match_does_not_overwrite_applied_status(pg_dsn: str) -> None:

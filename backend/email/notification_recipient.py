@@ -33,8 +33,8 @@ def notification_recipient(
     """The address to notify, or "" when there is none. On the desktop app,
     *setting_key*'s value wins; *fall_back_to_account* says whether an empty
     setting means "the account's email" or "don't send"."""
-    account = repos["user_accounts"].get(user_id) or {}
-    account_email = str(account.get("email") or "").strip()
+    account = repos["user_accounts"].get(user_id)  # ai: claude-opus-5-5 | 2026-12-13
+    account_email = (account.email if account else "").strip()
     if is_hosted():
         return account_email
     configured = get_setting(setting_key, user_id, repos).strip()

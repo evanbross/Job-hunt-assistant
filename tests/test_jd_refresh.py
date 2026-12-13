@@ -50,7 +50,7 @@ def user_id() -> int:
             "seed-owner", generate_password_hash("correct horse battery staple")
         )
         repos["conn"].commit()
-    return account["id"]
+    return account.id
 
 
 def _insert_job(user_id: int, **fields: Any) -> int:

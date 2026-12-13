@@ -43,7 +43,7 @@ from flask import Flask
 from backend.db import DuplicateJobUrlError
 from backend.rows.jobs import JobRow
 from routes.jobs import jobs_bp
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:

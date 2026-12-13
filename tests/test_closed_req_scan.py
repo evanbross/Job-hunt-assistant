@@ -65,7 +65,7 @@ from routes.applications import (
     submit_closed_req_capture,
 )
 from tests.db_roles import runtime_database_url
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 
 # ai: claude-sonnet-5 | 2026-08-20
@@ -410,9 +410,9 @@ def _fresh_repos(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[dict, in
     repos = open_repositories(pg_dsn)
     try:
         account = repos["user_accounts"].get_by_email(DEFAULT_ADMIN_EMAIL)
-        set_current_user(repos["conn"].cursor(), account["id"])
+        set_current_user(repos["conn"].cursor(), account.id)
         repos["conn"].commit()
-        return repos, account["id"]
+        return repos, account.id
     except Exception:
         repos["conn"].close()
         raise
@@ -1433,7 +1433,7 @@ def test_submit_closed_req_capture_cannot_touch_another_users_job(
         other = repos["user_accounts"].create_pending(
             "other@example.com", "seed-other", "2099-01-01"
         )
-        other_id = other["id"]
+        other_id = other.id  # ai: claude-opus-5-5 | 2026-12-13
         job_id = repos["jobs"].insert(
             owner_id,
             {

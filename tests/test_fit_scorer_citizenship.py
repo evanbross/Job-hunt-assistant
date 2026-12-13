@@ -171,7 +171,7 @@ def scored_user(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> int:
     try:
         user_id: int = PostgresUserAccountRepository(conn).create_pending(
             "owner@example.com", "seed-owner@example.com", "2099-01-01"
-        )["id"]
+        ).id
         # The scorer refuses to run without a candidate profile.
         set_current_user(conn.cursor(), user_id)
         PostgresCandidateProfileRepository(conn).upsert(

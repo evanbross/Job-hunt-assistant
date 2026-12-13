@@ -18,9 +18,11 @@ schema: NOT NULL columns are never None.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from backend.rows.serialize import row_to_json
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -42,6 +44,4 @@ class StageRow:
     def to_json(self) -> dict[str, Any]:
         """The row as the API has always sent it: every column, created_at as an
         ISO-8601 string to the second."""
-        data = asdict(self)
-        data["created_at"] = self.created_at.isoformat(timespec="seconds")
-        return data
+        return row_to_json(self)  # ai: claude-opus-5-5 | 2026-12-13 -- the shared rule

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from backend.scoring.duplicate_checker import DuplicateChecker
 from routes.emails import find_existing_email_job_match, job_url_base
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 _dedup_checker = DuplicateChecker()
 

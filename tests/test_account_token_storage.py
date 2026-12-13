@@ -15,13 +15,14 @@ guarantee lives in the repository's SQL and the migration's backfill."""
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import asdict
 
 import pytest
 
 import config
 from backend.db import get_connection
 from backend.db.schema import migrate_schema
+from backend.rows.user_accounts import UserAccountRow
 from backend.security.account_tokens import (
     PASSWORD_RESET_TOKEN_LIFETIME,
     REGISTRATION_TOKEN_LIFETIME,
@@ -37,16 +38,16 @@ def _test_db(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "DATABASE_URL", runtime_database_url(pg_dsn))
 
 
-def _stored_row(email: str) -> dict[str, Any]:
+def _stored_row(email: str) -> UserAccountRow:  # ai: claude-opus-5-5 | 2026-12-13
     with get_repos() as repos:
         row = repos["user_accounts"].get_by_email(email)
     assert row is not None
     return row
 
 
-def _assert_token_not_stored(row: dict[str, Any], token: str) -> None:
-    assert token not in {str(value) for value in row.values()}
-    assert row["verification_token_hash"] == hash_account_token(token)
+def _assert_token_not_stored(row: UserAccountRow, token: str) -> None:  # ai: claude-opus-5-5 | 2026-12-13
+    assert token not in {str(value) for value in asdict(row).values()}
+    assert row.verification_token_hash == hash_account_token(token)
 
 
 def test_a_registration_token_is_stored_only_as_its_digest_and_still_completes() -> None:
@@ -61,7 +62,7 @@ def test_a_registration_token_is_stored_only_as_its_digest_and_still_completes()
         assert repos["user_accounts"].complete_registration(hash_account_token(token), "h") is None
         account = repos["user_accounts"].complete_registration(token, "password-hash")
         repos["conn"].commit()
-    assert account is not None and account["verification_token_hash"] is None
+    assert account is not None and account.verification_token_hash is None
 
 
 def test_a_password_reset_token_is_stored_only_as_its_digest_and_still_resets() -> None:
@@ -78,7 +79,7 @@ def test_a_password_reset_token_is_stored_only_as_its_digest_and_still_resets() 
     with get_repos() as repos:
         account = repos["user_accounts"].reset_password(reset, "new-hash")
         repos["conn"].commit()
-    assert account is not None and account["password_hash"] == "new-hash"
+    assert account is not None and account.password_hash == "new-hash"
 
 
 def test_an_email_change_token_is_stored_only_as_its_digest_and_still_confirms() -> None:
@@ -88,7 +89,7 @@ def test_an_email_change_token_is_stored_only_as_its_digest_and_still_confirms()
         account = repos["user_accounts"].create_pending("old@example.com", registration, expires_at)
         repos["user_accounts"].complete_registration(registration, "hash")
         repos["user_accounts"].request_email_change(
-            account["id"], "moved@example.com", change, change_expires_at
+            account.id, "moved@example.com", change, change_expires_at
         )
         repos["conn"].commit()
 
@@ -97,7 +98,7 @@ def test_an_email_change_token_is_stored_only_as_its_digest_and_still_confirms()
     with get_repos() as repos:
         confirmed = repos["user_accounts"].confirm_email_change(change)
         repos["conn"].commit()
-    assert confirmed is not None and confirmed["email"] == "moved@example.com"
+    assert confirmed is not None and confirmed.email == "moved@example.com"
 
 
 def test_migrating_hashes_tokens_stored_before_hashing_so_emailed_links_keep_working(
@@ -134,4 +135,4 @@ def test_migrating_hashes_tokens_stored_before_hashing_so_emailed_links_keep_wor
     with get_repos() as repos:
         account = repos["user_accounts"].complete_registration(token, "password-hash")
         repos["conn"].commit()
-    assert account is not None and account["email"] == "legacy@example.com"
+    assert account is not None and account.email == "legacy@example.com"

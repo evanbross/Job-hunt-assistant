@@ -83,7 +83,7 @@ def _create_and_login(client, email: str) -> int:
     token, expires_at = new_token(REGISTRATION_TOKEN_LIFETIME)
     with get_repos() as repos:
         pending = repos["user_accounts"].get_by_email(email)
-        repos["user_accounts"].renew_registration_token(pending["id"], token, expires_at)
+        repos["user_accounts"].renew_registration_token(pending.id, token, expires_at)
         repos["conn"].commit()
     complete = client.post(
         "/api/account/complete-registration", json={"token": token, "password": _PASSWORD}
@@ -91,7 +91,7 @@ def _create_and_login(client, email: str) -> int:
     assert complete.status_code == 200, complete.get_json()
     with get_repos() as repos:
         account = repos["user_accounts"].get_by_email(email)
-    return account["id"]
+    return account.id
 
 
 def _login(client, email: str) -> None:

@@ -62,11 +62,11 @@ def _resolve_user_id(repos: dict, args: argparse.Namespace) -> int:
         account = repos["user_accounts"].get(args.user_id)
         if account is None:
             raise SystemExit(f"No account with id {args.user_id}.")
-        return account["id"]
+        return account.id
     account = repos["user_accounts"].get_by_email(args.email)
     if account is None:
         raise SystemExit(f"No account with email {args.email!r}.")
-    return account["id"]
+    return account.id
 
 
 def main() -> None:
@@ -92,9 +92,9 @@ def main() -> None:
         user_id = _resolve_user_id(repos, args)
         account = repos["user_accounts"].get(user_id)
 
-    logger.info("Selected account: id=%d email=%s", user_id, account["email"])
+    logger.info("Selected account: id=%d email=%s", user_id, account.email)
     if not args.dry_run and not args.yes:
-        confirmed = input(f"Backfill application_profile for {account['email']!r}? [y/N] ")
+        confirmed = input(f"Backfill application_profile for {account.email!r}? [y/N] ")
         if confirmed.strip().lower() not in ("y", "yes"):
             logger.info("Aborted -- no changes made.")
             return

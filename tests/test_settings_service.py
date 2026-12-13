@@ -49,7 +49,7 @@ def test_user_secret_round_trips_encrypted(pg_dsn: str) -> None:
             "secret-owner@example.com", "tok-1", "2099-01-01"
         )
         repos["conn"].commit()
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         set_setting("anthropic_api_key", "sk-ant-real-value", user_id, repos)
@@ -74,7 +74,7 @@ def test_unset_user_secret_does_not_fall_back_to_bootstrap_default(pg_dsn: str) 
             "no-key@example.com", "tok-2", "2099-01-01"
         )
         repos["conn"].commit()
-        user_id = account["id"]
+        user_id = account.id
 
         assert get_setting("anthropic_api_key", user_id, repos) == ""
         assert is_setting_configured("anthropic_api_key", user_id, repos) is False
@@ -124,7 +124,7 @@ def test_snapshot_resolves_every_key_exactly_like_the_single_key_reads(pg_dsn: s
             "snapshot-owner@example.com", "tok-snap", "2099-01-01"
         )
         repos["conn"].commit()
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
         set_setting("anthropic_api_key", "sk-ant-snapshot", user_id, repos)
         set_setting("scanned_email_label", "Snapshot Label", user_id, repos)
@@ -154,7 +154,7 @@ def test_snapshot_reads_each_scope_in_one_query(pg_dsn: str) -> None:
             "snapshot-queries@example.com", "tok-snap-q", "2099-01-01"
         )
         repos["conn"].commit()
-        user_id = account["id"]
+        user_id = account.id
         set_current_user(repos["conn"].cursor(), user_id)
 
         executed: list[str] = []

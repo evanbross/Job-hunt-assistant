@@ -81,7 +81,7 @@ def _setup_contacts(pg_dsn: str) -> tuple[object, int, dict[str, int]]:
     account = PostgresUserAccountRepository(conn).create_pending(
         "owner@example.com", "seed-owner", "2099-01-01"
     )
-    user_id = account["id"]
+    user_id = account.id
     set_current_user(conn.cursor(), user_id)
     imported_at = _NOW.isoformat(timespec="seconds")
     rows = [

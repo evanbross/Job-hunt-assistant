@@ -98,7 +98,7 @@ def _user_with_one_short_posting_target(pg_dsn: str) -> int:
     try:
         user_id = PostgresUserAccountRepository(conn).create_pending(
             "health@example.com", "seed-health", "2099-01-01"
-        )["id"]
+        ).id
         conn.commit()
     finally:
         conn.close()

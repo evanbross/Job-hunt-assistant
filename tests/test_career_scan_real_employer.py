@@ -65,7 +65,7 @@ def _new_user(pg_dsn: str, email: str) -> int:
             email, f"seed-{email}", "2099-01-01"
         )
         conn.commit()
-        return account["id"]
+        return account.id
     finally:
         conn.close()
 

@@ -29,7 +29,7 @@ from backend.scoring.jd_enrichment import (
     is_richer_description,
     unenriched_skip_reason,
 )
-from tests.job_rows import job_row
+from tests.row_factories import job_row
 
 
 def test_short_capture_of_fully_described_job_is_not_a_gap() -> None:

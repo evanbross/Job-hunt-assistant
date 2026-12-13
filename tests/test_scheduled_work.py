@@ -93,7 +93,7 @@ def test_beat_ticks_everything_once_as_it_starts(monkeypatch: pytest.MonkeyPatch
 def _registered_user(pg_dsn: str, email: str) -> int:
     conn = get_connection(pg_dsn)
     try:
-        user_id = PostgresUserAccountRepository(conn).create_pending(email, f"t-{email}", "2099-01-01")["id"]
+        user_id = PostgresUserAccountRepository(conn).create_pending(email, f"t-{email}", "2099-01-01").id
         conn.cursor().execute("UPDATE user_accounts SET password_hash = 'x' WHERE id = %s", (user_id,))
         conn.commit()
     finally:
@@ -113,7 +113,7 @@ def test_a_tick_acts_for_every_registered_account_and_survives_one_failing(
     pending = get_connection(pg_dsn)
     pending_id = PostgresUserAccountRepository(pending).create_pending(
         "pending@example.com", "t-p", "2099-01-01"
-    )["id"]
+    ).id
     pending.commit()
     pending.close()
     acted: list[int] = []

@@ -136,7 +136,7 @@ def _require_admin_for_system_settings() -> tuple[flask.Response, int] | None:
         return None  # _require_app_login already rejected this request
     with get_repos() as repos:
         account = repos["user_accounts"].get(user_id)
-    if not account or account.get("role") != "admin":
+    if not account or account.role != "admin":
         return jsonify({"error": "Admin access required"}), 403
     return None
 
@@ -168,7 +168,7 @@ def _require_setup_completion() -> tuple[flask.Response, int] | None:
         return None
     with get_repos() as repos:
         account = repos["user_accounts"].get(user_id)
-    if account and account.get("must_complete_setup"):
+    if account and account.must_complete_setup:
         return jsonify({"error": "Complete account setup first", "must_complete_setup": True}), 403
     if account:
         session[_SETUP_COMPLETE_SESSION_KEY] = True

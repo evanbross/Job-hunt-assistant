@@ -81,7 +81,8 @@ def setup_status() -> Any:
         # (admin-managed); each user's own connection is their token row.
         creds_done = is_setting_configured("google_oauth_client_config", None, repos)
         auth_done = GoogleTokenStore(repos["google_tokens"]).is_connected(user_id)
-        can_configure_google = (repos["user_accounts"].get(user_id) or {}).get("role") == "admin"
+        viewer = repos["user_accounts"].get(user_id)  # ai: claude-opus-5-5 | 2026-12-13
+        can_configure_google = viewer is not None and viewer.role == "admin"
 
     profile_char_count = len(str((profile_row or {}).get("content") or "").strip())
     profile_done = profile_char_count > 0
@@ -268,7 +269,7 @@ def setup_upload_credentials() -> Any:
     change (or break) Google sign-in for everyone."""
     with get_repos() as repos:
         account = repos["user_accounts"].get(current_user_id())
-    if not account or account.get("role") != "admin":
+    if not account or account.role != "admin":
         return jsonify({"error": "Admin access required"}), 403
 
     raw_data: dict[str, object] = request.get_json(silent=True) or {}
