@@ -791,7 +791,7 @@ def _rescan_job_dedup_key(
 def get_sources() -> ResponseReturnValue:
     with get_repos() as repos:
         sources = repos["sources"].get_all(current_user_id())
-    return jsonify(sources)
+    return jsonify([source.to_json() for source in sources])  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 @emails_bp.route("/sources", methods=["POST"])
@@ -830,14 +830,14 @@ def create_source() -> ResponseReturnValue:
                 jsonify(
                     {
                         "error": "An email source with this match already exists.",
-                        "source_id": existing["id"] if existing else None,
+                        "source_id": existing.id if existing else None,  # ai: claude-sonnet-5-5 | 2026-12-13
                     }
                 ),
                 409,
             )
         source = repos["sources"].get_by_id(user_id, source_id)
         repos["conn"].commit()
-    return jsonify(source), 201
+    return jsonify(source.to_json() if source else None), 201  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 @emails_bp.route("/sources/<int:source_id>", methods=["PUT"])
@@ -861,7 +861,7 @@ def update_source(source_id: int) -> ResponseReturnValue:
         repos["sources"].update(user_id, source_id, updates)
         source = repos["sources"].get_by_id(user_id, source_id)
         repos["conn"].commit()
-    return jsonify(source)
+    return jsonify(source.to_json() if source else None)  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 @emails_bp.route("/sources/<int:source_id>", methods=["DELETE"])

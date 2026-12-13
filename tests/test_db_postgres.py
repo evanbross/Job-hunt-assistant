@@ -361,8 +361,9 @@ def test_open_repositories_selects_postgres_implementations(pg_dsn: str) -> None
         repos["conn"].commit()
         assert repos["career_sites"].get_enabled(user_id) == []
         email_source = repos["sources"].get_by_id(user_id, email_source_id)
-        assert email_source["subject_filter_mode"] == "starts_with"
-        assert email_source["subject_filter_value"] == "new match"
+        assert email_source is not None  # ai: claude-sonnet-5-5 | 2026-12-13
+        assert email_source.subject_filter_mode == "starts_with"
+        assert email_source.subject_filter_value == "new match"
 
         repos["jobs"].delete_email_sourced(user_id)
         repos["conn"].commit()
@@ -568,7 +569,7 @@ def test_get_by_match_finds_an_existing_email_source_case_insensitively(pg_dsn: 
 
         found = repos["sources"].get_by_match(user_id, "sender_email", "notifications@greenhouse.io")
         assert found is not None
-        assert found["id"] == source_id
+        assert found.id == source_id  # ai: claude-sonnet-5-5 | 2026-12-13
         assert repos["sources"].get_by_match(user_id, "sender_domain", "notifications@greenhouse.io") is None
         assert repos["sources"].get_by_match(user_id, "sender_email", "someone-else@greenhouse.io") is None
     finally:
@@ -1141,8 +1142,10 @@ def test_email_sources_with_different_subject_filters_are_not_duplicates(pg_dsn:
         repos["conn"].commit()
 
         assert unfiltered_id != filtered_id
-        assert repos["sources"].get_by_id(user_id, unfiltered_id)["subject_filter_mode"] is None
-        assert repos["sources"].get_by_id(user_id, filtered_id)["subject_filter_value"] == "new match"
+        unfiltered = repos["sources"].get_by_id(user_id, unfiltered_id)  # ai: claude-sonnet-5-5 | 2026-12-13
+        filtered = repos["sources"].get_by_id(user_id, filtered_id)
+        assert unfiltered is not None and unfiltered.subject_filter_mode is None
+        assert filtered is not None and filtered.subject_filter_value == "new match"
 
         # get_by_identity() finds exactly the row that would collide with a
         # given insert -- not just any row for that sender (get_by_match()'s
@@ -1151,7 +1154,7 @@ def test_email_sources_with_different_subject_filters_are_not_duplicates(pg_dsn:
             user_id, "sender_email", "alerts@welcometothejungle.com", None, None, None
         )
         assert found is not None
-        assert found["id"] == unfiltered_id
+        assert found.id == unfiltered_id
         found_filtered = repos["sources"].get_by_identity(
             user_id,
             "sender_email",
@@ -1161,7 +1164,7 @@ def test_email_sources_with_different_subject_filters_are_not_duplicates(pg_dsn:
             "text",
         )
         assert found_filtered is not None
-        assert found_filtered["id"] == filtered_id
+        assert found_filtered.id == filtered_id
     finally:
         repos["conn"].close()
 

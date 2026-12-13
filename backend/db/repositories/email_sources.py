@@ -32,8 +32,9 @@ from typing import Any
 
 import psycopg2
 
+from backend.rows.email_sources import EmailSourceRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,7 @@ class DuplicateEmailSourceError(Exception):
 # the generic _ALLOWED_COLUMNS dict path (insert/update) — it must come from
 # the authenticated session, not caller-supplied fields, or a user could
 # write rows under another account's id.
+# ai: claude-sonnet-5-5 | 2026-12-13 -- reads return EmailSourceRow
 class PostgresEmailSourceRepository(_BaseRepo):
     _ALLOWED_COLUMNS: frozenset[str] = frozenset(
         {
@@ -90,36 +92,36 @@ class PostgresEmailSourceRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[EmailSourceRow]:
         cur = self._execute(
             "SELECT * FROM email_sources WHERE user_id = %s ORDER BY name", (user_id,)
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [EmailSourceRow.from_db(r) for r in cur.fetchall()]
 
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[EmailSourceRow]:
         cur = self._execute(
             "SELECT * FROM email_sources WHERE user_id = %s AND enabled = 1 ORDER BY name",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [EmailSourceRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, source_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, source_id: int) -> EmailSourceRow | None:
         cur = self._execute(
             "SELECT * FROM email_sources WHERE id = %s AND user_id = %s",
             (source_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return EmailSourceRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-11-28
-    def get_by_match(self, user_id: int, match_type: str, match_value: str) -> dict[str, Any] | None:
+    def get_by_match(self, user_id: int, match_type: str, match_value: str) -> EmailSourceRow | None:
         cur = self._execute(
             "SELECT * FROM email_sources"
             " WHERE user_id = %s AND match_type = %s AND lower(match_value) = lower(%s) LIMIT 1",
             (user_id, match_type, match_value),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return EmailSourceRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-11-29
     def get_by_identity(
@@ -130,7 +132,7 @@ class PostgresEmailSourceRepository(_BaseRepo):
         subject_filter_mode: str | None,
         subject_filter_value: str | None,
         subject_filter_match_mode: str | None,
-    ) -> dict[str, Any] | None:
+    ) -> EmailSourceRow | None:
         """Exact match on every column EMAIL_SOURCES_MATCH_UNIQUE_INDEX enforces
         identity over. Unlike get_by_match(), which ignores subject filters and
         so can't tell a true duplicate from a sibling source for the same
@@ -153,7 +155,7 @@ class PostgresEmailSourceRepository(_BaseRepo):
             ),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return EmailSourceRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-11-29 -- savepoint-scoped UniqueViolation
     # handling, same reason as career_site_sources.py's insert().

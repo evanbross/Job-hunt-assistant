@@ -282,10 +282,10 @@ def _add_email_source_for_listener(user_id: int, name: str, email: str) -> dict[
             )
             if existing is None:
                 raise
-            return {"source": existing, "already_added": True}
+            return {"source": existing.to_json(), "already_added": True}  # ai: claude-sonnet-5-5 | 2026-12-13
         source = repos["sources"].get_by_id(user_id, source_id)
         repos["conn"].commit()
-    return {"source": source, "already_added": False}
+    return {"source": source.to_json() if source else None, "already_added": False}  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-5 | 2026-11-29 -- took queue_url, looked the row up by

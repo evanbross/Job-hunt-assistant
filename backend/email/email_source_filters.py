@@ -31,10 +31,12 @@ from __future__ import annotations
 
 import fnmatch
 import re
-from typing import Any
+from collections.abc import Sequence
+
+from backend.rows.email_sources import EmailSourceRow
 
 
-def build_gmail_source_query(sender_filters: list[dict[str, Any]]) -> str:
+def build_gmail_source_query(sender_filters: Sequence[EmailSourceRow]) -> str:  # ai: claude-sonnet-5-5 | 2026-12-13
     """Build the Gmail search portion for configured email sources."""
     filter_parts: list[str] = []
     for source_filter in sender_filters:
@@ -53,7 +55,7 @@ def email_matches_source_filters(
     *,
     sender: str,
     subject: str,
-    source_filters: list[dict[str, Any]],
+    source_filters: Sequence[EmailSourceRow],  # ai: claude-sonnet-5-5 | 2026-12-13
 ) -> bool:
     """Return whether a fetched email satisfies an enabled source and its subject filter."""
     return any(
@@ -64,9 +66,9 @@ def email_matches_source_filters(
     )
 
 
-def _gmail_source_query(source_filter: dict[str, Any]) -> str:
-    match_type = str(source_filter.get("match_type") or "").strip()
-    match_value = str(source_filter.get("match_value") or "").strip()
+def _gmail_source_query(source_filter: EmailSourceRow) -> str:  # ai: claude-sonnet-5-5 | 2026-12-13
+    match_type = str(source_filter.match_type or "").strip()
+    match_value = str(source_filter.match_value or "").strip()
     if not match_type or not match_value:
         return ""
 
@@ -79,10 +81,8 @@ def _gmail_source_query(source_filter: dict[str, Any]) -> str:
     else:
         return ""
 
-    subject_filter_value = str(source_filter.get("subject_filter_value") or "").strip()
-    subject_filter_match_mode = str(
-        source_filter.get("subject_filter_match_mode") or "text"
-    ).strip()
+    subject_filter_value = str(source_filter.subject_filter_value or "").strip()
+    subject_filter_match_mode = str(source_filter.subject_filter_match_mode or "text").strip()
     # Regex/glob patterns are not valid Gmail query syntax; app-side filtering handles those.
     if not subject_filter_value or subject_filter_match_mode in ("regex", "glob"):
         return base_query
@@ -93,10 +93,10 @@ def _email_matches_source_filter(
     *,
     sender: str,
     subject: str,
-    source_filter: dict[str, Any],
+    source_filter: EmailSourceRow,  # ai: claude-sonnet-5-5 | 2026-12-13
 ) -> bool:
-    match_type = str(source_filter.get("match_type") or "").strip()
-    match_value = str(source_filter.get("match_value") or "").strip().lower()
+    match_type = str(source_filter.match_type or "").strip()
+    match_value = str(source_filter.match_value or "").strip().lower()
     normalized_sender = sender.lower()
     normalized_subject = subject.lower()
 
@@ -112,11 +112,9 @@ def _email_matches_source_filter(
     if not base_matches:
         return False
 
-    subject_filter_mode = str(source_filter.get("subject_filter_mode") or "").strip()
-    subject_filter_value = str(source_filter.get("subject_filter_value") or "").strip()
-    subject_filter_match_mode = str(
-        source_filter.get("subject_filter_match_mode") or "text"
-    ).strip()
+    subject_filter_mode = str(source_filter.subject_filter_mode or "").strip()
+    subject_filter_value = str(source_filter.subject_filter_value or "").strip()
+    subject_filter_match_mode = str(source_filter.subject_filter_match_mode or "text").strip()
     if not subject_filter_mode or not subject_filter_value:
         return True
     return _subject_filter_matches(

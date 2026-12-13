@@ -447,12 +447,12 @@ def migrate_database_with_retry(
 class Repositories(TypedDict):
     """What open_repositories() returns: the same dict as before, with a type per key
     so pyright can check what each repository returns at every repos["..."] call.
-    Typed so far: jobs, stages, user_accounts and career_sites (row classes in backend/rows/). Each other key is Any until its table gets
+    Typed so far: jobs, stages, user_accounts, career_sites and sources (row classes in backend/rows/). Each other key is Any until its table gets
     the same treatment; type it with its Protocol from interfaces.py then."""
 
     conn: Any  # the pooled psycopg2 connection (get_connection)
     jobs: IJobRepository
-    sources: Any
+    sources: IEmailSourceRepository  # ai: claude-sonnet-5-5 | 2026-12-13
     penalties: Any
     feedback: Any
     scanned_emails: Any

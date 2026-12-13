@@ -40,6 +40,7 @@ from __future__ import annotations
 import base64
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from email.message import EmailMessage
 from html.parser import HTMLParser
@@ -52,6 +53,7 @@ from googleapiclient.errors import HttpError
 
 from backend.email.email_source_filters import build_gmail_source_query
 from backend.email.google_token_store import GoogleTokenStore
+from backend.rows.email_sources import EmailSourceRow
 from backend.utils.utils import get_repos
 from config import READ_ONLY_MODE
 
@@ -117,14 +119,14 @@ class GmailClient:
     # ── Message fetching ──────────────────────────────────────────────────────
 
     def list_unread_messages(
-        self, lookback_days: int, sender_filters: list[dict], unread_only: bool = True
+        self, lookback_days: int, sender_filters: Sequence[EmailSourceRow], unread_only: bool = True
     ) -> list[dict[str, Any]]:
         """
         Return messages from the last *lookback_days* days that match at least
         one enabled email source filter.
 
-        sender_filters: list of dicts with keys 'match_type' and 'match_value',
-            optionally plus 'subject_filter_mode' and 'subject_filter_value'.
+        sender_filters: the enabled EmailSourceRows: match_type and match_value,
+            optionally plus subject_filter_mode and subject_filter_value.
         unread_only: when False, includes already-read messages (needed for
             rescan-all so previously processed emails are re-fetched).
         Returns list of {id, threadId} dicts.

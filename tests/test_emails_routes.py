@@ -21,7 +21,9 @@ import pytest
 from flask import Flask
 
 from backend.db import DuplicateEmailSourceError
+from backend.rows.email_sources import EmailSourceRow
 from routes.emails import emails_bp
+from tests.row_factories import email_source_row
 
 _TEST_USER_ID = 1
 
@@ -68,9 +70,10 @@ class FakeSourcesRepo:
         self.rows[row_id] = {"id": row_id, **fields}
         return row_id
 
-    def get_by_id(self, user_id: int, source_id: int) -> dict[str, Any] | None:
+    # ai: claude-sonnet-5-5 | 2026-12-13 -- reads return EmailSourceRow, like the real repository
+    def get_by_id(self, user_id: int, source_id: int) -> EmailSourceRow | None:
         row = self.rows.get(source_id)
-        return dict(row) if row else None
+        return email_source_row(**row) if row else None
 
     def get_by_identity(
         self,
@@ -80,7 +83,7 @@ class FakeSourcesRepo:
         subject_filter_mode: str | None,
         subject_filter_value: str | None,
         subject_filter_match_mode: str | None,
-    ) -> dict[str, Any] | None:
+    ) -> EmailSourceRow | None:  # ai: claude-sonnet-5-5 | 2026-12-13
         fields = {
             "match_type": match_type,
             "match_value": match_value,
@@ -89,7 +92,7 @@ class FakeSourcesRepo:
         }
         for row in self.rows.values():
             if _same_identity(row, fields):
-                return dict(row)
+                return email_source_row(**row)
         return None
 
     def update(self, user_id: int, source_id: int, fields: dict[str, Any]) -> None:

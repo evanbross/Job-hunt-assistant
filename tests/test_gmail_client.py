@@ -38,6 +38,8 @@ from backend.email.email_source_filters import (
     email_matches_source_filters,
 )
 from backend.email.gmail_client import GmailClient
+from backend.rows.email_sources import EmailSourceRow
+from tests.row_factories import email_source_row
 
 
 def _client_with_mocked_service() -> tuple[GmailClient, MagicMock]:
@@ -53,12 +55,12 @@ def _client_with_mocked_service() -> tuple[GmailClient, MagicMock]:
 def test_source_query_combines_sender_and_subject_filter() -> None:
     query = build_gmail_source_query(
         [
-            {
-                "match_type": "sender_domain",
-                "match_value": "welcometothejungle.com",
-                "subject_filter_mode": "starts_with",
-                "subject_filter_value": "new match",
-            }
+            email_source_row(
+                match_type="sender_domain",
+                match_value="welcometothejungle.com",
+                subject_filter_mode="starts_with",
+                subject_filter_value="new match",
+            )
         ]
     )
 
@@ -74,7 +76,7 @@ def test_source_query_quotes_sender_values_against_operator_injection() -> None:
             "attacker.com in:anywhere",
         ):
             query = build_gmail_source_query(
-                [{"match_type": match_type, "match_value": malicious_value}]
+                [email_source_row(match_type=match_type, match_value=malicious_value)]
             )
             # The whole value must stay inside a single quoted phrase — that's what
             # keeps Gmail from parsing OR/parens/in:anywhere as query syntax.
@@ -91,12 +93,12 @@ def test_gmail_query_value_escapes_embedded_quotes_and_backslashes() -> None:
 
 def test_email_matches_source_filter_enforces_subject_prefix() -> None:
     source_filters = [
-        {
-            "match_type": "sender_domain",
-            "match_value": "welcometothejungle.com",
-            "subject_filter_mode": "starts_with",
-            "subject_filter_value": "new match",
-        }
+        email_source_row(
+            match_type="sender_domain",
+            match_value="welcometothejungle.com",
+            subject_filter_mode="starts_with",
+            subject_filter_value="new match",
+        )
     ]
 
     assert email_matches_source_filters(
@@ -184,11 +186,11 @@ def test_send_email_propagates_http_error_unchanged() -> None:
     "sender_filters",
     [
         [],
-        [{"match_type": "sender_email", "match_value": ""}],
-        [{"match_type": "not_a_known_type", "match_value": "jobs@example.com"}],
+        [email_source_row(match_type="sender_email", match_value="")],
+        [email_source_row(match_type="not_a_known_type", match_value="jobs@example.com")],
     ],
 )
-def test_listing_never_searches_the_whole_inbox(sender_filters: list[dict]) -> None:
+def test_listing_never_searches_the_whole_inbox(sender_filters: list[EmailSourceRow]) -> None:  # ai: claude-sonnet-5-5 | 2026-12-13
     """Without a usable source filter the query would be only "in:inbox ...", which
     matches every message. The privacy policy promises the app reads only the
     job-alert senders a user chose, so the client must not call Gmail at all."""
@@ -203,7 +205,9 @@ def test_listing_searches_only_the_configured_senders() -> None:
     list_call = service.users.return_value.messages.return_value.list
     list_call.return_value.execute.return_value = {"messages": [{"id": "m1", "threadId": "t1"}]}
 
-    messages = client.list_unread_messages(7, [{"match_type": "sender_email", "match_value": "jobs@example.com"}])
+    messages = client.list_unread_messages(
+        7, [email_source_row(match_type="sender_email", match_value="jobs@example.com")]
+    )
 
     assert messages == [{"id": "m1", "threadId": "t1"}]
     assert 'from:"jobs@example.com"' in list_call.call_args.kwargs["q"]

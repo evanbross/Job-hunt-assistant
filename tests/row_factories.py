@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from backend.rows.career_sites import CareerSiteSourceRow
+from backend.rows.email_sources import EmailSourceRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import UserAccountRow
@@ -157,3 +158,20 @@ def career_site_source_row(**fields: Any) -> CareerSiteSourceRow:
         "attention_reason": None,
     }
     return CareerSiteSourceRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-13
+def email_source_row(**fields: Any) -> EmailSourceRow:
+    """An enabled sender_email EmailSourceRow with *fields* over the defaults."""
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "user_id": 1,
+        "name": "Greenhouse",
+        "match_type": "sender_email",
+        "match_value": "jobs@greenhouse.io",
+        "subject_filter_mode": None,
+        "subject_filter_value": None,
+        "subject_filter_match_mode": "text",
+        "enabled": 1,
+    }
+    return EmailSourceRow(**{**defaults, **fields})
