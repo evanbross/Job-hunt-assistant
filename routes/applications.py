@@ -856,7 +856,7 @@ def _record_closed_req(user_id: int, job: dict, platform_label: str, today: str)
                 },
             )
         else:
-            from_status = str(job.get("job_queue_status") or "")
+            from_status = job["job_queue_status"]
             repos["jobs"].update(
                 user_id,
                 job["id"],

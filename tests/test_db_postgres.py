@@ -40,6 +40,7 @@ from backend.db import (
     PostgresApplicationStageRepository,
     PostgresCareerSiteSourceRepository,
     PostgresJobRepository,
+    PostgresJobStatusHistoryRepository,
     PostgresRelevanceFeedbackRepository,
     PostgresUserAccountRepository,
     PostgresUserSettingsRepository,
@@ -1566,6 +1567,68 @@ def test_migrate_gives_every_job_a_queue_status(pg_dsn: str) -> None:
 
         with pytest.raises(psycopg2.errors.NotNullViolation):
             job("after", None, 0)
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+# ai: claude-opus-5-5 | 2026-12-12
+def test_migrate_ties_job_status_history_to_the_queue_catalog(pg_dsn: str) -> None:
+    """An install from before job_status_history's statuses had foreign keys, holding
+    a label ('Applied', found on the live database) and a stage key. Labels become
+    keys and anything else triage, as for jobs; migrating twice (an app restart)
+    changes nothing more, and an unknown status can no longer be recorded."""
+    conn = get_connection(pg_dsn)
+    try:
+        cur = conn.cursor()
+        cur.execute("ALTER TABLE job_status_history DROP CONSTRAINT job_status_history_from_status_fkey")
+        cur.execute("ALTER TABLE job_status_history DROP CONSTRAINT job_status_history_to_status_fkey")
+        user_id = PostgresUserAccountRepository(conn).create_pending(
+            "history@example.com", "seed-history@example.com", "2099-01-01"
+        )["id"]
+        set_current_user(cur, user_id)
+        job_id = PostgresJobRepository(conn).insert(
+            user_id, {"dedup_key": "h", "company": "Acme", "job_title": "Engineer", "job_queue_status": "skipped"}
+        )
+        history = PostgresJobStatusHistoryRepository(conn)
+
+        def change(from_status: str, to_status: str) -> int:
+            return history.insert(
+                user_id,
+                {
+                    "job_id": job_id,
+                    "from_status": from_status,
+                    "to_status": to_status,
+                    "changed_at": "2026-12-12T00:00:00+00:00",
+                    "trigger": "skip",
+                },
+            )
+
+        ids = {
+            "label": change("Applied", "Skipped"),
+            "stage_key": change("pending_review", "interview_1"),
+            "known": change("triage", "skipped"),
+        }
+        conn.commit()
+
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+        migrate_database(pg_dsn, runtime_database_url(pg_dsn))
+
+        set_current_user(cur, user_id)
+        changes = {name: history.get_by_id(user_id, history_id) for name, history_id in ids.items()}
+        assert {name: (row["from_status"], row["to_status"]) for name, row in changes.items()} == {
+            "label": ("applied", "skipped"),
+            "stage_key": ("pending_review", "triage"),
+            "known": ("triage", "skipped"),
+        }
+        conn.commit()
+
+        with pytest.raises(psycopg2.errors.ForeignKeyViolation):
+            change("code_eval", "skipped")
+        conn.rollback()
+        set_current_user(cur, user_id)
+        with pytest.raises(psycopg2.errors.ForeignKeyViolation):
+            change("triage", "Job was filled")
     finally:
         conn.rollback()
         conn.close()

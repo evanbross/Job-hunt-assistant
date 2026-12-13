@@ -784,7 +784,7 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             if not job:
                 return jsonify({"error": "Job not found"}), 404
 
-            old_status = str(job.get("job_queue_status") or "")
+            old_status = job["job_queue_status"]
             repos["jobs"].update(user_id, job_id, fields)
 
             # ai: claude-sonnet-5 | 2026-07-29
@@ -813,13 +813,9 @@ def patch_job(job_id: int) -> ResponseReturnValue:
             if updated_job is None:
                 return jsonify({"error": "Job not found"}), 404
 
-            new_status = str(updated_job.get("job_queue_status") or "")
-            if (
-                "job_queue_status" in fields
-                and old_status
-                and new_status
-                and new_status != old_status
-            ):
+            new_status = updated_job["job_queue_status"]
+            # ai: claude-opus-5-5 | 2026-12-12 -- both are NOT NULL queue statuses now
+            if "job_queue_status" in fields and new_status != old_status:
                 repos["job_status_history"].insert(
                     user_id,
                     {
@@ -905,7 +901,7 @@ def skip_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = str(job.get("job_queue_status") or "")
+        from_status = job["job_queue_status"]
         updates: dict = {"job_queue_status": "skipped", "skip_reason": body.reason}
         if body.feedback:
             updates["skip_feedback"] = body.feedback
@@ -1043,7 +1039,7 @@ def apply_job(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = str(job.get("job_queue_status") or "")
+        from_status = job["job_queue_status"]
         today = datetime.now(UTC).date().isoformat()
         # ai: claude-fable-5 | 2026-07-14
         # The applied date lives on the stage row; found_at keeps the discovery date.
@@ -1264,7 +1260,7 @@ def approve_triage_job(job_id: int) -> ResponseReturnValue:
             return jsonify({"error": "Job not found"}), 404
         inputs = ScoringInputs.load(repos, user_id) if job.get("fit_score") is None else None
 
-    from_status = str(job.get("job_queue_status") or "")
+    from_status = job["job_queue_status"]
     prev_fit_score = job.get("fit_score")
     prev_fit_reasoning = job.get("fit_reasoning")
     updates: dict = {"job_queue_status": "pending_review"}

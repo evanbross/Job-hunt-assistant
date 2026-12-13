@@ -837,21 +837,6 @@ def migrate_schema(conn: Any) -> None:
     )
 
     cur.execute("""
-        CREATE TABLE IF NOT EXISTS job_status_history (
-            id           SERIAL PRIMARY KEY,
-            job_id       INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-            from_status  TEXT NOT NULL,
-            to_status    TEXT NOT NULL,
-            changed_at   TEXT NOT NULL,
-            trigger      TEXT NOT NULL,
-            extra_data   TEXT
-        )
-    """)
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_job_status_history_job ON job_status_history (job_id)"
-    )
-
-    cur.execute("""
         CREATE TABLE IF NOT EXISTS browser_capture_queue (
             id          SERIAL PRIMARY KEY,
             url         TEXT NOT NULL,
@@ -1639,6 +1624,7 @@ def migrate_schema(conn: Any) -> None:
         )
     conn.commit()
     _require_job_queue_status(conn)  # ai: claude-opus-5-5 | 2026-12-12
+    _tie_job_status_history_to_queue_statuses(conn)  # ai: claude-opus-5-5 | 2026-12-12
 
     # ai: claude-sonnet-5 | 2026-09-28 -- recruiter_type replaces the is_recruiter
     # checkbox with a graded scale (see docs/contacts-recruiter-classification-plan.md).
@@ -2167,13 +2153,8 @@ def _backfill_job_queue_statuses(conn: Any) -> None:
       3. Anything still unknown goes to triage, where it will be looked at.
     """
     cur = conn.cursor()
-    cur.execute("SELECT key FROM job_queue_statuses")
-    known = [row["key"] for row in cur.fetchall()]
-    cur.execute(
-        "UPDATE jobs SET job_queue_status = lower(replace(trim(job_queue_status), ' ', '_'))"
-        " WHERE job_queue_status <> ALL(%s) AND lower(replace(trim(job_queue_status), ' ', '_')) = ANY(%s)",
-        (known, known),
-    )
+    known = _job_queue_status_keys(cur)
+    _queue_status_labels_to_keys(cur, "jobs", "job_queue_status", known)  # ai: claude-opus-5-5 | 2026-12-12
     cur.execute(
         "UPDATE jobs SET job_queue_status = 'applied'"
         " WHERE on_sheet = 1 AND job_queue_status IS DISTINCT FROM 'skipped' AND job_queue_status IS DISTINCT FROM 'applied'"
@@ -2181,13 +2162,65 @@ def _backfill_job_queue_statuses(conn: Any) -> None:
     )
     if cur.rowcount:
         logger.info("Set %d on-sheet job(s) to applied: %s", cur.rowcount, [row["id"] for row in cur.fetchall()])
-    cur.execute("UPDATE jobs SET job_queue_status = 'triage' WHERE job_queue_status <> ALL(%s) RETURNING id", (known,))
+    _unknown_queue_statuses_to_triage(cur, "jobs", "job_queue_status", known)  # ai: claude-opus-5-5 | 2026-12-12
+
+
+# ai: claude-opus-5-5 | 2026-12-12
+def _job_queue_status_keys(cur: Any) -> list[str]:
+    cur.execute("SELECT key FROM job_queue_statuses")
+    return [row["key"] for row in cur.fetchall()]
+
+
+# ai: claude-opus-5-5 | 2026-12-12 -- extracted from _backfill_job_queue_statuses()
+def _queue_status_labels_to_keys(cur: Any, table: str, column: str, known: list[str]) -> None:
+    """Turn a queue status's label ('Pending Review') in *table*.*column* into its key.
+    *table* and *column* are this module's own literals, never input. Doesn't commit."""
+    normalized = f"lower(replace(trim({column}), ' ', '_'))"
+    cur.execute(
+        f"UPDATE {table} SET {column} = {normalized} WHERE {column} <> ALL(%s) AND {normalized} = ANY(%s)",
+        (known, known),
+    )
+
+
+# ai: claude-opus-5-5 | 2026-12-12 -- extracted from _backfill_job_queue_statuses()
+def _unknown_queue_statuses_to_triage(cur: Any, table: str, column: str, known: list[str]) -> None:
+    """Move any value of *table*.*column* that is still not a queue status to triage,
+    where it will be looked at, and log the rows. Doesn't commit."""
+    cur.execute(f"UPDATE {table} SET {column} = 'triage' WHERE {column} <> ALL(%s) RETURNING id", (known,))
     if cur.rowcount:
         logger.warning(
-            "Moved %d job(s) with an unknown status to triage: %s",
+            "Moved %d %s row(s) with an unknown %s to triage: %s",
             cur.rowcount,
+            table,
+            column,
             [row["id"] for row in cur.fetchall()],
         )
+
+
+# ai: claude-opus-5-5 | 2026-12-12
+def _tie_job_status_history_to_queue_statuses(conn: Any) -> None:
+    """Add foreign keys from job_status_history.from_status and to_status to
+    job_queue_statuses, first bringing old rows in line the way
+    _backfill_job_queue_statuses() does for jobs. Undo writes from_status back into
+    jobs.job_queue_status, whose own foreign key would reject anything else.
+    Runs once per column: only while that column's key is missing."""
+    cur = conn.cursor()
+    missing = [
+        column
+        for column in ("from_status", "to_status")
+        if not _has_unique(cur, "job_status_history", f"job_status_history_{column}_fkey")
+    ]
+    if not missing:
+        return
+    known = _job_queue_status_keys(cur)
+    for column in missing:
+        _queue_status_labels_to_keys(cur, "job_status_history", column, known)
+        _unknown_queue_statuses_to_triage(cur, "job_status_history", column, known)
+        cur.execute(
+            f"ALTER TABLE job_status_history ADD CONSTRAINT job_status_history_{column}_fkey"
+            f" FOREIGN KEY ({column}) REFERENCES job_queue_statuses(key) ON UPDATE CASCADE"
+        )
+    conn.commit()
 
 
 # ai: claude-opus-5-5 | 2026-12-12
