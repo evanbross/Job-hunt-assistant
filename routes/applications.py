@@ -54,7 +54,8 @@ from backend.db import (
     Repositories,
 )
 from backend.email.classification import maybe_mark_source_email_read
-from backend.rows.jobs import JobRow
+from backend.rows.jobs import JobRow, SheetEntryRow
+from backend.rows.serialize import iso_or_none
 from backend.rows.stages import StageRow
 from backend.scanning.closed_req_scan_helpers import (
     canonicalize_wttj_url,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
@@ -307,40 +308,38 @@ def get_application_sheet() -> ResponseReturnValue:
         for stage in all_stages:
             stages_by_job_id.setdefault(stage.job_id, []).append(stage)
 
-    def _make_row(job: dict) -> dict:
-        stages = stages_by_job_id.get(job["id"], [])
+    def _make_row(job: SheetEntryRow) -> dict:  # ai: claude-sonnet-5-5 | 2026-12-13
+        stages = stages_by_job_id.get(job.id, [])
         latest_stage = stages[-1] if stages else None
         # ai: claude-fable-5 | 2026-07-14
-        status_date = (latest_stage.date if latest_stage else None) or found_date(job["found_at"])  # ai: claude-opus-5-5 | 2026-12-13
+        status_date = (latest_stage.date if latest_stage else None) or found_date(job.found_at)  # ai: claude-opus-5-5 | 2026-12-13
         values = [
-            job.get("company") or "",
-            effective_application_status(job.get("job_queue_status"), stages),
-            job.get("source") or "",
+            job.company or "",
+            effective_application_status(job.job_queue_status, stages),
+            job.source or "",
             status_date,
-            job.get("job_title") or "",
-            job.get("url") or "",
-            job.get("notes") or "",
+            job.job_title or "",
+            job.url or "",
+            job.notes or "",
         ]
         return {
-            "row_number": job["id"],
+            "row_number": job.id,
             "cells": [{"column_index": i, "value": v} for i, v in enumerate(values)],
             "stages": [stage.to_json() for stage in stages],  # ai: claude-opus-5-5 | 2026-12-13
-            "duplicate_of_id": job.get(
-                "duplicate_of_id"
-            ),  # ai: claude-sonnet-4-6 | 2026-06-09
-            "skip_reason": job.get("skip_reason"),  # ai: claude-sonnet-4-6 | 2026-06-10
+            "duplicate_of_id": job.duplicate_of_id,  # ai: claude-sonnet-4-6 | 2026-06-09
+            "skip_reason": job.skip_reason,  # ai: claude-sonnet-4-6 | 2026-06-10
             # ai: claude-sonnet-5 | 2026-10-19 — see JobColumns.sheet_summary()'s
             # matching comment: lets the frontend match rows to a company by
             # this column's equality instead of re-deriving it client-side.
-            "company_normalized": job.get("company_normalized"),
+            "company_normalized": job.company_normalized,
             # ai: claude-opus-5-5 | 2026-11-11 — recruiter lead tracking: where the
             # job came from (origin badge/filter) and its primary contact ("via").
-            "origin": job.get("origin"),
-            "via": via_by_job_id.get(job["id"]),
+            "origin": job.origin,
+            "via": via_by_job_id.get(job.id),
             # ai: claude-opus-5-5 | 2026-12-10 -- the Date cell above is the latest
             # stage's date; the edit form's "Found on" field needs the job's own.
-            "found_at": job.get("found_at"),
-            "found_at_has_time": job.get("found_at_has_time"),
+            "found_at": iso_or_none(job.found_at),  # ai: claude-sonnet-5-5 | 2026-12-13 -- a datetime, sent as ISO text
+            "found_at_has_time": job.found_at_has_time,
         }
 
     return jsonify(

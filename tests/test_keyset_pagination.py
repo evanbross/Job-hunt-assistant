@@ -64,13 +64,13 @@ def test_split_moves_the_cursor_columns_out_of_the_rows() -> None:
         {"id": n, "keyset_cursor_0": f"2026-10-0{n}", "keyset_cursor_1": str(n)} for n in (3, 2, 1)
     ]
 
-    page = split_keyset_page(rows, limit=2, key_count=len(keys))
+    page = split_keyset_page(rows, limit=2, key_count=len(keys), build=dict)
 
     assert page.rows == [{"id": 3}, {"id": 2}]
     assert (page.has_more, page.next_after) == (True, ["2026-10-02", "2"])
-    last = split_keyset_page([{"id": 1, "keyset_cursor_0": "x", "keyset_cursor_1": "1"}], 2, 2)
+    last = split_keyset_page([{"id": 1, "keyset_cursor_0": "x", "keyset_cursor_1": "1"}], 2, 2, dict)
     assert (last.has_more, last.next_after) == (False, None)
-    empty = split_keyset_page([], 2, 2)
+    empty = split_keyset_page([], 2, 2, dict)
     assert (empty.rows, empty.has_more, empty.next_after) == ([], False, None)
 
 

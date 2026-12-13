@@ -43,6 +43,7 @@ from typing import Any, TypedDict
 import config
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.resume.resume_prompt import resume_prompt_text
+from backend.rows.jobs import FitFeedbackRow
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from backend.scoring.us_citizenship import (
     REQUIREMENT_LABELS,
@@ -79,7 +80,7 @@ class ScoringInputs:
 
     resume_text: str
     penalty_rules: list[dict[str, Any]]
-    fit_feedback: list[dict[str, Any]]
+    fit_feedback: list[FitFeedbackRow]  # ai: claude-sonnet-5-5 | 2026-12-13
 
     @classmethod
     def load(cls, repos: Mapping[str, Any], user_id: int) -> ScoringInputs:
@@ -205,7 +206,7 @@ class FitScorer:
         email_body: str,
         resume_text: str,
         penalty_rules: list[dict],
-        fit_feedback: list[dict] | None = None,
+        fit_feedback: list[FitFeedbackRow] | None = None,  # ai: claude-sonnet-5-5 | 2026-12-13
     ) -> ScoreResult:
         """
         Score a job against the candidate profile.
@@ -349,7 +350,7 @@ class FitScorer:
         context: ScorerUserContext,
         resume_text: str,
         penalty_rules: list[dict],
-        fit_feedback: list[dict],
+        fit_feedback: list[FitFeedbackRow],  # ai: claude-sonnet-5-5 | 2026-12-13
     ) -> str:
         tz = context.timezone  # ai: claude-opus-5-5 | 2026-11-20
         if tz:
@@ -508,12 +509,12 @@ class FitScorer:
         )
 
     @staticmethod
-    def _format_fit_feedback_line(row: dict) -> str:
-        mismatch_reasons_raw = (row.get("skip_mismatch_reasons") or "").strip()
+    def _format_fit_feedback_line(row: FitFeedbackRow) -> str:  # ai: claude-sonnet-5-5 | 2026-12-13
+        mismatch_reasons_raw = (row.skip_mismatch_reasons or "").strip()
         mismatch_reasons = [
             part.strip() for part in mismatch_reasons_raw.split("|") if part.strip()
         ]
-        note = (row.get("skip_feedback") or "").strip()
+        note = (row.skip_feedback or "").strip()
         details: list[str] = []
         if mismatch_reasons:
             details.append("Mismatch reasons: " + ", ".join(mismatch_reasons))
@@ -521,7 +522,7 @@ class FitScorer:
             details.append(f'Note: "{note}"')
         detail_text = " | ".join(details) if details else "No additional note provided."
         return (
-            f'  - "{row["job_title"]} at {row["company"]}"'
-            f' (AI score was {row["fit_score"] if row["fit_score"] is not None else "unscored"}): '
+            f'  - "{row.job_title} at {row.company}"'
+            f' (AI score was {row.fit_score if row.fit_score is not None else "unscored"}): '
             f"{detail_text}"
         )

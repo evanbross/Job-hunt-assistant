@@ -17,7 +17,7 @@ here pins one of those behaviours to its SQL replacement."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -41,6 +41,7 @@ from backend.db.job_queue_query import (
 )
 from backend.db.keyset_pagination import encode_cursor
 from backend.db.row_level_security import set_current_user
+from backend.rows.jobs import QueueJobRow, RefreshCandidate
 from routes.jobs import jobs_bp
 from tests.db_roles import runtime_database_url
 from tests.login_session import sign_in
@@ -78,7 +79,12 @@ def _insert(repo: PostgresJobRepository, user_id: int, **fields: Any) -> int:
     return repo.insert(user_id, fields)
 
 
-def _ids(rows: list[dict[str, Any]]) -> list[int]:
+def _ids(rows: Sequence[QueueJobRow | RefreshCandidate]) -> list[int]:  # ai: claude-sonnet-5-5 | 2026-12-13
+    return [row.id for row in rows]
+
+
+# ai: claude-sonnet-5-5 | 2026-12-13 -- a response body's rows are JSON dicts
+def _json_ids(rows: list[dict[str, Any]]) -> list[int]:
     return [row["id"] for row in rows]
 
 
@@ -124,12 +130,12 @@ def test_views_select_their_statuses_hide_snoozed_and_use_display_columns(db) ->
     unreachable = repo.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.UNREACHABLE), 100).rows
     assert _ids(unreachable) == [unreachable_applied, unreachable_snoozed]
 
-    rows = {row["id"]: row for row in repo.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.BOTH), 100).rows}
+    rows = {row.id: row for row in repo.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.BOTH), 100).rows}
     for row in rows.values():
-        assert _HEAVY_COLUMNS.isdisjoint(row.keys())
-    assert rows[queue]["has_description"] is True
-    assert rows[triage]["has_fit_reasoning"] is True
-    assert rows[duplicate]["description_unavailable"] is True
+        assert _HEAVY_COLUMNS.isdisjoint(row.to_json())
+    assert rows[queue].has_description is True
+    assert rows[triage].has_fit_reasoning is True
+    assert rows[duplicate].description_unavailable is True
 
 
 # Independent reference orders for every sort key: each is a stable sort by
@@ -328,7 +334,7 @@ def test_refresh_candidates_are_exactly_what_their_counts_count(filter_scenario)
 
     assert _ids(triage) == [ids["acme_robotics"]]
     assert _ids(unrated) == [ids["acme_inc"]]
-    assert set(triage[0]) == {"id", "company", "job_title", "fit_score", "job_queue_status", "url"}
+    assert set(triage[0].to_json()) == {"id", "company", "job_title", "fit_score", "job_queue_status", "url"}
 
 
 def test_company_groups_merge_spellings_and_list_their_own_jobs(db) -> None:
@@ -344,7 +350,7 @@ def test_company_groups_merge_spellings_and_list_their_own_jobs(db) -> None:
     company_view = JobQueueQuery(view=JobQueueView.COMPANY)
     groups = repo.list_queue_companies(user_id, company_view, 100).rows
 
-    assert groups == [
+    assert [group.to_json() for group in groups] == [
         {"company_key": "unknown-company", "label": "Inc.", "total": 1, "queue_count": 1, "triage_count": 0},
         {"company_key": "seeq", "label": "Seeq", "total": 3, "queue_count": 1, "triage_count": 2},
         {"company_key": "unknown", "label": "Unknown Company", "total": 1, "queue_count": 0, "triage_count": 1},
@@ -441,9 +447,9 @@ def test_page_route_pages_by_cursor_and_extends_to_a_focused_job(client, db) -> 
         f"/api/jobs/queue?view=triage&sort=date_asc&limit=2&focus_job_id={ids[4]}&only_unscored=true"
     ).get_json()
 
-    assert [_ids(page["jobs"]) for page in pages] == [ids[:2], ids[2:4], ids[4:]]
+    assert [_json_ids(page["jobs"]) for page in pages] == [ids[:2], ids[2:4], ids[4:]]
     assert pages[-1]["next_cursor"] is None
-    assert (_ids(focused["jobs"]), focused["has_more"], focused["next_cursor"]) == (ids, False, None)
+    assert (_json_ids(focused["jobs"]), focused["has_more"], focused["next_cursor"]) == (ids, False, None)
 
 
 # ── code-review-2026-11-02 #1: rows that move between page requests ─────────
@@ -505,7 +511,7 @@ def test_company_groups_page_by_cursor_when_a_group_disappears(db) -> None:
     conn.commit()
     second = repo.list_queue_companies(user_id, query, 10, first.next_after)
 
-    assert [g["label"] for g in first.rows + second.rows] == ["Acme", "Beta", "Cobalt", "Delta"]
+    assert [g.label for g in first.rows + second.rows] == ["Acme", "Beta", "Cobalt", "Delta"]
 
 
 def test_companies_and_history_routes_page_by_cursor(client, db) -> None:
@@ -523,7 +529,7 @@ def test_companies_and_history_routes_page_by_cursor(client, db) -> None:
 
     history = client.get("/api/jobs/history?limit=2").get_json()
     rest = client.get(f"/api/jobs/history?limit=2&cursor={history['next_cursor']}").get_json()
-    assert _ids(history["jobs"]) + _ids(rest["jobs"]) == history_ids[::-1]
+    assert _json_ids(history["jobs"]) + _json_ids(rest["jobs"]) == history_ids[::-1]
     assert all("stages" in job for job in history["jobs"] + rest["jobs"])
 
     # A cursor only works for the listing that issued it, and offset is gone.

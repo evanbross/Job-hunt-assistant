@@ -92,8 +92,8 @@ def test_get_by_company_matches_aliased_jobs_either_direction(pg_dsn: str) -> No
 
         by_alias = jobs.get_by_company(user_id, "Block")
         by_canonical = jobs.get_by_company(user_id, "Cash App")
-        assert {r["job_title"] for r in by_alias} == {"Applied Role", "Triage Role"}
-        assert {r["job_title"] for r in by_canonical} == {"Applied Role", "Triage Role"}
+        assert {r.job_title for r in by_alias} == {"Applied Role", "Triage Role"}
+        assert {r.job_title for r in by_canonical} == {"Applied Role", "Triage Role"}
     finally:
         conn.close()
 

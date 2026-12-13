@@ -36,7 +36,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -117,23 +117,30 @@ def after_cursor_sql(keys: Sequence[SortKey], values: CursorValues) -> tuple[str
     return f"({' OR '.join(disjuncts)})", params
 
 
+# ai: claude-sonnet-5-5 | 2026-12-13
 @dataclass(frozen=True)
-class KeysetPage:
-    rows: list[dict[str, Any]]
+class KeysetPage[RowT]:
+    rows: list[RowT]
     has_more: bool
     # The last row's sort values: where the next page starts. None when there's no next page.
     next_after: CursorValues | None
 
 
-def split_keyset_page(rows: list[dict[str, Any]], limit: int, key_count: int) -> KeysetPage:
+# ai: claude-sonnet-5-5 | 2026-12-13
+def split_keyset_page[RowT](
+    rows: list[dict[str, Any]], limit: int, key_count: int, build: Callable[[dict[str, Any]], RowT]
+) -> KeysetPage[RowT]:
     """*rows* fetched with LIMIT limit + 1 and cursor_columns_sql(): the page,
-    whether there is more, and the cursor columns moved out of the rows."""
+    whether there is more, and the cursor columns moved out of the rows. *build*
+    makes each page row's typed row from the dict once the cursor columns are out."""
     page = rows[:limit]
     last_values: CursorValues | None = None
     for row in page:
         last_values = [row.pop(f"{_CURSOR_COLUMN_PREFIX}{index}") for index in range(key_count)]
     has_more = len(rows) > limit
-    return KeysetPage(rows=page, has_more=has_more, next_after=last_values if has_more else None)
+    return KeysetPage(
+        rows=[build(row) for row in page], has_more=has_more, next_after=last_values if has_more else None
+    )
 
 
 def encode_cursor(listing: str, values: CursorValues) -> str:

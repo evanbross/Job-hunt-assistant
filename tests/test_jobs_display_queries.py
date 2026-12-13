@@ -84,13 +84,13 @@ def test_queue_view_omits_heavy_columns_and_computes_flags(pg_dsn: str) -> None:
 
         rows = repo.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.QUEUE), 100).rows
 
-        by_company = {r["company"]: r for r in rows}
-        assert by_company["Acme"]["has_description"] is True
-        assert by_company["Acme"]["has_fit_reasoning"] is True
-        assert by_company["Beta"]["has_description"] is False
-        assert by_company["Beta"]["has_fit_reasoning"] is False
+        by_company = {r.company: r for r in rows}
+        assert by_company["Acme"].has_description is True
+        assert by_company["Acme"].has_fit_reasoning is True
+        assert by_company["Beta"].has_description is False
+        assert by_company["Beta"].has_fit_reasoning is False
         for row in rows:
-            assert _HEAVY_COLUMNS.isdisjoint(row.keys())
+            assert _HEAVY_COLUMNS.isdisjoint(row.to_json())
     finally:
         conn.close()
 
@@ -118,11 +118,11 @@ def test_triage_view_omits_heavy_columns_and_computes_flags(pg_dsn: str) -> None
 
         rows = repo.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.TRIAGE), 100).rows
 
-        by_company = {r["company"]: r for r in rows}
-        assert by_company["Acme"]["has_description"] is True
-        assert by_company["Beta"]["has_description"] is False
+        by_company = {r.company: r for r in rows}
+        assert by_company["Acme"].has_description is True
+        assert by_company["Beta"].has_description is False
         for row in rows:
-            assert _HEAVY_COLUMNS.isdisjoint(row.keys())
+            assert _HEAVY_COLUMNS.isdisjoint(row.to_json())
     finally:
         conn.close()
 
@@ -195,13 +195,13 @@ def test_display_queries_compute_description_unavailable_in_sql(pg_dsn: str) -> 
         conn.commit()
 
         rows = repo.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.TRIAGE), 100).rows
-        by_id = {r["id"]: r for r in rows}
+        by_id = {r.id: r for r in rows}
 
-        assert by_id[no_desc_id]["description_unavailable"] is True
-        assert by_id[bare_url_id]["description_unavailable"] is True
-        assert by_id[tracking_link_id]["description_unavailable"] is True
-        assert by_id[real_desc_id]["description_unavailable"] is False
-        assert by_id[real_desc_id]["has_description"] is True
+        assert by_id[no_desc_id].description_unavailable is True
+        assert by_id[bare_url_id].description_unavailable is True
+        assert by_id[tracking_link_id].description_unavailable is True
+        assert by_id[real_desc_id].description_unavailable is False
+        assert by_id[real_desc_id].has_description is True
     finally:
         conn.close()
 
@@ -235,11 +235,12 @@ def test_get_sheet_entries_omits_columns_the_sheet_route_never_uses(pg_dsn: str)
 
         rows = repo.get_sheet_entries(user_id)
 
-        assert [r["id"] for r in rows] == [job_id]
-        assert rows[0]["notes"] == "Referred by a friend"
-        assert "job_description" not in rows[0]
-        assert "fit_reasoning" not in rows[0]
-        assert "raw_jd_snippet" not in rows[0]
-        assert "certainty_reason" not in rows[0]
+        assert [r.id for r in rows] == [job_id]
+        assert rows[0].notes == "Referred by a friend"
+        sheet_json = rows[0].to_json()  # ai: claude-sonnet-5-5 | 2026-12-13
+        assert "job_description" not in sheet_json
+        assert "fit_reasoning" not in sheet_json
+        assert "raw_jd_snippet" not in sheet_json
+        assert "certainty_reason" not in sheet_json
     finally:
         conn.close()

@@ -133,7 +133,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             resume_row = resume_repo.get_latest(user_id)
             resume_text: str = resume_row["content"] if resume_row else ""
             penalty_rules: list[dict] = penalties_repo.get_enabled(user_id)
-            fit_feedback: list[dict] = jobs_repo.get_not_a_fit_with_feedback(user_id)
+            fit_feedback = jobs_repo.get_not_a_fit_with_feedback(user_id)  # ai: claude-sonnet-5-5 | 2026-12-13
 
         _publish(message=f"Re-evaluating {total} job{'s' if total != 1 else ''}…")
 

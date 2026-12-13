@@ -61,7 +61,7 @@ def test_get_by_company_matches_across_corporate_suffix(pg_dsn: str) -> None:
 
         rows = repo.get_by_company(user_id, "Seeq Corporation")
 
-        assert {r["job_title"] for r in rows} == {
+        assert {r.job_title for r in rows} == {
             "Backend Engineer",
             "Frontend Engineer",
             "Staff Engineer",
@@ -91,8 +91,8 @@ def test_get_by_company_matches_through_a_user_declared_alias(pg_dsn: str) -> No
         rows_by_alias = repo.get_by_company(user_id, "Cash App")
         rows_by_canonical = repo.get_by_company(user_id, "Block")
 
-        assert {r["job_title"] for r in rows_by_alias} == {"Payments Engineer"}
-        assert {r["job_title"] for r in rows_by_canonical} == {"Payments Engineer"}
+        assert {r.job_title for r in rows_by_alias} == {"Payments Engineer"}
+        assert {r.job_title for r in rows_by_canonical} == {"Payments Engineer"}
     finally:
         conn.close()
 

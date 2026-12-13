@@ -126,6 +126,6 @@ def test_list_views_ship_the_revision_but_not_the_lazy_text(seeded_job: Any) -> 
     # The query behind both the Job Queue and Triage cards (GET /jobs/queue).
     page = jobs.list_queue_page(user_id, JobQueueQuery(view=JobQueueView.BOTH), 10)
 
-    row = next(r for r in page.rows if r["id"] == job_id)
-    assert row[JobColumns.DETAIL_REVISION] == 1
-    assert JobColumns.FIT_REASONING not in row
+    row = next(r for r in page.rows if r.id == job_id)  # ai: claude-sonnet-5-5 | 2026-12-13
+    assert row.detail_revision == 1
+    assert JobColumns.FIT_REASONING not in row.to_json()

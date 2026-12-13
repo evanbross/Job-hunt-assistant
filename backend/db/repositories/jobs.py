@@ -34,7 +34,19 @@ from urllib.parse import urlparse
 
 import psycopg2
 
-from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.jobs import (
+    CompanyGroupRow,
+    CompanyHistoryRow,
+    DuplicateCandidate,
+    FitFeedbackRow,
+    HistoryJobRow,
+    JobRow,
+    JobStats,
+    QueueJobRow,
+    RefreshCandidate,
+    SheetCompanyEntry,
+    SheetEntryRow,
+)
 from backend.scoring.company_matching import normalize_company_name
 from backend.scoring.skip_reasons import REQ_CLOSED_ROW_FLAG, REQ_CLOSED_SKIP_REASON
 from backend.user_events import announce_jobs_changed_after_commit
@@ -206,7 +218,7 @@ class PostgresJobRepository(_BaseRepo):
     # ai: claude-opus-5-5 | 2026-11-03 — keyset pagination (after=) replaced OFFSET
     def list_queue_page(
         self, user_id: int, query: JobQueueQuery, limit: int, after: CursorValues | None = None
-    ) -> KeysetPage:
+    ) -> KeysetPage[QueueJobRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """One page of the Job Queue listing, in the query's sort order, with
         the same lightweight display columns and flags the cards render
         (_display_flag_columns_sql). *after* is the previous page's next_after;
@@ -223,7 +235,9 @@ class PostgresJobRepository(_BaseRepo):
             f" WHERE {where} ORDER BY {query.order_by_sql()} LIMIT %s",
             [*params, limit + 1],  # one extra row tells has_more without a COUNT
         )
-        return split_keyset_page([_row_to_dict(r) for r in cur.fetchall()], limit, len(keys))
+        return split_keyset_page(
+            [_row_to_dict(r) for r in cur.fetchall()], limit, len(keys), QueueJobRow.from_db
+        )  # ai: claude-sonnet-5-5 | 2026-12-13
 
     def queue_position(self, user_id: int, query: JobQueueQuery, job_id: int) -> int | None:
         """0-based position of *job_id* in the listing, or None if the job
@@ -268,7 +282,7 @@ class PostgresJobRepository(_BaseRepo):
     # ai: claude-opus-5-5 | 2026-11-03 — keyset pagination (after=) replaced OFFSET
     def list_queue_companies(
         self, user_id: int, query: JobQueueQuery, limit: int, after: CursorValues | None = None
-    ) -> KeysetPage:
+    ) -> KeysetPage[CompanyGroupRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """One page of Company-view groups (A-Z by label): each group's key
         (pass it back as JobQueueQuery.company_key to list its jobs), its most
         common company spelling, and how many of its jobs are queue vs triage."""
@@ -290,11 +304,13 @@ class PostgresJobRepository(_BaseRepo):
             f") company_groups{groups_where} ORDER BY {keyset_order_by_sql(keys)} LIMIT %s",
             [*params, *after_params, limit + 1],
         )
-        return split_keyset_page([_row_to_dict(r) for r in cur.fetchall()], limit, len(keys))
+        return split_keyset_page(
+            [_row_to_dict(r) for r in cur.fetchall()], limit, len(keys), CompanyGroupRow.from_db
+        )  # ai: claude-sonnet-5-5 | 2026-12-13
 
     def list_refresh_candidates(
         self, user_id: int, kind: RefreshCandidateKind
-    ) -> list[dict[str, Any]]:
+    ) -> list[RefreshCandidate]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """Every job a batch re-fetch of *kind* runs over -- the same rows its
         button's count (count_queue) counts. Only the fields the batch needs."""
         cur = self._execute(
@@ -303,7 +319,7 @@ class PostgresJobRepository(_BaseRepo):
             " ORDER BY found_at DESC, id DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [RefreshCandidate.from_db(r) for r in cur.fetchall()]  # ai: claude-sonnet-5-5 | 2026-12-13
 
     # ai: claude-sonnet-5 | 2026-09-20
     # ai: claude-sonnet-5 | 2026-10-16 — narrowed from SELECT * to
@@ -322,7 +338,7 @@ class PostgresJobRepository(_BaseRepo):
         limit: int,
         after: CursorValues | None = None,
         search: str = "",
-    ) -> KeysetPage:
+    ) -> KeysetPage[HistoryJobRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """One page of jobs in `statuses`, newest first, with a `has_description` flag in
         place of the full job_description/raw_jd_snippet text. `search` supports * and ?
         wildcards and matches company, job_title, source, or found_at's UTC date as a substring.
@@ -354,7 +370,9 @@ class PostgresJobRepository(_BaseRepo):
             f" ORDER BY {keyset_order_by_sql(keys)} LIMIT %s",
             [*params, limit + 1],  # one extra row tells has_more without a COUNT
         )
-        return split_keyset_page([_row_to_dict(r) for r in cur.fetchall()], limit, len(keys))
+        return split_keyset_page(
+            [_row_to_dict(r) for r in cur.fetchall()], limit, len(keys), HistoryJobRow.from_db
+        )  # ai: claude-sonnet-5-5 | 2026-12-13
 
     # ai: claude-opus-5-5 | 2026-12-13 -- single-row reads return JobRow, not a dict
     def get_by_id(self, user_id: int, job_id: int) -> JobRow | None:
@@ -408,7 +426,8 @@ class PostgresJobRepository(_BaseRepo):
             return JobRow.from_db(row) if row else None  # ai: claude-opus-5-5 | 2026-12-13
         return None
 
-    def get_not_a_fit_with_feedback(self, user_id: int, limit: int = 20) -> list[dict[str, Any]]:
+    # ai: claude-sonnet-5-5 | 2026-12-13
+    def get_not_a_fit_with_feedback(self, user_id: int, limit: int = 20) -> list[FitFeedbackRow]:
         cur = self._execute(
             """SELECT job_title, company, fit_score, skip_feedback, skip_mismatch_reasons
                FROM jobs
@@ -422,7 +441,7 @@ class PostgresJobRepository(_BaseRepo):
                LIMIT %s""",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [FitFeedbackRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-10-21
     # on_sheet DESC keeps Applications Sheet jobs ahead of queue jobs —
@@ -503,7 +522,7 @@ class PostgresJobRepository(_BaseRepo):
     # old SELECT * took ~800ms, almost entirely the job_description/
     # raw_jd_snippet/fit_reasoning/certainty_reason text its own response
     # (routes/applications.py's _make_row) throws away immediately after.
-    def get_sheet_entries(self, user_id: int) -> list[dict[str, Any]]:
+    def get_sheet_entries(self, user_id: int) -> list[SheetEntryRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """Return only jobs that have been confirmed as applications (on_sheet flag set).
 
         Excludes triage, queue, skipped, and possible-duplicate jobs that share the
@@ -516,7 +535,7 @@ class PostgresJobRepository(_BaseRepo):
             " ORDER BY found_at DESC, id DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [SheetEntryRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-09-19
     # ai: claude-sonnet-5 | 2026-10-01 — filters via the company_normalized column
@@ -561,7 +580,7 @@ class PostgresJobRepository(_BaseRepo):
         # matching.
         return resolve_company_alias(self._execute, user_id, normalized)
 
-    def get_by_company(self, user_id: int, company: str) -> list[dict[str, Any]]:
+    def get_by_company(self, user_id: int, company: str) -> list[CompanyHistoryRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """Return all jobs whose company matches, newest first.
 
         Matching resolves the same way _canonical_company_normalized() does
@@ -588,7 +607,7 @@ class PostgresJobRepository(_BaseRepo):
             " ORDER BY id DESC",
             (user_id, user_id, normalized, normalized),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CompanyHistoryRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-opus-5-5 | 2026-10-24 -- was get_company_counts(user_id),
     # every company on the account, which the Job Queue fetched whole just to
@@ -613,7 +632,7 @@ class PostgresJobRepository(_BaseRepo):
     # ai: claude-opus-5-5 | 2026-10-24
     def get_sheet_entries_for_companies(
         self, user_id: int, company_keys: list[str]
-    ) -> list[dict[str, Any]]:
+    ) -> list[SheetCompanyEntry]:  # ai: claude-sonnet-5-5 | 2026-12-13
         """The application-sheet jobs (on_sheet, as get_sheet_entries) at the
         companies in *company_keys* -- just what a card's "N tracked" badge
         needs to work out each one's effective status."""
@@ -624,7 +643,7 @@ class PostgresJobRepository(_BaseRepo):
             " WHERE user_id = %s AND on_sheet = 1 AND company_normalized = ANY(%s)",
             (user_id, company_keys),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [SheetCompanyEntry.from_db(r) for r in cur.fetchall()]
 
     # ai: gpt-5 | 2026-10-03
     def get_outreach_company_relevance(
@@ -672,7 +691,7 @@ class PostgresJobRepository(_BaseRepo):
         )
         return int(cur.fetchone()["n"])
 
-    def get_stats(self, user_id: int) -> dict[str, int]:
+    def get_stats(self, user_id: int) -> JobStats:  # ai: claude-sonnet-5-5 | 2026-12-13
         cur = self._execute(
             """
             SELECT
@@ -697,8 +716,7 @@ class PostgresJobRepository(_BaseRepo):
             """,
             (user_id, user_id, user_id),
         )
-        row = _row_to_dict(cur.fetchone())
-        return {k: int(v or 0) for k, v in row.items()}
+        return JobStats.from_db(cur.fetchone())
 
     # ai: claude-sonnet-5 | 2026-08-12
     def insert(self, user_id: int, job: dict[str, Any]) -> int:

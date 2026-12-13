@@ -15,11 +15,12 @@ dicts return them through these, as the real repository returns rows."""
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from typing import Any
 
 from backend.rows.career_sites import CareerSiteSourceRow
-from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import UserAccountRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
@@ -73,6 +74,17 @@ _JOB_DEFAULTS: dict[str, Any] = {
 def job_row(**fields: Any) -> JobRow:
     """A JobRow with *fields* over the defaults. An unknown field raises TypeError."""
     return JobRow(**{**_JOB_DEFAULTS, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-13
+def company_history_row(**fields: Any) -> CompanyHistoryRow:
+    """A CompanyHistoryRow with *fields* over the jobs defaults. A field the class
+    doesn't have raises TypeError, as for job_row."""
+    names = {field.name for field in dataclasses.fields(CompanyHistoryRow)}
+    if unknown := fields.keys() - names:
+        raise TypeError(f"CompanyHistoryRow has no field {sorted(unknown)}")
+    merged = {**_JOB_DEFAULTS, **fields}
+    return CompanyHistoryRow(**{name: merged[name] for name in names})
 
 
 def duplicate_candidate(**fields: Any) -> DuplicateCandidate:

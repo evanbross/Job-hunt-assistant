@@ -44,9 +44,10 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.jobs import CompanyHistoryRow
 from backend.rows.stages import StageRow
 from routes.jobs import jobs_bp
-from tests.row_factories import stage_row
+from tests.row_factories import company_history_row, stage_row
 
 _TEST_USER_ID = 1
 
@@ -72,10 +73,10 @@ class FakeJobsRepo:
         self.rows = rows
         self.last_company_arg: str | None = None
 
-    def get_by_company(self, user_id: int, company: str) -> list[dict[str, Any]]:
+    def get_by_company(self, user_id: int, company: str) -> list[CompanyHistoryRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         assert user_id == _TEST_USER_ID
         self.last_company_arg = company
-        return [dict(row) for row in self.rows]
+        return [company_history_row(**row) for row in self.rows]
 
 
 class FakeStagesRepo:

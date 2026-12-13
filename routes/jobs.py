@@ -101,7 +101,7 @@ from backend.email.email_parser import (
     resolve_tracking_url,
 )
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
-from backend.job_queue_company_summary import attach_company_summaries
+from backend.job_queue_company_summary import company_summaries
 from backend.rows.jobs import JobRow
 from backend.rows.stages import StageRow
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
@@ -354,7 +354,7 @@ class AddApplicationStageRequest(BaseModel):
 def get_job_stats() -> ResponseReturnValue:
     with get_repos() as repos:
         stats = repos["jobs"].get_stats(current_user_id())
-    return jsonify(stats)
+    return jsonify(stats.to_json())  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 # ai: claude-opus-5-5 | 2026-10-23
@@ -434,10 +434,14 @@ class _CursorPage(BaseModel):
     def after(self) -> CursorValues | None:
         return self._after
 
-    def page_body(self, items_key: str, page: KeysetPage) -> dict[str, object]:
+    # ai: claude-sonnet-5-5 | 2026-12-13 -- *items* are the page's rows as response dicts (their to_json() plus
+    # whatever the response adds), since the page itself holds typed rows
+    def page_body(
+        self, items_key: str, page: KeysetPage[Any], items: list[dict[str, Any]]
+    ) -> dict[str, object]:
         listing, _ = self._cursor_listing()
         next_cursor = encode_cursor(listing, page.next_after) if page.next_after is not None else None
-        return {items_key: page.rows, "has_more": page.has_more, "next_cursor": next_cursor}
+        return {items_key: items, "has_more": page.has_more, "next_cursor": next_cursor}
 
 
 class JobQueuePageParams(_CursorPage, JobQueueListParams):
@@ -511,18 +515,24 @@ def get_job_queue_page() -> ResponseReturnValue:
                 if position is not None:
                     limit = min(max(limit, position + 1 + _JOB_QUEUE_FOCUS_LOOKAHEAD), _JOB_QUEUE_FOCUS_LIMIT_MAX)
             page = repos["jobs"].list_queue_page(user_id, query, limit, params.after)
-            attach_company_summaries(repos, user_id, page.rows)  # ai: claude-opus-5-5 | 2026-10-24
+            summaries = company_summaries(repos, user_id, page.rows)  # ai: claude-sonnet-5-5 | 2026-12-13
             # ai: claude-opus-5-5 | 2026-11-15 -- the card's "seen N more times" line
             sighting_counts = repos["job_sightings"].counts_by_job(
-                user_id, [row["id"] for row in page.rows]
+                user_id, [row.id for row in page.rows]  # ai: claude-sonnet-5-5 | 2026-12-13
             )
-            for row in page.rows:
-                row["sighting_count"] = sighting_counts.get(row["id"], 0)
+            items = [
+                {
+                    **row.to_json(),
+                    **summaries[row.id].to_json(),
+                    "sighting_count": sighting_counts.get(row.id, 0),
+                }
+                for row in page.rows
+            ]  # ai: claude-sonnet-5-5 | 2026-12-13
     except psycopg2.DataError as exc:
         if params.after is None:
             raise  # not about a cursor; let the app's error handling report it
         return _invalid_cursor_values_response(exc)
-    return jsonify(params.page_body("jobs", page))
+    return jsonify(params.page_body("jobs", page, items))  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/queue/counts")
@@ -553,7 +563,7 @@ def get_job_queue_companies() -> ResponseReturnValue:
         if params.after is None:
             raise  # not about a cursor; let the app's error handling report it
         return _invalid_cursor_values_response(exc)
-    return jsonify(params.page_body("companies", page))
+    return jsonify(params.page_body("companies", page, [row.to_json() for row in page.rows]))  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 @jobs_bp.route("/jobs/queue/refresh-candidates")
@@ -565,7 +575,7 @@ def get_job_queue_refresh_candidates() -> ResponseReturnValue:
         return invalid_request_response(exc)
     with get_repos() as repos:
         jobs = repos["jobs"].list_refresh_candidates(current_user_id(), params.kind)
-    return jsonify(jobs)
+    return jsonify([job.to_json() for job in jobs])  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-5 | 2026-08-09
@@ -621,7 +631,8 @@ def get_jobs_by_company() -> ResponseReturnValue:
         # handful of jobs that happen to belong to this one company. Attaching
         # stages here, scoped to only the jobs this query already matched,
         # lets the dialog drop that sheet-wide fetch entirely.
-        jobs = _attach_stage_history(repos, user_id, repos["jobs"].get_by_company(user_id, company))
+        company_jobs = repos["jobs"].get_by_company(user_id, company)
+        jobs = _attach_stage_history(repos, user_id, [job.to_json() for job in company_jobs])  # ai: claude-sonnet-5-5 | 2026-12-13
     return jsonify(jobs)
 
 
@@ -1035,14 +1046,16 @@ def get_history_jobs() -> ResponseReturnValue:
             page = repos["jobs"].get_page_by_statuses(
                 user_id, ["applied", "skipped"], params.limit, params.after, params.q.strip()
             )
-            stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in page.rows])
-            for job in page.rows:
-                job["stages"] = [stage.to_json() for stage in stages_by_job[job["id"]]]  # ai: claude-opus-5-5 | 2026-12-13
+            stages_by_job = repos["stages"].get_by_job_ids(user_id, [job.id for job in page.rows])
+            items = [
+                {**job.to_json(), "stages": [stage.to_json() for stage in stages_by_job[job.id]]}
+                for job in page.rows
+            ]  # ai: claude-sonnet-5-5 | 2026-12-13
     except psycopg2.DataError as exc:
         if params.after is None:
             raise  # not about a cursor; let the app's error handling report it
         return _invalid_cursor_values_response(exc)
-    return jsonify(params.page_body("jobs", page))
+    return jsonify(params.page_body("jobs", page, items))  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-4-6 | 2026-06-28

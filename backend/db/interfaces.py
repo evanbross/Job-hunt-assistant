@@ -35,7 +35,19 @@ from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from backend.rows.career_sites import CareerSiteSourceRow, RecaptureDueSource
-from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.jobs import (
+    CompanyGroupRow,
+    CompanyHistoryRow,
+    DuplicateCandidate,
+    FitFeedbackRow,
+    HistoryJobRow,
+    JobRow,
+    JobStats,
+    QueueJobRow,
+    RefreshCandidate,
+    SheetCompanyEntry,
+    SheetEntryRow,
+)
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import AdminAccountSummary, UserAccountRow
 
@@ -55,15 +67,15 @@ class IJobRepository(Protocol):
     # get_applied_companies, which shipped every row to the browser)
     def list_queue_page(
         self, user_id: int, query: JobQueueQuery, limit: int, after: CursorValues | None = None
-    ) -> KeysetPage: ...
+    ) -> KeysetPage[QueueJobRow]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     def queue_position(self, user_id: int, query: JobQueueQuery, job_id: int) -> int | None: ...
     def count_queue(self, user_id: int, query: JobQueueQuery) -> dict[str, int]: ...
     def list_queue_companies(
         self, user_id: int, query: JobQueueQuery, limit: int, after: CursorValues | None = None
-    ) -> KeysetPage: ...
+    ) -> KeysetPage[CompanyGroupRow]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     def list_refresh_candidates(
         self, user_id: int, kind: RefreshCandidateKind
-    ) -> list[dict[str, Any]]: ...
+    ) -> list[RefreshCandidate]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     def get_page_by_statuses(
         self,
         user_id: int,
@@ -71,7 +83,7 @@ class IJobRepository(Protocol):
         limit: int,
         after: CursorValues | None = None,
         search: str = "",
-    ) -> KeysetPage: ...
+    ) -> KeysetPage[HistoryJobRow]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     # ai: claude-opus-5-5 | 2026-12-13 -- single-row reads and guarded updates return JobRow
     def get_by_id(self, user_id: int, job_id: int) -> JobRow | None: ...
     def get_by_dedup_key(self, user_id: int, dedup_key: str) -> JobRow | None: ...
@@ -81,18 +93,18 @@ class IJobRepository(Protocol):
     def get_by_url(self, user_id: int, url: str) -> JobRow | None: ...
     def get_not_a_fit_with_feedback(
         self, user_id: int, limit: int = 20
-    ) -> list[dict[str, Any]]: ...
+    ) -> list[FitFeedbackRow]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     def get_with_missing_company(
         self, user_id: int, limit: int = 15
     ) -> list[JobRow]: ...  # ai: claude-opus-5-5 | 2026-12-13
     def count_with_missing_company(self, user_id: int) -> int: ...
-    def get_stats(self, user_id: int) -> dict[str, int]: ...
-    def get_sheet_entries(self, user_id: int) -> list[dict[str, Any]]: ...
-    def get_by_company(self, user_id: int, company: str) -> list[dict[str, Any]]: ...
+    def get_stats(self, user_id: int) -> JobStats: ...  # ai: claude-sonnet-5-5 | 2026-12-13
+    def get_sheet_entries(self, user_id: int) -> list[SheetEntryRow]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
+    def get_by_company(self, user_id: int, company: str) -> list[CompanyHistoryRow]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     def count_by_company(self, user_id: int, company_keys: list[str]) -> dict[str, int]: ...
     def get_sheet_entries_for_companies(
         self, user_id: int, company_keys: list[str]
-    ) -> list[dict[str, Any]]: ...
+    ) -> list[SheetCompanyEntry]: ...  # ai: claude-sonnet-5-5 | 2026-12-13
     # ai: gpt-5 | 2026-10-03
     def get_outreach_company_relevance(
         self, user_id: int, active_statuses: frozenset[str], terminal_stage_statuses: set[str]

@@ -608,7 +608,8 @@ def test_claim_for_scan_is_atomic_and_single_winner(pg_dsn: str) -> None:
 
         assert first_claim is True
         assert second_claim is False
-        assert repos["career_sites"].get_by_id(user_id, source_id).last_captured_at
+        claimed = repos["career_sites"].get_by_id(user_id, source_id)  # ai: claude-sonnet-5-5 | 2026-12-13
+        assert claimed is not None and claimed.last_captured_at
         assert repos["career_sites"].get_due_automatic(user_id) == []
     finally:
         repos["conn"].close()
@@ -1361,11 +1362,11 @@ def test_history_page_query_paginates_searches_and_batches_stages(pg_dsn: str) -
         third = jobs.get_page_by_statuses(user_id, ["applied"], limit=2, after=second.next_after)
         assert (first.has_more, second.has_more, third.has_more) == (True, True, False)
         assert third.next_after is None
-        paged_ids = [job["id"] for job in first.rows + second.rows + third.rows]
+        paged_ids = [job.id for job in first.rows + second.rows + third.rows]
         assert paged_ids == sorted(job_ids, reverse=True)
 
-        def companies(search: str) -> list[str]:
-            return [j["company"] for j in jobs.get_page_by_statuses(user_id, ["applied"], 10, search=search).rows]
+        def companies(search: str) -> list[str | None]:  # ai: claude-sonnet-5-5 | 2026-12-13
+            return [j.company for j in jobs.get_page_by_statuses(user_id, ["applied"], 10, search=search).rows]
 
         assert companies("alp*") == ["Alpha_2", "Alpha 100%"]
         assert companies("100%") == ["Alpha 100%"]
@@ -1381,13 +1382,14 @@ def test_history_page_query_paginates_searches_and_batches_stages(pg_dsn: str) -
         # projection (JobColumns.history_summary() + has_description), not a
         # SELECT *: job_description/raw_jd_snippet must never come back here,
         # regardless of whether the job actually has one.
-        by_id = {job["id"]: job for job in first.rows + second.rows + third.rows}
-        assert by_id[job_ids[1]]["has_description"] is True
-        assert by_id[job_ids[0]]["has_description"] is False
+        by_id = {job.id: job for job in first.rows + second.rows + third.rows}
+        assert by_id[job_ids[1]].has_description is True
+        assert by_id[job_ids[0]].has_description is False
         for job in by_id.values():
-            assert "job_description" not in job
-            assert "raw_jd_snippet" not in job
-            assert not any(key.startswith("keyset_cursor_") for key in job)  # moved into next_after
+            history_json = job.to_json()  # ai: claude-sonnet-5-5 | 2026-12-13
+            assert "job_description" not in history_json
+            assert "raw_jd_snippet" not in history_json
+            assert not any(key.startswith("keyset_cursor_") for key in history_json)  # moved into next_after
     finally:
         conn.close()
 
