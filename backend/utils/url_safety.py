@@ -38,6 +38,8 @@ from __future__ import annotations
 import ipaddress
 import socket
 import ssl
+from http.client import HTTPMessage
+from typing import IO
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from urllib.response import addinfourl
@@ -107,7 +109,7 @@ def validate_outbound_url(
     for family, _type, _proto, _canonname, sockaddr in resolved:
         raw_addr = sockaddr[0]
         if family == socket.AF_INET6:
-            raw_addr = raw_addr.split("%")[0]  # strip IPv6 zone id
+            raw_addr = str(raw_addr).split("%")[0]  # strip IPv6 zone id  # ai: claude-opus-5-5 | 2026-12-12
         ip = ipaddress.ip_address(raw_addr)
         if _is_blocked_ip(ip, allow_loopback=allow_loopback):
             raise UnsafeUrlError(
@@ -148,10 +150,10 @@ class _ValidatingRedirectHandler(HTTPRedirectHandler):
     def redirect_request(
         self,
         req: Request,
-        fp: object,
+        fp: IO[bytes],  # ai: claude-opus-5-5 | 2026-12-12 -- the base handler's own types
         code: int,
         msg: str,
-        headers: object,
+        headers: HTTPMessage,  # ai: claude-opus-5-5 | 2026-12-12
         newurl: str,
     ) -> Request | None:  # noqa: D102
         validate_outbound_url(

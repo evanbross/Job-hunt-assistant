@@ -59,6 +59,7 @@ from backend.scoring.jd_enrichment import scoring_text_for_job
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from backend.scoring.job_validator import SCORING_FAILED_WARNING, remove_import_warning
 from backend.task_progress import failure_reason
+from backend.utils.coercion import int_from_untyped
 from backend.utils.utils import (
     ACTIVE_JOB_STATUSES,
     FIT_PANEL_STATUSES,
@@ -418,8 +419,8 @@ class FitClassificationUpdate(BaseModel):
     @classmethod
     def _coerce_score(cls, value: object) -> object:
         try:
-            return int(value)
-        except (TypeError, ValueError):
+            return int_from_untyped(value)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             raise ValueError("fit_score must be an integer from 0 to 100") from None
 
     @field_validator("fit_score")

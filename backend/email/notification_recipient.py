@@ -22,14 +22,13 @@ email goes from the user's own Gmail or their own relay, so any address is fine.
 
 from __future__ import annotations
 
-from typing import Any
-
 from backend.app_mode import is_hosted
+from backend.db import Repositories
 from backend.settings_service import get_setting
 
 
 def notification_recipient(
-    user_id: int, setting_key: str, repos: dict[str, Any], *, fall_back_to_account: bool
+    user_id: int, setting_key: str, repos: Repositories, *, fall_back_to_account: bool
 ) -> str:
     """The address to notify, or "" when there is none. On the desktop app,
     *setting_key*'s value wins; *fall_back_to_account* says whether an empty

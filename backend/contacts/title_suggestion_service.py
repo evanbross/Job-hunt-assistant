@@ -28,6 +28,7 @@ from typing import Any
 
 from backend.ai_provider import AIMessage, AIProviderClient, AIProviderError
 from backend.contacts.title_suggestion_rules import classify_title_tier1
+from backend.db import Repositories
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ class TitleSuggestionPrep:
 
 # ai: claude-sonnet-5 | 2026-09-29
 def prepare_title_suggestions(
-    user_id: int, repos: dict[str, Any], *, use_ai: bool
+    user_id: int, repos: Repositories, *, use_ai: bool
 ) -> TitleSuggestionPrep:
     """Run Tier 1 (keyword match, always) among this account's currently-
     unflagged, undecided titles, promoting an ambiguous title only when at

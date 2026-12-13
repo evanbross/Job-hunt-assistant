@@ -43,7 +43,12 @@ from pydantic import (
     model_validator,
 )
 
-from backend.db import CaptureQueueOrigin, DuplicateEmailSourceError, SightingChannel
+from backend.db import (
+    CaptureQueueOrigin,
+    DuplicateEmailSourceError,
+    IJobRepository,
+    SightingChannel,
+)
 from backend.db.job_columns import JobColumns
 from backend.email.classification import email_date_from_message, get_subject_rule_match
 from backend.email.email_cleanup_service import EmailCleanupService
@@ -51,6 +56,7 @@ from backend.email.email_parser import (
     NO_URL_JOB_SNIPPET_CHARS,
     URL_JOB_SNIPPET_CHARS,
     EmailParser,
+    ParsedJob,
 )
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
@@ -109,7 +115,7 @@ def job_url_base(url: str) -> str:
 
 # ai: claude-sonnet-5 | 2026-09-22
 def find_existing_email_job_match(
-    parsed: dict, candidates: list[dict], dedup_checker: DuplicateChecker
+    parsed: ParsedJob, candidates: list[dict], dedup_checker: DuplicateChecker  # ai: claude-opus-5-5 | 2026-12-12
 ) -> dict | None:
     """Match a freshly re-parsed job against this email's previously-extracted
     active jobs, so a rescan can update a row in place instead of deleting and
@@ -690,7 +696,10 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
                 # Update in place — preserve the row's id/dedup_key/found_at
                 # (when this listing was first seen) rather than recreating it.
                 job_repo.update(user_id, matched_existing["id"], job_data)
-                updated.append(job_repo.get_by_id(user_id, matched_existing["id"]))
+                # ai: claude-opus-5-5 | 2026-12-12 -- written just above in this transaction, so it's there
+                updated_job = job_repo.get_by_id(user_id, matched_existing["id"])
+                if updated_job is not None:
+                    updated.append(updated_job)
             else:
                 job_data[JobColumns.DEDUP_KEY] = _rescan_job_dedup_key(
                     job_repo, user_id, base_id, job_idx
@@ -700,8 +709,9 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
                 new_id = insert_or_record_sighting(
                     repos, user_id, job_data, SightingChannel.EMAIL
                 )
-                if new_id is not None:
-                    created.append(job_repo.get_by_id(user_id, new_id))
+                created_job = job_repo.get_by_id(user_id, new_id) if new_id is not None else None  # ai: claude-opus-5-5 | 2026-12-12
+                if created_job is not None:
+                    created.append(created_job)
             # ai: claude-opus-5-5 | 2026-11-17 -- as routes/scan.py does for a new job.
             if queue_tracking_link_jd_capture(
                 repos,
@@ -750,7 +760,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
 
 
 def _rescan_job_dedup_key(
-    job_repo: object, user_id: int, base_dedup_key: str, job_idx: int
+    job_repo: IJobRepository, user_id: int, base_dedup_key: str, job_idx: int  # ai: claude-opus-5-5 | 2026-12-12
 ) -> str:
     preferred_dedup_key = base_dedup_key if job_idx == 0 else f"{base_dedup_key}:{job_idx}"
     if job_repo.get_by_dedup_key(user_id, preferred_dedup_key) is None:

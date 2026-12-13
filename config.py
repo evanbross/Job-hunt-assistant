@@ -41,6 +41,7 @@ from urllib.parse import quote
 from dotenv import load_dotenv
 
 from backend.secret_files import load_secret_files
+from backend.utils.coercion import int_from_untyped
 
 load_dotenv()
 # ai: claude-opus-5-5 | 2026-11-08
@@ -593,6 +594,6 @@ def config_bool(value: object, default: bool) -> bool:
 
 def config_int(value: object, default: int) -> int:
     try:
-        return int(value or default)
-    except (TypeError, ValueError):
+        return int_from_untyped(value or default)  # ai: claude-opus-5-5 | 2026-12-12
+    except ValueError:
         return default

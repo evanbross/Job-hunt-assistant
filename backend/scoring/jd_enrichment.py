@@ -20,7 +20,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from backend.ai_provider import AIProviderError
-from backend.db import CaptureQueueOrigin, IJobRepository
+from backend.db import (
+    CaptureQueueOrigin,
+    IJobRepository,
+    Repositories,
+)
 from backend.db.job_columns import JobColumns
 from backend.scanning.career_site_scanner import CareerSiteScanner
 from backend.scoring.fit_scorer import FitScorer, ScoringInputs
@@ -226,7 +230,7 @@ def description_fields(job: dict[str, Any], description: str) -> dict[str, Any]:
 # ai: claude-opus-5-5 | 2026-11-17 -- shared by the import repair, the
 # broken-import rescan and the per-email rescan; only the first used to queue.
 def queue_tracking_link_jd_capture(
-    repos: dict[str, Any],
+    repos: Repositories,
     user_id: int,
     job: dict[str, Any],
     *,

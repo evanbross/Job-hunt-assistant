@@ -13,10 +13,11 @@ write path, shared by the Settings tab and the setup wizard."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from backend.db import Repositories
 from backend.user_events import UserEventTopic, get_user_events
 
 MAX_PROFILE_CHARS = 100_000
@@ -32,7 +33,7 @@ class CandidateProfileUpdate(BaseModel):
 
 
 # ai: claude-sonnet-5 | 2026-09-26
-def save_candidate_profile(repos: dict[str, Any], user_id: int, content: str) -> bool:
+def save_candidate_profile(repos: Repositories, user_id: int, content: str) -> bool:
     """Store *content* as the user's profile. Returns True if it differs from
     what was saved before (so the caller knows whether a rescore is worthwhile).
     The caller commits."""

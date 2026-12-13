@@ -42,6 +42,7 @@ from backend.email.email_parser import (
 )
 from backend.scanning.career_site_scanner import (
     UNTITLED_JOB_TITLE,
+    CareerSiteJob,
     CareerSiteScanner,
     split_linkedin_page_title,
 )
@@ -74,7 +75,7 @@ _MIN_DESCRIPTION_CHARS = 400
 class IJobRepository(Protocol):
     def insert(self, user_id: int, job: dict[str, Any]) -> int: ...
     def get_by_id(self, user_id: int, job_id: int) -> dict[str, Any] | None: ...
-    def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]: ...
+    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]: ...  # ai: claude-opus-5-5 | 2026-12-12 -- was get_all_ordered, no longer called
     # ai: claude-sonnet-5 | 2026-10-14
     def lock_for_duplicate_check(self, user_id: int) -> None: ...
 
@@ -143,7 +144,7 @@ class ManualJobIngestService:
         job_title_override: str = "",
         linkedin_ai_insight: str = "",
         trigger: str = "ui",
-        prefetched_jd: dict[str, dict[str, Any] | None] | None = None,  # ai: claude-sonnet-5 | 2026-08-26
+        prefetched_jd: dict[str, CareerSiteJob | None] | None = None,  # ai: claude-opus-5-5 | 2026-12-12 -- was dict values
     ) -> PreparedJob:
         """Parse, fetch and score a listing. No DB access: call it with no
         connection held. Raises ValueError when there is nothing to identify

@@ -36,6 +36,7 @@ import socket
 import time  # ai: claude-fable-5 | 2026-07-17
 from collections.abc import Collection
 from datetime import UTC, date, datetime, timedelta
+from typing import Any, TypedDict
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request
@@ -47,7 +48,11 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.celery_app import celery_app
-from backend.db import BROWSER_QUEUE_CLAIM_BATCH_SIZE, DuplicateJobUrlError
+from backend.db import (
+    BROWSER_QUEUE_CLAIM_BATCH_SIZE,
+    DuplicateJobUrlError,
+    Repositories,
+)
 from backend.email.classification import maybe_mark_source_email_read
 from backend.scanning.closed_req_scan_helpers import (
     canonicalize_wttj_url,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
@@ -745,7 +750,7 @@ def _submit_closed_req_scan(
     )
 
 
-def _closed_req_candidates(repos: dict, user_id: int) -> list[tuple[dict, str, str]]:
+def _closed_req_candidates(repos: Repositories, user_id: int) -> list[tuple[dict, str, str]]:
     """Non-terminal jobs from a closed-req platform (see _PLATFORM_LABELS), with their platform."""
     jobs = repos["jobs"].get_all_ordered(user_id)
     all_stages = repos["stages"].get_all(user_id)
@@ -780,7 +785,7 @@ def _closed_req_candidates(repos: dict, user_id: int) -> list[tuple[dict, str, s
     return candidates
 
 
-def _closed_req_browser_queue_snapshot(repos: dict, user_id: int) -> dict[str, int]:
+def _closed_req_browser_queue_snapshot(repos: Repositories, user_id: int) -> dict[str, int]:
     """Live counts of authenticated LinkedIn/WTTJ rechecks still moving through the
     browser-extension capture queue, plus a rough ETA.
 
@@ -814,7 +819,7 @@ def _closed_req_browser_queue_snapshot(repos: dict, user_id: int) -> dict[str, i
 
 # ai: claude-sonnet-5 | 2026-08-09
 def _persist_unreachable_flag(
-    repos: dict, user_id: int, job: dict, today: str, is_unreachable: bool
+    repos: Repositories, user_id: int, job: dict, today: str, is_unreachable: bool
 ) -> None:
     """Set jobs.unreachable_since to *today* the first time a scan finds this job
     unreachable, or clear it once a later check gets a real response (closed/open/
@@ -948,7 +953,7 @@ def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
 
 
 # ai: claude-fable-5 | 2026-07-17
-def _browser_recheck_found_closed(repos: dict, user_id: int, job: dict) -> bool:
+def _browser_recheck_found_closed(repos: Repositories, user_id: int, job: dict) -> bool:
     """True if *job* has been recorded closed since the scan snapshotted it.
 
     Mirrors the two storage shapes _record_closed_req writes (a req_closed
@@ -962,6 +967,31 @@ def _browser_recheck_found_closed(repos: dict, user_id: int, job: dict) -> bool:
     fresh = repos["jobs"].get_by_id(user_id, job["id"])
     # ai: claude-opus-5 | 2026-09-23 — shared with duplicate_matching's req-closed exclusion
     return fresh is not None and is_req_closed_job_row(fresh)
+
+
+# ai: claude-opus-5-5 | 2026-12-12
+class ReqClosedScanState(TypedDict):
+    """The closed-req scan's live progress, published as the task's PROGRESS meta
+    and returned as its result (GET /applications/scan-closed-reqs/status)."""
+
+    progress: int
+    total: int
+    message: str
+    marked: list[dict[str, Any]]
+    errors: list[dict[str, Any]]
+    checked: int
+    kept_count: int
+    closed_count: int
+    bad_url_count: int
+    unreachable_count: int
+    browser_checks_queued: int
+    browser_checks_total: int
+    browser_checks_done: int
+    current_platform: str
+    current_company: str
+    current_job_title: str
+    last_run_at: str | None
+    error: str | None
 
 
 # ai: claude-sonnet-5 | 2026-08-20
@@ -992,7 +1022,7 @@ def run_req_closed_scan_task(
     selected_labels = ", ".join(
         label for key, label in _PLATFORM_LABELS.items() if key in selected
     )
-    state: dict[str, object] = {
+    state: ReqClosedScanState = {  # ai: claude-opus-5-5 | 2026-12-12
         "progress": 0,
         "total": 0,
         "message": f"Finding {selected_labels} jobs to check…",
@@ -1013,8 +1043,8 @@ def run_req_closed_scan_task(
         "error": None,
     }
 
-    def _update_req_closed_state(**kwargs: object) -> None:
-        state.update(kwargs)
+    # ai: claude-opus-5-5 | 2026-12-12 -- callers update the typed state, then publish it
+    def _publish_req_closed_state() -> None:
         self.update_state(state="PROGRESS", meta=dict(state))
 
     # ai: claude-fable-5 | 2026-07-17
@@ -1024,7 +1054,7 @@ def run_req_closed_scan_task(
     # place; _drain_browser_recheck_batch (and the main body below, after the
     # batch loop) read it straight back with no separate synchronization.
     def _fold_browser_recheck_outcome(
-        repos: dict, item: tuple[dict, str, str, str], row_status: str, today: str
+        repos: Repositories, item: tuple[dict, str, str, str], row_status: str, today: str
     ) -> None:
         """Fold one finished authenticated recheck into the live scan state.
 
@@ -1045,22 +1075,22 @@ def run_req_closed_scan_task(
             "job_title": job.get("job_title") or "",
             "platform": platform_label,
         }
-        state["browser_checks_done"] += 1  # type: ignore[operator]
+        state["browser_checks_done"] += 1
         if closed:
-            state["closed_count"] += 1  # type: ignore[operator]
-            state["marked"] = [*state["marked"], summary]  # type: ignore[misc]
+            state["closed_count"] += 1
+            state["marked"] = [*state["marked"], summary]
             if platform == "linkedin":
-                state["kept_count"] = max(0, state["kept_count"] - 1)  # type: ignore[operator]
+                state["kept_count"] = max(0, state["kept_count"] - 1)
         elif row_status == "failed":
             if platform == "linkedin":
-                state["kept_count"] = max(0, state["kept_count"] - 1)  # type: ignore[operator]
-            state["unreachable_count"] += 1  # type: ignore[operator]
-            state["errors"] = [  # type: ignore[misc]
+                state["kept_count"] = max(0, state["kept_count"] - 1)
+            state["unreachable_count"] += 1
+            state["errors"] = [
                 *state["errors"],
                 {**summary, "reason": "unreachable"},
             ]
         elif platform == "wellfound":
-            state["kept_count"] += 1  # type: ignore[operator]
+            state["kept_count"] += 1
 
     # ai: claude-fable-5 | 2026-07-17
     def _drain_browser_recheck_batch(
@@ -1104,18 +1134,19 @@ def run_req_closed_scan_task(
                     settled.add(batch_job_id)
             done = state["browser_checks_done"]
             closed_so_far = state["closed_count"]
-            overall_left = max(0, total_rechecks - done)  # type: ignore[operator]
+            overall_left = max(0, total_rechecks - done)
             poll_cycles_left = -(-overall_left // BROWSER_QUEUE_CLAIM_BATCH_SIZE)
             eta_minutes = max(
                 1, poll_cycles_left * _BROWSER_QUEUE_POLL_INTERVAL_SECONDS // 60
             )
-            _update_req_closed_state(
-                message=(
-                    f"Authenticated browser recheck — {done} of {total_rechecks} "
+            state.update(
+                {
+                    "message": f"Authenticated browser recheck — {done} of {total_rechecks} "
                     f"checked, {closed_so_far} closed so far. About {eta_minutes} min "
-                    "left (requires the browser extension to be running)."
-                ),
+                    "left (requires the browser extension to be running).",
+                }
             )
+            _publish_req_closed_state()
             if remaining == 0:
                 return True
             if remaining != last_remaining:
@@ -1137,9 +1168,13 @@ def run_req_closed_scan_task(
         # Connection released before the external fetches below.
 
         total = len(candidates)
-        _update_req_closed_state(
-            total=total, message=f"Checking {total} job{'s' if total != 1 else ''}…"
+        state.update(
+            {
+                "total": total,
+                "message": f"Checking {total} job{'s' if total != 1 else ''}…",
+            }
         )
+        _publish_req_closed_state()
 
         marked: list[dict[str, object]] = []
         errors: list[dict[str, object]] = []
@@ -1160,12 +1195,15 @@ def run_req_closed_scan_task(
         for i, (job, url, platform) in enumerate(candidates):
             platform_label = _PLATFORM_LABELS.get(platform, platform)
             job_title = job.get("job_title") or "Untitled"
-            _update_req_closed_state(
-                current_platform=platform_label,
-                current_company=str(job.get("company") or ""),
-                current_job_title=str(job_title),
-                message=f"Checking {i + 1} of {total} — {platform_label}: {job_title}…",
+            state.update(
+                {
+                    "current_platform": platform_label,
+                    "current_company": str(job.get("company") or ""),
+                    "current_job_title": str(job_title),
+                    "message": f"Checking {i + 1} of {total} — {platform_label}: {job_title}…",
+                }
             )
+            _publish_req_closed_state()
 
             result = _check_closed_req(url, platform)
             # ai: claude-sonnet-5 | 2026-08-09 — only opens a connection when the
@@ -1198,17 +1236,20 @@ def run_req_closed_scan_task(
                 errors.append({**job_summary, "reason": "unreachable"})
                 unreachable_count += 1
 
-            _update_req_closed_state(
-                progress=i + 1,
-                checked=i + 1,
-                marked=list(marked),
-                errors=list(errors),
-                kept_count=kept_count,
-                closed_count=closed_count,
-                bad_url_count=bad_url_count,
-                unreachable_count=unreachable_count,
-                message=f"Checked {i + 1} of {total} — {closed_count} closed, {kept_count} kept so far…",
+            state.update(
+                {
+                    "progress": i + 1,
+                    "checked": i + 1,
+                    "marked": list(marked),
+                    "errors": list(errors),
+                    "kept_count": kept_count,
+                    "closed_count": closed_count,
+                    "bad_url_count": bad_url_count,
+                    "unreachable_count": unreachable_count,
+                    "message": f"Checked {i + 1} of {total} — {closed_count} closed, {kept_count} kept so far…",
+                }
             )
+            _publish_req_closed_state()
 
         browser_checks_queued = 0
         extension_stalled = False
@@ -1238,16 +1279,17 @@ def run_req_closed_scan_task(
             # _CLOSED_REQ_BROWSER_CHECK_CAP jobs per run (which starved
             # already-checked jobs of ever being rechecked once the pool
             # outgrew the cap).
-            _update_req_closed_state(
-                browser_checks_total=total_rechecks,
-                current_platform="",
-                current_company="",
-                current_job_title="",
-                message=(
-                    f"Queueing {total_rechecks} authenticated browser "
-                    f"recheck{'s' if total_rechecks != 1 else ''}…"
-                ),
+            state.update(
+                {
+                    "browser_checks_total": total_rechecks,
+                    "current_platform": "",
+                    "current_company": "",
+                    "current_job_title": "",
+                    "message": f"Queueing {total_rechecks} authenticated browser "
+                    f"recheck{'s' if total_rechecks != 1 else ''}…",
+                }
             )
+            _publish_req_closed_state()
             for start in range(0, total_rechecks, _CLOSED_REQ_BROWSER_CHECK_CAP):
                 batch = to_browser_check[start : start + _CLOSED_REQ_BROWSER_CHECK_CAP]
                 with get_repos(user_id) as repos:
@@ -1264,7 +1306,8 @@ def run_req_closed_scan_task(
                         if new_id is not None:
                             browser_checks_queued += 1
                     repos["conn"].commit()
-                _update_req_closed_state(browser_checks_queued=browser_checks_queued)
+                state.update({"browser_checks_queued": browser_checks_queued})
+                _publish_req_closed_state()
                 if not _drain_browser_recheck_batch(batch, total_rechecks, today):
                     extension_stalled = True
                     break
@@ -1272,9 +1315,9 @@ def run_req_closed_scan_task(
         # The browser-recheck phase folds its outcomes straight into `state`
         # (see _fold_browser_recheck_outcome), so re-read the counters rather
         # than trusting this run's now-stale fetch-phase locals.
-        closed_count = state["closed_count"]  # type: ignore[assignment]
-        kept_count = state["kept_count"]  # type: ignore[assignment]
-        unreachable_count = state["unreachable_count"]  # type: ignore[assignment]
+        closed_count = state["closed_count"]
+        kept_count = state["kept_count"]
+        unreachable_count = state["unreachable_count"]
         browser_checks_done = state["browser_checks_done"]
         if extension_stalled:
             final_message = (
@@ -1290,14 +1333,17 @@ def run_req_closed_scan_task(
                 f"Completed {browser_checks_done} authenticated browser "
                 f"recheck{'s' if browser_checks_done != 1 else ''}."
             )
-        _update_req_closed_state(
-            browser_checks_queued=browser_checks_queued,
-            message=final_message,
-            current_platform="",
-            current_company="",
-            current_job_title="",
-            last_run_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        state.update(
+            {
+                "browser_checks_queued": browser_checks_queued,
+                "message": final_message,
+                "current_platform": "",
+                "current_company": "",
+                "current_job_title": "",
+                "last_run_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
         )
+        _publish_req_closed_state()
         return dict(state)
     except Exception as exc:
         # ai: claude-sonnet-5 | 2026-07-23
@@ -1305,10 +1351,13 @@ def run_req_closed_scan_task(
         # (routes/applications.py) — don't put raw exception text where it reaches
         # the client. Full detail is already in the log line above.
         logger.warning("Closed-req scan failed: %s", exc, exc_info=True)
-        _update_req_closed_state(
-            error="Scan failed — see server logs",
-            message="Scan failed — see server logs",
+        state.update(
+            {
+                "error": "Scan failed — see server logs",
+                "message": "Scan failed — see server logs",
+            }
         )
+        _publish_req_closed_state()
         return dict(state)
 
 

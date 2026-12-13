@@ -645,7 +645,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m backend.db.backup", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="python -m backend.db.backup", description=__doc__.splitlines()[0] if __doc__ else None)  # ai: claude-opus-5-5 | 2026-12-12
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="take one backup now (as DATABASE_OWNER_URL)")
     commands.add_parser("status", help="recent backup runs recorded in the database")

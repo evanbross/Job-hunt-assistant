@@ -26,7 +26,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from typing import Protocol
+from typing import Protocol, cast
 
 import redis
 
@@ -70,7 +70,8 @@ class RedisHostClaimStore:
         try:
             if self._client.set(key, b"1", nx=True, px=max(1, round(interval_seconds * 1000))):
                 return 0.0
-            remaining_ms = self._client.pttl(key)
+            # ai: claude-opus-5-5 | 2026-12-12 -- redis-py types every reply as ResponseT; PTTL replies with an int
+            remaining_ms = cast(int, self._client.pttl(key))
         except (redis.RedisError, OSError) as exc:
             logger.warning("Host fetch spacing unavailable (%s): %s", host, exc)
             raise

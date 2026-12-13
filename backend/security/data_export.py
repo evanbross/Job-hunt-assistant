@@ -26,6 +26,7 @@ import base64
 from datetime import date, datetime
 from typing import Any
 
+from backend.db import Repositories
 from backend.db.row_level_security import tenant_tables
 from backend.resume.resume_file_service import ResumeFileService
 from backend.settings_registry import SETTINGS
@@ -58,7 +59,7 @@ def _export_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
     return exported
 
 
-def export_user_data(repos: dict[str, Any], user_id: int) -> dict[str, Any]:
+def export_user_data(repos: Repositories, user_id: int) -> dict[str, Any]:
     """Every row *user_id* owns, table by table, plus the resume file itself
     (base64-encoded) when one is stored. Reads through the already-open, RLS-scoped
     `repos["conn"]` -- the caller must have opened it with this user's own identity

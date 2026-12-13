@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import config
 from backend.contacts.contact_emails import ContactEmailInput
 from backend.contacts.contact_identity import contact_identity_columns
+from backend.db import Repositories
 from backend.settings_service import get_setting, get_setting_int
 from backend.utils.job_dates import (
     found_at_for_date,  # ai: claude-opus-5-5 | 2026-12-08
@@ -117,7 +118,7 @@ class AttentionRules:
 
 
 # ai: claude-opus-5-5 | 2026-11-18
-def attention_rules(user_id: int, repos: dict[str, Any], now: datetime) -> AttentionRules:
+def attention_rules(user_id: int, repos: Repositories, now: datetime) -> AttentionRules:
     """The account's AttentionRules as of *now*, from its settings. The Leads tab,
     its badge and the follow-up email all use this, so they always agree."""
     stale_after_days = get_setting_int(
@@ -144,7 +145,7 @@ def _activity_date(value: str | None) -> date | None:
 
 # ai: claude-opus-5-5 | 2026-11-11
 class LeadService:
-    def __init__(self, repos: dict[str, Any]) -> None:
+    def __init__(self, repos: Repositories) -> None:
         self._repos = repos
 
     def _stage_catalog(self) -> list[dict[str, Any]]:

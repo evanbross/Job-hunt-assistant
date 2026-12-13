@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Protocol
+from typing import Protocol, cast
 
 import redis
 
@@ -60,7 +60,8 @@ class RedisOwnerStore:
         self._client.set(f"{_KEY_PREFIX}:{task_id}", user_id, ex=_TTL_SECONDS)
 
     def get(self, task_id: str) -> int | None:
-        value = self._client.get(f"{_KEY_PREFIX}:{task_id}")
+        # ai: claude-opus-5-5 | 2026-12-12 -- redis-py types every reply as ResponseT (sync or awaitable); this sync client, decode_responses off, returns bytes
+        value = cast(bytes | None, self._client.get(f"{_KEY_PREFIX}:{task_id}"))
         return int(value) if value is not None else None
 
 

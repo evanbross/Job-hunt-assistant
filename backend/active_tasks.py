@@ -43,7 +43,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import redis
 from celery import Task
@@ -117,7 +117,8 @@ class RedisActiveTaskStore:
         return f"{self._prefix}:{kind}:{user_id}"
 
     def get(self, kind: str, user_id: int) -> TaskRecord | None:
-        raw = self._client.get(self._key(kind, user_id))
+        # ai: claude-opus-5-5 | 2026-12-12 -- redis-py types every reply as ResponseT (sync or awaitable); this sync client, decode_responses off, returns bytes
+        raw = cast(bytes | None, self._client.get(self._key(kind, user_id)))
         if raw is None:
             return None
         data = json.loads(raw)

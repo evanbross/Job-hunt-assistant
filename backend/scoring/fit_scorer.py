@@ -50,6 +50,7 @@ from backend.scoring.us_citizenship import (
     meets_requirement,
 )
 from backend.settings_service import get_setting, get_setting_int
+from backend.utils.coercion import int_from_untyped
 from backend.utils.utils import get_candidate_profile, get_repos
 
 logger = logging.getLogger(__name__)
@@ -321,8 +322,8 @@ class FitScorer:
         if value is None:
             return None
         try:
-            return int(value)
-        except (TypeError, ValueError):
+            return int_from_untyped(value)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             return None
 
     # ai: claude-opus-5-5 | 2026-11-20

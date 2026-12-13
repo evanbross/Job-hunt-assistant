@@ -48,7 +48,7 @@ from datetime import UTC, datetime
 from email.message import Message
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -57,6 +57,7 @@ import config
 from backend.ai_provider import AIProviderError
 from backend.application_answer_suggestions import FormQuestion, SuggestionResult
 from backend.contacts.contact_identity import linkedin_profile_slug
+from backend.contacts.outreach_batches import OutreachOutcome
 from backend.extension_auth.ws_tickets import WebSocketTicketStore
 from backend.leads.linkedin_messages import CapturedConversation, CapturedMessage
 from backend.security.client_ip import Network, resolve_client_address
@@ -93,7 +94,7 @@ RecordAnswerUse = Callable[[int, list[int]], int]
 ClaimOutreachDraft = Callable[[int, str], dict[str, Any] | None]
 # ai: claude-sonnet-5 | 2026-12-01 -- (user_id, contact_id, outcome) -> the
 # batch's new state (AdvanceOutcome, as a dict) after recording that outcome.
-AdvanceOutreachBatch = Callable[[int, int, str], dict[str, Any]]
+AdvanceOutreachBatch = Callable[[int, int, OutreachOutcome], dict[str, Any]]  # ai: claude-opus-5-5 | 2026-12-12
 # ai: claude-opus-5-5 | 2026-11-18 -- (user_id, conversation) -> what was stored
 # (lead_suggestions.CaptureOutcome as a dict): "Capture this conversation".
 CaptureConversation = Callable[[int, CapturedConversation], dict[str, Any]]
@@ -130,7 +131,7 @@ class LinkedInOutreachBatchAdvanceRequest(BaseModel):
     cancelled the current batch contact's message."""
 
     contact_id: int = Field(gt=0)
-    outcome: Literal["sent", "cancelled"]
+    outcome: OutreachOutcome  # ai: claude-opus-5-5 | 2026-12-12
 
 
 # ai: claude-opus-5-5 | 2026-11-18

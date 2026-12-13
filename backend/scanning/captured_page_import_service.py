@@ -53,6 +53,15 @@ class ExtractedJobUrl(TypedDict):
     ai_insight: NotRequired[str]
 
 
+# ai: claude-opus-5-5 | 2026-12-12
+class ListingFields(TypedDict, total=False):
+    """What a listing's anchor text yields, merged into its ExtractedJobUrl."""
+
+    company: str
+    job_title: str
+    listing_text: str
+
+
 class CapturedSourceGuess(TypedDict):
     name: str
     url: str
@@ -221,27 +230,22 @@ class CapturedPageImportService:
                 seen.add(public_url)
                 parsed = urlparse(public_url)
                 platform = self._platform_for_host(parsed.netloc.lower())
-                result = ExtractedJobUrl(
-                    url=public_url,
-                    platform=platform,
-                    host=parsed.netloc.lower(),
-                )
+                # ai: claude-opus-5-5 | 2026-12-12 -- built in one step so pyright checks the merged keys
+                listing: ListingFields = {}
                 if platform == "Wellfound":
-                    result.update(
-                        self._wellfound_listing_fields(
-                            public_url,
-                            parser.anchor_parts_by_href.get(href, []),
-                            parser.wellfound_company_by_href.get(href, ""),
-                        )
+                    listing = self._wellfound_listing_fields(
+                        public_url,
+                        parser.anchor_parts_by_href.get(href, []),
+                        parser.wellfound_company_by_href.get(href, ""),
                     )
                 elif platform == "LinkedIn":
-                    result.update(
-                        self._linkedin_listing_fields(
-                            public_url,
-                            parser.anchor_parts_by_href.get(href, []),
-                        )
+                    listing = self._linkedin_listing_fields(
+                        public_url,
+                        parser.anchor_parts_by_href.get(href, []),
                     )
-                results.append(result)
+                results.append(
+                    ExtractedJobUrl(url=public_url, platform=platform, host=parsed.netloc.lower(), **listing)
+                )
         source = self._guess_capture_source(source_candidates, results)
         return CaptureAnalysis(urls=results, source=source)
 
@@ -475,7 +479,7 @@ class CapturedPageImportService:
 
     def _linkedin_listing_fields(
         self, public_url: str, anchor_parts: list[str]
-    ) -> dict[str, str]:
+    ) -> ListingFields:  # ai: claude-opus-5-5 | 2026-12-12
         combined = " ".join(part.strip() for part in anchor_parts if part.strip())
         if not combined:
             return {}
@@ -534,7 +538,7 @@ class CapturedPageImportService:
         public_url: str,
         anchor_parts: list[str],
         company_context: str = "",
-    ) -> dict[str, str]:
+    ) -> ListingFields:  # ai: claude-opus-5-5 | 2026-12-12
         title = anchor_parts[0].strip() if anchor_parts else ""
         company = self._company_from_wellfound_title(title)
         if not company and company_context:

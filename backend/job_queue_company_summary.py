@@ -23,12 +23,13 @@ from collections import Counter
 from typing import Any
 
 from backend.contacts.contacts_service import build_company_map
+from backend.db import Repositories
 from backend.scoring.company_matching import normalize_company_name
 from backend.utils.stage_status_normalization import effective_application_status
 
 
 # ai: claude-opus-5-5 | 2026-10-24
-def attach_company_summaries(repos: dict[str, Any], user_id: int, jobs: list[dict[str, Any]]) -> None:
+def attach_company_summaries(repos: Repositories, user_id: int, jobs: list[dict[str, Any]]) -> None:
     """Add company_job_count, company_application_statuses and
     company_contacts to each job in *jobs*, in four queries for the whole page.
 

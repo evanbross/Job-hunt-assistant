@@ -42,6 +42,7 @@ from backend.email.email_parser import (  # ai: claude-fable-5 | 2026-07-17
 )
 from backend.scanning.career_site_scanner import (
     UNTITLED_JOB_TITLE,
+    CareerSiteJob,
     CareerSiteScanner,
     iter_job_postings_ld,
     split_linkedin_page_title,
@@ -85,7 +86,7 @@ class JobUpdater(Protocol):
         excluded_statuses: Collection[str],
     ) -> dict[str, Any] | None: ...
     # ai: claude-sonnet-5 | 2026-10-14
-    def get_all_ordered(self, user_id: int) -> list[dict[str, Any]]: ...
+    def get_duplicate_candidates(self, user_id: int) -> list[dict[str, Any]]: ...  # ai: claude-opus-5-5 | 2026-12-12 -- was get_all_ordered, no longer called
     def lock_for_duplicate_check(self, user_id: int) -> None: ...
 
 
@@ -130,7 +131,7 @@ def apply_linkedin_repair(
     user_id: int,
     jobs_repo: JobUpdater,
     existing_job: dict[str, Any],
-    fetched: dict[str, Any],
+    fetched: CareerSiteJob,  # ai: claude-opus-5-5 | 2026-12-12
 ) -> bool:
     """repair_linkedin_company's decision half, given an already-fetched job.
 
@@ -215,7 +216,7 @@ def plan_duplicate_recheck(
     still counts, and a closed req never matches.
     """
 
-    def match(known_jobs: list[dict[str, Any]]) -> tuple[str | None, str | None, int | None, dict[str, int] | None]:
+    def match(known_jobs: list[dict[str, Any]]) -> tuple[str | None, str | None, int | None, dict[str, float] | None]:  # ai: claude-opus-5-5 | 2026-12-12
         _status, source, hint, matched_id, scores = db_match_for_job(
             job_title=str(job.get("job_title") or ""),
             company=str(job.get("company") or ""),

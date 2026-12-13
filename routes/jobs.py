@@ -59,7 +59,12 @@ from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.ai_provider import AIProviderError
 from backend.app_mode import is_hosted
 from backend.celery_app import celery_app
-from backend.db import CaptureQueueOrigin, DuplicateJobUrlError, SightingChannel
+from backend.db import (
+    CaptureQueueOrigin,
+    DuplicateJobUrlError,
+    Repositories,
+    SightingChannel,
+)
 from backend.db.job_columns import JobColumns
 from backend.db.job_queue_query import (
     COMPANY_GROUP_CURSOR_LISTING,
@@ -138,6 +143,7 @@ from backend.scoring.skip_reasons import (
 )
 from backend.task_progress import TaskProgress, run_status
 from backend.tasks import queue_certainty_rejudge  # ai: claude-opus-5-5 | 2026-11-19
+from backend.utils.coercion import int_from_untyped
 from backend.utils.job_dates import found_date  # ai: claude-opus-5-5 | 2026-12-08
 from backend.utils.stage_status_normalization import (
     effective_application_status,
@@ -289,8 +295,8 @@ class SnoozeJobRequest(BaseModel):
         if value is None:
             return config.DEFAULT_SNOOZE_DAYS
         try:
-            return int(value)
-        except (TypeError, ValueError):
+            return int_from_untyped(value)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             return config.DEFAULT_SNOOZE_DAYS
 
     @field_validator("days")
@@ -582,7 +588,7 @@ def clear_unreachable_job(job_id: int) -> ResponseReturnValue:
 # 4111 showed stale jobs.job_queue_status "Applied" via GET /jobs/<id>, "Rejected" via
 # effective_application_status elsewhere) despite wanting the exact same
 # derived field. Mutates each job dict in place; also returns it for chaining.
-def _attach_stage_history(repos: dict, user_id: int, jobs: list[dict]) -> list[dict]:
+def _attach_stage_history(repos: Repositories, user_id: int, jobs: list[dict]) -> list[dict]:
     stages_by_job = repos["stages"].get_by_job_ids(user_id, [job["id"] for job in jobs])
     for job in jobs:
         job["stages"] = stages_by_job[job["id"]]
@@ -1568,7 +1574,7 @@ class WttjRepairState:
 WTTJ_REPAIR_TASK_KIND = "wttj_repair"
 
 
-def _non_terminal_jobs(user_id: int, repos: dict) -> list[dict]:
+def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[dict]:
     """All jobs whose current stage/status is not a terminal one (rejected, ghosted, etc.)."""
     jobs = repos["jobs"].get_all_ordered(user_id)
     terminal_keys = {
@@ -1592,7 +1598,7 @@ def _non_terminal_jobs(user_id: int, repos: dict) -> list[dict]:
 
 
 # ai: claude-fable-5 | 2026-07-17
-def _wttj_repair_candidates(user_id: int, repos: dict) -> list[dict]:
+def _wttj_repair_candidates(user_id: int, repos: Repositories) -> list[dict]:
     """All non-terminal WTTJ jobs.
 
     Every row is a candidate — not just sendgrid/tracking URLs — because the
@@ -1907,7 +1913,7 @@ _RESCAN_DECISIVE_TERMINAL_STATUSES = frozenset(
 
 
 # ai: claude-sonnet-5 | 2026-07-10
-def _rescan_import_candidates(user_id: int, repos: dict) -> list[dict]:
+def _rescan_import_candidates(user_id: int, repos: Repositories) -> list[dict]:
     """Jobs whose url isn't a real http(s) link and whose source email is known,
     excluding only jobs with a decisive terminal outcome unrelated to url recovery."""
     broken: list[dict] = []
@@ -2436,7 +2442,7 @@ def _compute_repair_patterns(
 
 def _record_repair_history(
     user_id: int,
-    repos: dict,
+    repos: Repositories,
     run_at: str,
     totals_by_source: dict[str, int],
     warning_counts: dict[tuple[str, str], int],

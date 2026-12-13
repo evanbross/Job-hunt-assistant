@@ -29,6 +29,8 @@ from typing import Any, Final
 import psycopg2
 from flask import has_request_context, request
 
+from backend.db import Repositories
+
 logger = logging.getLogger(__name__)
 
 # ai: claude-sonnet-5 | 2026-09-27
@@ -88,7 +90,7 @@ EVENTS: Final[frozenset[str]] = frozenset(
 
 
 def record_event(
-    repos: dict[str, Any], user_id: int, event_type: str, detail: dict[str, Any] | None = None
+    repos: Repositories, user_id: int, event_type: str, detail: dict[str, Any] | None = None
 ) -> None:
     """Record one audit_log row for user_id. Swallows its own errors (logged as a
     warning) -- the caller's own operation (a login, a token revoke) must complete

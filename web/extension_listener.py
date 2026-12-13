@@ -37,6 +37,7 @@ from backend.ai_provider import AIProviderError
 from backend.application_answer_suggestions import suggest_application_answers
 from backend.contacts.outreach_batches import (
     AdvanceOutcome,
+    OutreachOutcome,
     outreach_batch_outcome,
     stage_next_in_batch,
 )
@@ -179,7 +180,7 @@ def _claim_linkedin_outreach_draft(user_id: int, page_url: str) -> dict | None:
 # ai: claude-sonnet-5 | 2026-12-01
 # ai: claude-opus-5-5 | 2026-12-10 -- phase 2 can hand back None (next contact
 # deleted mid-step); loop so phase 1 resumes the claimed step past it.
-def advance_linkedin_outreach_batch(user_id: int, contact_id: int, outcome: str) -> dict[str, Any]:
+def advance_linkedin_outreach_batch(user_id: int, contact_id: int, outcome: OutreachOutcome) -> dict[str, Any]:  # ai: claude-opus-5-5 | 2026-12-12
     """Called when the extension reports that the user sent or cancelled the
     current batch contact's message. Two DB connections, same as
     build_outreach_draft's route: the AI personalization call (if the batch

@@ -62,12 +62,17 @@ from backend.active_tasks import ActiveRunTask
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.app_mode import is_hosted
 from backend.celery_app import celery_app
-from backend.db import DuplicateJobUrlError, SightingChannel
+from backend.db import (
+    DuplicateJobUrlError,
+    Repositories,
+    SightingChannel,
+)
 from backend.email import smtp_sender
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.email.notification_recipient import notification_recipient
 from backend.public_urls import public_base_url
 from backend.scanning.career_site_scanner import (
+    CareerSiteJob,
     CareerSiteScanner,
     is_job_board_url,
     validate_board_scan,
@@ -162,7 +167,7 @@ _JD_PREFETCH_MAX_WORKERS = 8
 
 def _safe_scan_single_job_url(
     scanner: CareerSiteScanner, url: str
-) -> dict[str, Any] | None:
+) -> CareerSiteJob | None:  # ai: claude-opus-5-5 | 2026-12-12
     """Fetch url's JD for the concurrent prefetch pool; None on failure.
 
     Mirrors the (ValueError, OSError) handling both call sites in this file
@@ -454,7 +459,7 @@ def run_import_task(
     # Fetch every URL flagged above concurrently instead of one at a time in
     # the main loop below — see _JD_PREFETCH_MAX_WORKERS. No DB connection is
     # held during this phase.
-    prefetched_jd: dict[str, dict | None] = {}
+    prefetched_jd: dict[str, CareerSiteJob | None] = {}  # ai: claude-opus-5-5 | 2026-12-12
     if urls_needing_fetch:
         _report_import_progress(
             self,
@@ -894,7 +899,7 @@ def _announce_import_batch_finished(sender: Any = None, args: tuple | None = Non
 # batch finishing after a newer capture had advanced the cursor wrote the older
 # offset back, and a stale empty capture reset it to 0 (review 2026-12-09 #4).
 def advance_linkedin_scan_offset(
-    user_id: int, source: dict | None, repos: dict, requested_url: str, capture_total: int
+    user_id: int, source: dict | None, repos: Repositories, requested_url: str, capture_total: int
 ) -> bool:
     """Advance a LinkedIn source's search-page cursor past one accepted capture.
     Called once per capture (routes/import_.py), not per import batch, in the
@@ -920,7 +925,7 @@ def advance_linkedin_scan_offset(
 # (missed in the 2026-08-21 multi-tenancy migration; was silently swallowed by the
 # except Exception below instead of crashing, so recapture timestamps stopped updating).
 def record_capture_source(
-    user_id: int, source: dict | None, repos: dict, body: dict
+    user_id: int, source: dict | None, repos: Repositories, body: dict
 ) -> None:
     if not source:
         return
@@ -1084,7 +1089,7 @@ def run_jd_health_check_task(
         }
 
         scanner = CareerSiteScanner()  # fresh per target so pop_failures() is unambiguous
-        job: dict[str, Any] | None = None
+        job: CareerSiteJob | None = None  # ai: claude-opus-5-5 | 2026-12-12
         is_board = is_job_board_url(url)  # ai: claude-opus-5-5 | 2026-11-06 -- also tells the email which kind
         try:
             if is_board:

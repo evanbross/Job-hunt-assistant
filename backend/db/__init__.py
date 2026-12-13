@@ -44,7 +44,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 import psycopg2
 
@@ -217,6 +217,7 @@ __all__ = [
     "IJdHealthCheckResultRepository",
     "IJdHealthCheckTargetRepository",
     "IJobRepository",
+    "Repositories",  # ai: claude-opus-5-5 | 2026-12-12
     "IJobStatusHistoryRepository",
     "IOutreachBatchRepository",
     "IOutreachTemplateRepository",
@@ -440,7 +441,62 @@ def migrate_database_with_retry(
 
 
 # ai: claude-sonnet-5 | 2026-07-25 — dropped the sqlite/postgres career_sites class branch, always Postgres now
-def open_repositories(dsn: str) -> dict[str, Any]:
+# ai: claude-opus-5-5 | 2026-12-12
+class Repositories(TypedDict):
+    """What open_repositories() returns: the same dict as before, with a type per key
+    so pyright can check what each repository returns at every repos["..."] call.
+    Typed so far: jobs (the JobRow pilot). Each other key is Any until its table gets
+    the same treatment; type it with its Protocol from interfaces.py then."""
+
+    conn: Any  # the pooled psycopg2 connection (get_connection)
+    jobs: IJobRepository
+    sources: Any
+    penalties: Any
+    feedback: Any
+    scanned_emails: Any
+    resume: Any
+    user_accounts: Any
+    application_profile: Any
+    application_answers: Any
+    audit_log: Any
+    task_failures: Any
+    stages: Any
+    settings: Any
+    system_settings: Any
+    career_sites: Any
+    career_scan_results: Any
+    career_scan_failures: Any
+    career_scan_digest_log: Any
+    career_rejection_rules: Any
+    email_subject_rules: Any
+    stage_statuses: Any
+    job_status_history: Any
+    browser_capture_queue: Any
+    import_repair_history: Any
+    contacts: Any
+    companies: Any
+    company_aliases: Any
+    title_rules: Any
+    interactions: Any
+    job_contacts: Any
+    leads: Any
+    lead_suggestions: Any
+    lead_follow_up_digest_log: Any
+    job_sightings: Any
+    contact_employment_history: Any
+    contact_emails: Any
+    outreach_batches: Any
+    outreach_templates: Any
+    extension_tokens: Any
+    registration_invites: Any
+    google_tokens: Any
+    candidate_profiles: Any
+    cover_letter_phrases: Any
+    jd_health_targets: Any
+    jd_health_results: Any
+
+
+def open_repositories(dsn: str) -> Repositories:
     """
     Open the configured database and return repository interfaces.
 

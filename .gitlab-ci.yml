@@ -96,6 +96,19 @@ ruff:
     - uv sync --frozen --only-group dev
     - uv run --frozen --no-sync ruff check .
 
+# ai: claude-opus-5-5 | 2026-12-12 -- type checking (pyrightconfig.json decides what).
+# Needs the full install, not just the dev group: pyright resolves every import.
+pyright:
+  extends: .python
+  stage: lint
+  rules:
+    - changes: *python_changes
+  script:
+    - git clone --quiet "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/EvanRoss/shared-infra.git" ../infra
+    - git -C ../infra checkout --quiet "$(cat ZT_COMMON_REVISION)"
+    - uv sync --frozen
+    - uv run --frozen --no-sync pyright
+
 frontend:
   stage: lint
   image: node:22-bookworm-slim

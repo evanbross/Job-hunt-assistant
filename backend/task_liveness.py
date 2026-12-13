@@ -32,7 +32,7 @@ import json
 import logging
 import threading
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import redis
 from celery import Task
@@ -74,7 +74,8 @@ class WorkerLiveness:
     def record_run(self, task_id: str, hostname: str) -> None:
         """Note that *hostname*'s current boot took *task_id*. A worker that hasn't
         written its heartbeat records no boot id, and its runs read as dead."""
-        boot_id = self._client.get(self._worker_key(hostname))
+        # ai: claude-opus-5-5 | 2026-12-12 -- redis-py types every reply as ResponseT (sync or awaitable); this sync client, decode_responses off, returns bytes
+        boot_id = cast(bytes | None, self._client.get(self._worker_key(hostname)))
         payload = json.dumps(
             {"hostname": hostname, "boot_id": boot_id.decode() if boot_id is not None else None}
         )
@@ -83,13 +84,13 @@ class WorkerLiveness:
     def run_is_alive(self, task_id: str) -> bool:
         """False when no worker recorded taking *task_id*, or the worker that did has
         since stopped or restarted."""
-        raw = self._client.get(self._run_key(task_id))
+        raw = cast(bytes | None, self._client.get(self._run_key(task_id)))  # ai: claude-opus-5-5 | 2026-12-12
         if raw is None:
             return False
         run = json.loads(raw)
         if run.get("boot_id") is None:
             return False
-        current = self._client.get(self._worker_key(str(run["hostname"])))
+        current = cast(bytes | None, self._client.get(self._worker_key(str(run["hostname"]))))  # ai: claude-opus-5-5 | 2026-12-12
         return current is not None and current.decode() == run["boot_id"]
 
 

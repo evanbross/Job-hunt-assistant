@@ -20,22 +20,21 @@ Emails must already be normalized (backend/security/account_email.py)."""
 
 from __future__ import annotations
 
-from typing import Any
-
+from backend.db import Repositories
 from backend.settings_service import get_setting_bool
 
 INVITE_ONLY_SETTING = "registration_invite_only"
 
 
-def invite_only(repos: dict[str, Any]) -> bool:
+def invite_only(repos: Repositories) -> bool:
     return get_setting_bool(INVITE_ONLY_SETTING, None, repos, True)
 
 
-def may_start_registration(email: str, repos: dict[str, Any]) -> bool:
+def may_start_registration(email: str, repos: Repositories) -> bool:
     return not invite_only(repos) or repos["registration_invites"].exists(email)
 
 
-def consume_invite(email: str, repos: dict[str, Any]) -> bool:
+def consume_invite(email: str, repos: Repositories) -> bool:
     """Use up *email*'s invite as its registration completes. True if the registration
     may complete: an invite was consumed, or the install isn't invite-only. The caller
     rolls back the registration otherwise."""

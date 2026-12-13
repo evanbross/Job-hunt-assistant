@@ -83,7 +83,7 @@ def db_match_for_job(
     dedup_checker: DuplicateChecker,
     exclude_id: int | None = None,
     dismissed_ids: Collection[int] | None = None,
-) -> tuple[str | None, str | None, str | None, int | None, dict[str, int] | None]:
+) -> tuple[str | None, str | None, str | None, int | None, dict[str, float] | None]:  # ai: claude-opus-5-5 | 2026-12-12 -- rapidfuzz scores are floats
     """Check known_jobs for an exact URL match or fuzzy title/company duplicate.
 
     Returns (tracked_status, source_key, duplicate_hint, matched_job_id, match_scores),
@@ -159,7 +159,7 @@ def db_match_for_job(
         f"(title match: {dup['title_score']}%, company match: {dup['company_score']}%)"
     )
     matched_id = matched.get("id")
-    match_scores: dict[str, int] = {
+    match_scores: dict[str, float] = {  # ai: claude-opus-5-5 | 2026-12-12
         "title_score": dup["title_score"],
         "company_score": dup["company_score"],
     }
@@ -173,7 +173,7 @@ def db_match_for_job(
 
 
 def is_near_certain_duplicate(
-    tracking_source: str | None, match_scores: dict[str, int] | None
+    tracking_source: str | None, match_scores: dict[str, float] | None  # ai: claude-opus-5-5 | 2026-12-12
 ) -> bool:
     """True when a duplicate match is confident enough to auto-skip without review.
 

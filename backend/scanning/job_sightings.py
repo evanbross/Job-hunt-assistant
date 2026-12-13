@@ -23,13 +23,18 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from backend.db import DuplicateJobUrlError, SightingChannel
+from backend.db import (
+    DuplicateJobUrlError,
+    Repositories,
+    SightingChannel,
+)
 from backend.db.job_columns import JobColumns
+from backend.email.email_parser import ParsedJob
 
 logger = logging.getLogger(__name__)
 
 
-def email_sighting_capture(parsed: dict[str, Any], sender: str, subject: str) -> dict[str, Any]:
+def email_sighting_capture(parsed: ParsedJob, sender: str, subject: str) -> dict[str, Any]:  # ai: claude-opus-5-5 | 2026-12-12
     """The sighting fields for one parsed job of a digest email (routes/scan.py,
     routes/emails.py), in the shape record_sighting_from_job_data reads."""
     return {
@@ -52,7 +57,7 @@ def extension_sighting_capture(url_row: dict[str, Any], capture_source_name: str
 
 
 def record_sighting_from_job_data(
-    repos: dict[str, Any],
+    repos: Repositories,
     user_id: int,
     job_id: int,
     job_data: dict[str, Any],
@@ -72,7 +77,7 @@ def record_sighting_from_job_data(
 
 
 def insert_or_record_sighting(
-    repos: dict[str, Any],
+    repos: Repositories,
     user_id: int,
     job_data: dict[str, Any],
     channel: SightingChannel,

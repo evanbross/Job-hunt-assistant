@@ -168,9 +168,11 @@ def import_linkedin_messages() -> ResponseReturnValue:
     if upload is None:
         return jsonify({"error": "Choose messages.csv or the export's .zip file"}), 400
     try:
-        form = MessagesImportForm(
-            active_within_days=request.form.get("active_within_days", _DEFAULT_ACTIVE_DAYS),
-            use_ai=parse_bool(request.form.get("use_ai"), default=True),
+        form = MessagesImportForm.model_validate(  # ai: claude-opus-5-5 | 2026-12-12 -- form fields are strings; validate, don't construct
+            {
+                "active_within_days": request.form.get("active_within_days", _DEFAULT_ACTIVE_DAYS),
+                "use_ai": parse_bool(request.form.get("use_ai"), default=True),
+            }
         )
     except ValidationError as exc:
         return invalid_request_response(exc)

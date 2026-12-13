@@ -28,7 +28,7 @@ import logging
 import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import redis
 
@@ -214,11 +214,13 @@ class RedisImportProgressStore:
         )
 
     def get(self, import_id: str) -> ImportProgressState | None:
-        raw = self._client.get(self._state_key(import_id))
+        # ai: claude-opus-5-5 | 2026-12-12 -- redis-py types every reply as ResponseT (sync or awaitable); this sync client, decode_responses off, returns bytes
+        raw = cast(bytes | None, self._client.get(self._state_key(import_id)))
         return ImportProgressState(**json.loads(raw)) if raw is not None else None
 
     def ids_for_user(self, user_id: int) -> list[str]:
-        return [self._decode(member) for member in self._client.zrevrange(self._user_key(user_id), 0, -1)]
+        members = cast(list[bytes], self._client.zrevrange(self._user_key(user_id), 0, -1))  # ai: claude-opus-5-5 | 2026-12-12
+        return [self._decode(member) for member in members]
 
     def delete(self, import_id: str) -> None:
         state = self.get(import_id)

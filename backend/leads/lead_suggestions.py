@@ -54,6 +54,7 @@ from backend.contacts.contact_identity import (
     linkedin_profile_slug,
 )
 from backend.contacts.title_suggestion_rules import classify_title_tier1
+from backend.db import Repositories
 from backend.db.repositories.lead_suggestions import merged_row
 from backend.email.gmail_client import GmailClient
 from backend.leads.gmail_recruiter_messages import CHANNEL as GMAIL_CHANNEL
@@ -206,7 +207,7 @@ def _message_fields(
 
 
 def _log_messages(
-    repos: dict[str, Any], user_id: int, messages: list[dict[str, Any]],
+    repos: Repositories, user_id: int, messages: list[dict[str, Any]],
     contact_id: int, job_id: int | None, now_iso: str, *, channel: str, source: str,
 ) -> int:
     """Log a conversation's messages on the contact (and lead); returns how many
@@ -222,7 +223,7 @@ def _log_messages(
 
 # ai: claude-opus-5-5 | 2026-11-11
 def import_conversations(
-    user_id: int, repos: dict[str, Any], scan: ExportScan, now_iso: str
+    user_id: int, repos: Repositories, scan: ExportScan, now_iso: str
 ) -> ImportOutcome:
     """Store one suggestion per person, with what Contacts says about them. A person
     already accepted gets any newer messages logged on their contact, so re-importing
@@ -255,7 +256,7 @@ def import_conversations(
 # ai: claude-sonnet-5 | 2026-12-04 -- source/channel are parameters, so this is
 # also import_recruiter_emails' storage step (recruiter lead tracking, phase 3).
 def _store_candidate(
-    user_id: int, repos: dict[str, Any], candidate: SuggestionCandidate, verdict: Verdict,
+    user_id: int, repos: Repositories, candidate: SuggestionCandidate, verdict: Verdict,
     contact: dict[str, Any] | None, now_iso: str, *, source: str, channel: str,
 ) -> tuple[dict[str, Any], int]:
     """Upsert one person's suggestion; for a person already accepted, also log any
@@ -318,13 +319,13 @@ def scan_gmail_recruiter_label(gmail: GmailClient, label_name: str, lookback_day
 
 
 # ai: claude-sonnet-5 | 2026-12-04
-def _contact_by_email(user_id: int, repos: dict[str, Any], address: str) -> dict[str, Any] | None:
+def _contact_by_email(user_id: int, repos: Repositories, address: str) -> dict[str, Any] | None:
     contact_id = repos["contact_emails"].find_contact_id(user_id, address)
     return repos["contacts"].get_by_id(user_id, contact_id) if contact_id is not None else None
 
 
 # ai: claude-sonnet-5 | 2026-12-04
-def import_recruiter_emails(user_id: int, repos: dict[str, Any], scan: LabelScan, now_iso: str) -> ImportOutcome:
+def import_recruiter_emails(user_id: int, repos: Repositories, scan: LabelScan, now_iso: str) -> ImportOutcome:
     """Store one suggestion per sender, matched to Contacts by email address
     instead of a LinkedIn profile (recruiter lead tracking, phase 3). Mirrors
     import_conversations' loop; only the match and the stored source/channel
@@ -350,7 +351,7 @@ def import_recruiter_emails(user_id: int, repos: dict[str, Any], scan: LabelScan
 
 
 # ai: claude-opus-5-5 | 2026-11-18
-def _fold_captured_rows(user_id: int, repos: dict[str, Any], candidate: SuggestionCandidate) -> None:
+def _fold_captured_rows(user_id: int, repos: Repositories, candidate: SuggestionCandidate) -> None:
     """Before an export candidate is stored: rows holding its conversations under
     another ref -- a capture, keyed by the person's member id -- fold into the
     export's ref, so the upsert merges into them instead of adding the person
@@ -384,7 +385,7 @@ class CaptureOutcome:
     messages_logged: int  # newly on an accepted person's timeline
 
 
-def _known_person(user_id: int, repos: dict[str, Any], candidate: SuggestionCandidate) -> SuggestionCandidate:
+def _known_person(user_id: int, repos: Repositories, candidate: SuggestionCandidate) -> SuggestionCandidate:
     """The capture under the ref, name and URL of the person's existing row: the
     one holding this conversation, else the only one with their name. Several rows
     holding the conversation are folded into one first."""
@@ -410,7 +411,7 @@ def _known_person(user_id: int, repos: dict[str, Any], candidate: SuggestionCand
 
 # ai: claude-opus-5-5 | 2026-11-18
 def capture_conversation(
-    user_id: int, repos: dict[str, Any], capture: CapturedConversation, now_iso: str
+    user_id: int, repos: Repositories, capture: CapturedConversation, now_iso: str
 ) -> CaptureOutcome:
     """Store one conversation captured from LinkedIn as the person's suggestion
     (joining their existing one when known). Capturing says "this is a recruiter",
@@ -556,7 +557,7 @@ class AcceptChoice:
 
 
 def _contact_for(
-    user_id: int, repos: dict[str, Any], suggestion: dict[str, Any], choice: AcceptChoice, now_iso: str
+    user_id: int, repos: Repositories, suggestion: dict[str, Any], choice: AcceptChoice, now_iso: str
 ) -> int:
     """The matched contact if it still exists, else a new hand-added one (which
     comes back as an existing contact when the person is already there)."""
@@ -578,7 +579,7 @@ def _contact_for(
     return contact_id
 
 
-def _attach_to_existing_lead(user_id: int, repos: dict[str, Any], job_id: int, contact_id: int, now_iso: str) -> None:
+def _attach_to_existing_lead(user_id: int, repos: Repositories, job_id: int, contact_id: int, now_iso: str) -> None:
     if repos["leads"].get_lead(user_id, job_id) is None:
         raise LeadNotFoundError(job_id)
     people = repos["job_contacts"].list_for_job(user_id, job_id)
@@ -592,7 +593,7 @@ def _attach_to_existing_lead(user_id: int, repos: dict[str, Any], job_id: int, c
 
 # ai: claude-opus-5-5 | 2026-11-11
 def accept_suggestion(
-    user_id: int, repos: dict[str, Any], suggestion_id: int, choice: AcceptChoice, now_iso: str
+    user_id: int, repos: Repositories, suggestion_id: int, choice: AcceptChoice, now_iso: str
 ) -> dict[str, Any]:
     """Accept a suggestion: the sender becomes (or is matched to) a contact marked
     as a recruiter, the conversation is logged on their timeline, and -- if chosen

@@ -42,8 +42,15 @@ from flask.typing import ResponseReturnValue
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from backend.celery_app import celery_app
-from backend.db import CAPTURE_QUEUE_ORIGIN_LABELS
-from backend.scanning.captured_page_import_service import CapturedPageImportService
+from backend.db import (
+    CAPTURE_QUEUE_ORIGIN_LABELS,
+    Repositories,
+)
+from backend.scanning.captured_page_import_service import (
+    CapturedPageImportService,
+    CapturedSourceGuess,
+    ExtractedJobUrl,
+)
 from backend.scanning.import_dump import dump_import_capture
 from backend.scanning.import_progress import (
     ImportProgressState,
@@ -65,6 +72,7 @@ from backend.tasks import (
     run_import_task,
 )
 from backend.user_events import UserEventTopic, get_user_events
+from backend.utils.coercion import int_from_untyped
 from backend.utils.url_safety import UnsafeUrlError
 from backend.utils.utils import (
     current_user_id,
@@ -112,7 +120,7 @@ def _set_import_progress(import_id: str, state: ImportProgressState) -> None:
 # calls (missed in the 2026-08-21 multi-tenancy migration, caused a TypeError on
 # every browser-extension import capture).
 def _capture_source_suggestions(
-    repos: dict[str, object], user_id: int, query: str
+    repos: Repositories, user_id: int, query: str
 ) -> list[dict]:
     career_sites_repo = repos["career_sites"]
     matches = career_sites_repo.find_matches(user_id, query)
@@ -149,7 +157,7 @@ def _capture_source_suggestions(
 
 
 # ai: gpt-5 | 2026-10-04
-def _import_batches(extracted: list[dict]) -> list[list[dict]]:
+def _import_batches(extracted: list[ExtractedJobUrl]) -> list[list[ExtractedJobUrl]]:  # ai: claude-opus-5-5 | 2026-12-12
     """Split one captured page into worker-sized units while preserving order."""
     return [
         extracted[index : index + _IMPORT_BATCH_SIZE]
@@ -294,8 +302,8 @@ def _record_empty_capture(user_id: int, body: dict) -> None:
     if source_id in {None, ""}:
         return
     try:
-        parsed_source_id = int(source_id)
-    except (TypeError, ValueError):
+        parsed_source_id = int_from_untyped(source_id)  # ai: claude-opus-5-5 | 2026-12-12
+    except ValueError:
         logger.warning("Ignoring non-integer capture_source_id %r", source_id)
         return
     with get_repos(user_id) as repos:
@@ -315,8 +323,8 @@ def _requested_page_url(body: dict) -> str:
 # calls (missed in the 2026-08-21 multi-tenancy migration, caused a TypeError on
 # every browser-extension import capture).
 def _resolve_capture_source(
-    repos: dict[str, object], user_id: int, body: dict, guessed_source: dict | None
-) -> tuple[dict | None, dict | None]:
+    repos: Repositories, user_id: int, body: dict, guessed_source: CapturedSourceGuess | None
+) -> tuple[dict | None, tuple[dict[str, Any], int] | None]:  # ai: claude-opus-5-5 | 2026-12-12 -- the error half is (body, status)
     career_sites_repo = repos["career_sites"]
     interval_days = parse_positive_int(
         body.get("recapture_interval_days"),
@@ -327,8 +335,8 @@ def _resolve_capture_source(
     source_id = body.get("capture_source_id")
     if source_id not in {None, ""}:
         try:
-            parsed_source_id = int(source_id)
-        except (TypeError, ValueError):
+            parsed_source_id = int_from_untyped(source_id)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             return None, ({"error": "capture_source_id must be an integer"}, 400)
         source = career_sites_repo.get_by_id(user_id, parsed_source_id)
         if not source:

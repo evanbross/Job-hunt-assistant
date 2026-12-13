@@ -1,4 +1,11 @@
 {
+  "include": [
+    "backend",
+    "routes",
+    "web",
+    "app.py",
+    "config.py"
+  ],
   "pythonVersion": "3.13",
   "typeCheckingMode": "basic",
   "reportUndefinedVariable": "error",

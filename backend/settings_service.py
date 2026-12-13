@@ -33,10 +33,10 @@ scope + encryption are applied consistently in one place."""
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
 
 import config
 from backend.crypto import decrypt_secret, encrypt_secret
+from backend.db import Repositories
 from backend.settings_registry import SETTINGS, SettingSpec
 
 
@@ -56,7 +56,7 @@ def _resolve_configured(spec: SettingSpec, raw: str | None) -> bool:
     return bool(raw) or bool(spec.default)
 
 
-def get_setting(key: str, user_id: int | None, repos: dict[str, Any]) -> str:
+def get_setting(key: str, user_id: int | None, repos: Repositories) -> str:
     """Return the current value of *key*, decrypting it if the registry marks
     it secret. *user_id* is required for user-scoped keys and ignored for
     system-scoped ones.
@@ -79,7 +79,7 @@ def get_setting(key: str, user_id: int | None, repos: dict[str, Any]) -> str:
     return _resolve_value(spec, raw)  # ai: claude-opus-5-5 | 2026-10-23
 
 
-def set_setting(key: str, value: str, user_id: int | None, repos: dict[str, Any]) -> None:
+def set_setting(key: str, value: str, user_id: int | None, repos: Repositories) -> None:
     """Persist *value* for *key*, encrypting it first if the registry marks
     it secret."""
     spec = SETTINGS[key]
@@ -92,7 +92,7 @@ def set_setting(key: str, value: str, user_id: int | None, repos: dict[str, Any]
         repos["system_settings"].set(key, stored)
 
 
-def is_setting_configured(key: str, user_id: int | None, repos: dict[str, Any]) -> bool:
+def is_setting_configured(key: str, user_id: int | None, repos: Repositories) -> bool:
     """Whether *key* has a usable value. Used by the UI to show "configured"
     without ever returning the secret itself.
 
@@ -116,14 +116,14 @@ def is_setting_configured(key: str, user_id: int | None, repos: dict[str, Any]) 
 # centralize the read-time coercion instead of re-implementing it at every
 # call site that reads a typed setting.
 def get_setting_bool(
-    key: str, user_id: int | None, repos: dict[str, Any], default: bool
+    key: str, user_id: int | None, repos: Repositories, default: bool
 ) -> bool:
     """get_setting(), coerced to bool via config.config_bool()."""
     return config.config_bool(get_setting(key, user_id, repos), default)
 
 
 def get_setting_int(
-    key: str, user_id: int | None, repos: dict[str, Any], default: int
+    key: str, user_id: int | None, repos: Repositories, default: int
 ) -> int:
     """get_setting(), coerced to int via config.config_int()."""
     return config.config_int(get_setting(key, user_id, repos), default)
@@ -156,7 +156,7 @@ class SettingsSnapshot:
 
 
 def load_settings(
-    keys: Iterable[str], user_id: int | None, repos: dict[str, Any]
+    keys: Iterable[str], user_id: int | None, repos: Repositories
 ) -> SettingsSnapshot:
     """Read every key in *keys* (any mix of scopes) in at most one query per
     scope. Same scope rules as get_setting(): an unknown key raises KeyError,

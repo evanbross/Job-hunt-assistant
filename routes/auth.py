@@ -37,6 +37,7 @@ from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, redirect, request
 from flask.typing import ResponseReturnValue
+from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 
 import config
@@ -193,6 +194,9 @@ def auth_google_start() -> ResponseReturnValue:
         code_challenge_method="S256",
         state=state,
     )
+    # ai: claude-opus-5-5 | 2026-12-12 -- authorization_url() generates the PKCE verifier; fail loudly if it didn't
+    if flow.code_verifier is None:
+        raise RuntimeError("The Google OAuth flow produced no PKCE code verifier")
     # ai: claude-opus-5-5 | 2026-11-06
     get_pending_auths().put(
         state,
@@ -239,8 +243,12 @@ def auth_google_callback() -> ResponseReturnValue:
     flow = _build_flow(client_config)
     flow.code_verifier = pending.verifier
     flow.fetch_token(code=code)  # network call: no DB connection is open here
+    credentials = flow.credentials
+    # ai: claude-opus-5-5 | 2026-12-12 -- an installed/web-app flow always yields user Credentials
+    if not isinstance(credentials, Credentials):
+        raise RuntimeError(f"Unexpected Google credentials type: {type(credentials).__name__}")
     with get_repos() as repos:
-        GoogleTokenStore(repos["google_tokens"]).save(flow_owner_id, flow.credentials)
+        GoogleTokenStore(repos["google_tokens"]).save(flow_owner_id, credentials)
         record_event(repos, flow_owner_id, GOOGLE_CONNECTED)
         repos["conn"].commit()
 

@@ -39,13 +39,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 import config
 from backend.ai_provider import AIProviderError
-from backend.db import open_repositories
+from backend.db import Repositories, open_repositories
 from backend.db.job_queue_query import QUEUE_STATUSES, TRIAGE_STATUSES
 from backend.db.row_level_security import (
     SessionIdentity,
     set_current_user,
     set_current_user_if_active,
 )
+from backend.utils.coercion import int_from_untyped
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ class AccountUnavailableError(RuntimeError):
 
 
 @contextmanager
-def get_repos(user_id: int | None = None) -> Generator[dict, None, None]:
+def get_repos(user_id: int | None = None) -> Generator[Repositories, None, None]:  # ai: claude-opus-5-5 | 2026-12-12
     """Open a DB connection and yield repos; always closes the connection on exit.
 
     Also sets the Postgres row-level-security identity (backend/db/row_level_security.py)
@@ -158,7 +159,7 @@ def get_repos(user_id: int | None = None) -> Generator[dict, None, None]:
     # checks the session's session_version too
     def establish_identity() -> SessionIdentity:
         with conn.outside_transaction():  # ai: claude-opus-5-5 | 2026-10-23
-            if from_session:
+            if from_session and effective_user_id is not None:  # ai: claude-opus-5-5 | 2026-12-12 -- narrows for the type checker; from_session implies it
                 return set_current_user_if_active(
                     conn.cursor(), effective_user_id, session.get("session_version")
                 )
@@ -223,7 +224,7 @@ class CandidateProfileMissingError(RuntimeError):
 
 
 # ai: claude-sonnet-5 | 2026-09-26
-def get_candidate_profile(user_id: int, repos: dict) -> str:
+def get_candidate_profile(user_id: int, repos: Repositories) -> str:
     """The user's own candidate profile text. Replaces the old file-path
     resolver: the profile is per-user data in the database, so there is no
     shared default that one account's prompts could accidentally read from
@@ -258,8 +259,8 @@ def parse_positive_int(value: object, *, default: int, field_name: str) -> int:
     if value is None or value == "":
         return default
     try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
+        parsed = int_from_untyped(value)  # ai: claude-opus-5-5 | 2026-12-12
+    except ValueError as exc:
         raise ValueError(f"{field_name} must be a positive integer") from exc
     if parsed < 1:
         raise ValueError(f"{field_name} must be a positive integer")
@@ -360,7 +361,7 @@ def invalid_request_response(exc: ValidationError) -> ResponseReturnValue:
 
 
 # ai: claude-opus-5-5 | 2026-12-10
-def unknown_stage_status_response(status: str, repos: dict) -> ResponseReturnValue | None:
+def unknown_stage_status_response(status: str, repos: Repositories) -> ResponseReturnValue | None:
     """A 400 naming the valid keys if *status* (already normalized with
     normalize_stage_status) isn't a row in application_stage_statuses, else
     None. That table is the only list of valid stage statuses; every route that

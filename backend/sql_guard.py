@@ -73,7 +73,7 @@ ALLOWED_COLUMNS: frozenset[str] = frozenset(
 # Node types indicating a write/DDL/administrative statement -- checked
 # anywhere in the tree as defense beyond the single-statement and
 # root-must-be-Select checks below (e.g. a write hidden in a subquery).
-_FORBIDDEN_NODE_TYPES: tuple[type[exp.Expression], ...] = (
+_FORBIDDEN_NODE_TYPES: tuple[type[exp.Expr], ...] = (  # ai: claude-opus-5-5 | 2026-12-12 -- Expr is sqlglot's base node class
     exp.Insert,
     exp.Update,
     exp.Delete,

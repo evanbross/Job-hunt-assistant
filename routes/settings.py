@@ -60,6 +60,7 @@ from backend.candidate_profile_service import (
     announce_candidate_profile_changed,
     save_candidate_profile,
 )
+from backend.db import Repositories
 from backend.ollama_endpoint import check_ollama_connection, validate_ollama_base_url
 from backend.resume.resume_file_service import (
     MAX_RESUME_BYTES,
@@ -82,6 +83,7 @@ from backend.settings_service import (
     load_settings,
     set_setting,
 )
+from backend.utils.coercion import int_from_untyped
 from backend.utils.url_safety import UnsafeUrlError
 from backend.utils.utils import current_user_id, get_repos, invalid_request_response
 
@@ -243,8 +245,8 @@ class ConfigUpdate(BaseModel):
     @classmethod
     def _coerce_lookback_days(cls, value: object) -> object:
         try:
-            return int(value or 0)
-        except (TypeError, ValueError):
+            return int_from_untyped(value or 0)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             raise ValueError("email_lookback_days must be a number") from None
 
     @field_validator("email_lookback_days")
@@ -318,8 +320,8 @@ class ConfigUpdate(BaseModel):
     @classmethod
     def _coerce_frequency_days(cls, value: object) -> object:
         try:
-            return int(value or 0)
-        except (TypeError, ValueError):
+            return int_from_untyped(value or 0)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             raise ValueError("jd_health_check_frequency_days must be a number") from None
 
     @field_validator("jd_health_check_frequency_days")
@@ -523,7 +525,7 @@ def test_ollama_connection() -> ResponseReturnValue:
 # not a per-route check, so there's exactly one place that enforces it.
 
 
-def _read_system_settings(repos: dict) -> dict[str, object]:
+def _read_system_settings(repos: Repositories) -> dict[str, object]:
     keys = available_system_setting_keys()  # ai: claude-opus-5-5 | 2026-11-06 -- not desktop-only ones when hosted
     settings = load_settings(keys, None, repos)  # ai: claude-opus-5-5 | 2026-10-23 — one query, not one per key
     result: dict[str, object] = {}
@@ -609,8 +611,8 @@ class PenaltyCreate(BaseModel):
         if value is None:
             return None
         try:
-            return int(value)
-        except (TypeError, ValueError):
+            return int_from_untyped(value)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             raise ValueError("penalty_points must be a number") from None
 
     @model_validator(mode="after")
@@ -647,8 +649,8 @@ class PenaltyUpdate(BaseModel):
         if value is None:
             return None
         try:
-            return int(value)
-        except (TypeError, ValueError):
+            return int_from_untyped(value)  # ai: claude-opus-5-5 | 2026-12-12
+        except ValueError:
             raise ValueError("penalty_points must be a number") from None
 
     @field_validator("scope", mode="before")

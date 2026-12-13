@@ -24,6 +24,7 @@ from typing import Any
 
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.contacts.contact_identity import linkedin_profile_slug
+from backend.db import Repositories
 
 # A staged draft older than this is treated as abandoned, so it's never pasted
 # into a profile the user happens to open much later.
@@ -77,7 +78,7 @@ class ClaimedDraft:
 # ai: claude-opus-5-5 | 2026-10-14
 # ai: claude-sonnet-5 | 2026-12-01 -- batch flag added
 def claim_draft_for_page(
-    user_id: int, page_url: str, repos: dict[str, Any], now: datetime
+    user_id: int, page_url: str, repos: Repositories, now: datetime
 ) -> ClaimedDraft | None:
     """Hand the user's staged draft to the extension if page_url is that
     contact's LinkedIn profile, unstaging it so it's pasted only once. Any
@@ -109,7 +110,7 @@ def claim_draft_for_page(
 
 # ai: claude-sonnet-5 | 2026-12-01
 def log_outreach_and_clear_draft(
-    user_id: int, contact_id: int, channel: str, sent_at: str, repos: dict[str, Any], now_iso: str
+    user_id: int, contact_id: int, channel: str, sent_at: str, repos: Repositories, now_iso: str
 ) -> dict[str, Any] | None:
     """Logs one outbound message and un-stages that contact's draft, in the
     caller's transaction. Returns None (and changes nothing) if the contact

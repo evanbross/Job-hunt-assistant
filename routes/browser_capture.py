@@ -33,6 +33,7 @@ import logging
 from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request
+from flask.typing import ResponseReturnValue
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from backend.db import BROWSER_QUEUE_MAX_RETRIES, CaptureQueueOrigin
@@ -86,7 +87,7 @@ class EnqueueUrlRequest(BaseModel):
 
 
 @browser_capture_bp.route("/browser-capture-queue", methods=["POST"])
-def enqueue_url() -> tuple:
+def enqueue_url() -> ResponseReturnValue:  # ai: claude-opus-5-5 | 2026-12-12
     try:
         body = EnqueueUrlRequest.model_validate(request.get_json(silent=True) or {})
     except ValidationError as exc:

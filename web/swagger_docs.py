@@ -29,10 +29,11 @@ from pydantic import BaseModel
 
 # Flasgger still reaches for flask.Markup and flask.json.JSONEncoder, both removed in
 # Flask 3; these shims have to exist before flasgger is imported below.
+# ai: claude-opus-5-5 | 2026-12-12 -- setattr: these attributes are absent from Flask 3's types on purpose
 if not hasattr(flask, "Markup"):
-    flask.Markup = Markup
+    setattr(flask, "Markup", Markup)
 if not hasattr(flask_json, "JSONEncoder"):
-    flask_json.JSONEncoder = json.JSONEncoder
+    setattr(flask_json, "JSONEncoder", json.JSONEncoder)
 
 from flasgger import Swagger  # noqa: E402 -- must follow the shims above
 
@@ -181,7 +182,7 @@ def build_swagger_template(flask_app: Flask) -> dict[str, object]:
         view_func = flask_app.view_functions.get(url_rule.endpoint)
         swagger_path, path_parameters = _swagger_path_for_rule(url_rule.rule)
         path_item = paths.setdefault(swagger_path, {})
-        for method in sorted(url_rule.methods - _SWAGGER_EXCLUDED_METHODS):
+        for method in sorted((url_rule.methods or set()) - _SWAGGER_EXCLUDED_METHODS):  # ai: claude-opus-5-5 | 2026-12-12
             path_item[method.lower()] = _swagger_operation_for_rule(
                 endpoint=url_rule.endpoint,
                 method=method,

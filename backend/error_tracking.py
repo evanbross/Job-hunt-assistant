@@ -36,12 +36,13 @@ import logging
 import os
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import sentry_sdk
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.flask import FlaskIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.types import Event, Hint
 
 from backend.app_mode import is_hosted
 
@@ -121,6 +122,13 @@ def scrub_event(event: dict[str, Any], _hint: Mapping[str, Any] | None = None) -
     return event
 
 
+# ai: claude-opus-5-5 | 2026-12-12
+def _before_send(event: Event, hint: Hint) -> Event:
+    """scrub_event, typed as the SDK's before_send: an Event is a TypedDict over the
+    plain dict scrub_event works on."""
+    return cast(Event, scrub_event(cast(dict[str, Any], event), hint))
+
+
 def scrub_breadcrumb(crumb: dict[str, Any], _hint: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """before_breadcrumb: the same redaction, applied as each breadcrumb is recorded."""
     return _scrub_breadcrumb_fields(crumb)
@@ -156,7 +164,7 @@ def init_error_tracking(component: str, environ: Mapping[str, str] | None = None
             "queues": False,
             "stack_frame_variables": False,
         },
-        before_send=scrub_event,
+        before_send=_before_send,  # ai: claude-opus-5-5 | 2026-12-12
         before_breadcrumb=scrub_breadcrumb,
         traces_sample_rate=0.0,  # errors only: no performance tracing
         integrations=[

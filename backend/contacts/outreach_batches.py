@@ -44,6 +44,7 @@ from backend.contacts.outreach_drafts import (
     log_outreach_and_clear_draft,
     render_outreach_template,
 )
+from backend.db import Repositories
 from backend.db.repositories.outreach_batches import DuplicateOutreachBatchError
 from backend.utils.utils import CandidateProfileMissingError, get_candidate_profile
 
@@ -100,7 +101,7 @@ def start_batch(
     ordered_contact_ids: list[int],
     template_id: int,
     use_ai: bool,
-    repos: dict[str, Any],
+    repos: Repositories,
     now: datetime,
 ) -> BatchStarted:
     """ordered_contact_ids[0] must already be staged by the caller (the same
@@ -120,12 +121,16 @@ def start_batch(
     return BatchStarted(total_count=len(ordered_contact_ids))
 
 
+# ai: claude-opus-5-5 | 2026-12-12 -- the one definition the listener's request model and callback use too
+OutreachOutcome = Literal["sent", "cancelled"]
+
+
 # ai: claude-opus-5-5 | 2026-12-10 -- claims the step before logging; resumes a claimed step
 def outreach_batch_outcome(
     user_id: int,
     finished_contact_id: int,
-    outcome: Literal["sent", "cancelled"],
-    repos: dict[str, Any],
+    outcome: OutreachOutcome,  # ai: claude-opus-5-5 | 2026-12-12
+    repos: Repositories,
     now: datetime,
 ) -> NextBatchStep:
     """Phase 1 (one DB connection, no AI call): claims the outcome for
@@ -184,7 +189,7 @@ def stage_next_in_batch(
     finished_contact_id: int,
     step: NextBatchStep,
     draft: str,
-    repos: dict[str, Any],
+    repos: Repositories,
     now: datetime,
 ) -> AdvanceOutcome | None:
     """Phase 2 (a fresh DB connection, after any AI personalization): moves
@@ -221,5 +226,5 @@ def stage_next_in_batch(
     )
 
 
-def stop_batch(user_id: int, repos: dict[str, Any], now: datetime) -> bool:
+def stop_batch(user_id: int, repos: Repositories, now: datetime) -> bool:
     return repos["outreach_batches"].truncate_remaining_or_delete(user_id, now.isoformat(timespec="seconds"))

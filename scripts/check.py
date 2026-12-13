@@ -75,6 +75,8 @@ CHECKS: tuple[Check, ...] = (
             ("uv", "run", "--frozen", "--no-sync", "ruff", "check", "."),
         ),
     ),
+    # ai: claude-opus-5-5 | 2026-12-12 -- about a minute; before the frontend and pytest
+    Check("pyright", REPO_ROOT, (("uv", "run", "--frozen", "--no-sync", "pyright"),)),
     Check(
         "frontend",
         REPO_ROOT / "frontend",

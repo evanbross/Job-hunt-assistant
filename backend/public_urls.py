@@ -27,11 +27,11 @@ redirect URI registered with Google."""
 from __future__ import annotations
 
 import ipaddress
-from typing import Any
 from urllib.parse import urlsplit
 
 import config
 from backend.app_mode import is_hosted
+from backend.db import Repositories
 from backend.settings_service import get_setting
 
 # deploy/Caddyfile serves the extension listener on this subdomain of APP_DOMAIN
@@ -92,7 +92,7 @@ def check_hosted_public_config(*, serves_frontend: bool) -> None:
         )
 
 
-def public_base_url(repos: dict[str, Any]) -> str:
+def public_base_url(repos: Repositories) -> str:
     """The base URL to build links to this app with (no trailing slash)."""
     if is_hosted():
         return validated_hosted_base_url(config.APP_BASE_URL)

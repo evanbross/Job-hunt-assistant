@@ -57,6 +57,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
 from backend.app_mode import app_mode
+from backend.db import Repositories
 from backend.db.repositories.user_accounts import (
     DEFAULT_ADMIN_EMAIL,
 )
@@ -235,7 +236,7 @@ def _start_session(account: dict) -> None:
 
 
 # ai: claude-sonnet-5 | 2026-08-27
-def _maybe_clear_setup_gate(account: dict, repos: dict) -> None:
+def _maybe_clear_setup_gate(account: dict, repos: Repositories) -> None:
     """Clear must_complete_setup once BOTH a real email and a real password
     are set on the seeded default-admin account (see DEFAULT_ADMIN_EMAIL's
     docstring in backend/db/repositories/user_accounts.py) -- order-independent:
@@ -479,7 +480,7 @@ def login() -> ResponseReturnValue:
         and account["password_hash"] is not None
         and check_password_hash(account["password_hash"], body.password)
     )
-    if not valid:
+    if account is None or not valid:  # ai: claude-opus-5-5 | 2026-12-12 -- valid implies an account; says so to the type checker
         limiter.record_all([ip_check, account_check, pair_check])
         logger.warning("Failed login attempt from %s", ip)
         if account is not None:  # nothing to attach the event to for an unknown email

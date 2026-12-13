@@ -56,6 +56,7 @@ from backend.candidate_profile_service import (
     announce_candidate_profile_changed,
     save_candidate_profile,
 )
+from backend.db import Repositories
 from backend.email.google_token_store import GoogleTokenStore
 from backend.ollama_endpoint import check_ollama_connection
 from backend.settings_service import get_setting, is_setting_configured, set_setting
@@ -133,7 +134,7 @@ def setup_status() -> Any:
 def _check_ai_provider_done(
     provider: str,
     user_id: int,
-    repos: dict[str, Any],
+    repos: Repositories,
 ) -> bool:
     if provider == "anthropic":
         return is_setting_configured("anthropic_api_key", user_id, repos)

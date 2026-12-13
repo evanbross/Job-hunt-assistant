@@ -179,7 +179,7 @@ class DuplicateMatch(TypedDict):
     sheet_company: str
     sheet_title: str
     company_score: int
-    title_score: int
+    title_score: float  # ai: claude-opus-5-5 | 2026-12-12 -- rapidfuzz scores are floats
     # ai: claude-opus-5-5 | 2026-10-29 -- the matched sheet_jobs row itself, so
     # callers needn't re-find it by company+title, which can land on a
     # different same-titled row (several CVS openings share a title).
@@ -462,7 +462,7 @@ def _match_row(own: _TitleFeatures, company: str, row: dict) -> DuplicateMatch |
     if c_score is None:
         return None
     norm_sheet_title = _normalize(sheet_title_raw)
-    t_score: int = fuzz.token_set_ratio(own.normalized, norm_sheet_title)
+    t_score: float = fuzz.token_set_ratio(own.normalized, norm_sheet_title)  # ai: claude-opus-5-5 | 2026-12-12
     if t_score < _TITLE_THRESHOLD:
         return None
     # A FLEX-prefixed title and its unprefixed namesake are

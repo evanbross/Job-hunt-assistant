@@ -59,6 +59,7 @@ dev = [
     # § Dependency Tracking).
     "black>=26.10.1",
     "celery-types>=0.26.0",
+    "pyright[nodejs]>=1.1.414",
 ]
 [tool.uv.sources]
 zt-common = { path = "../infra/zt-common", editable = true }

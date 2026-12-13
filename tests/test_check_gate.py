@@ -75,16 +75,17 @@ def test_matches_any_follows_gitlab_changes_globs(
     assert gate_module.matches_any(path, [pattern]) is expected
 
 
+# ai: claude-opus-5-5 | 2026-12-12 -- pyright runs wherever ruff does
 @pytest.mark.parametrize(
     ("changed", "expected_jobs"),
     [
         ({"browser-extension/content.js"}, ["extension"]),
         ({"frontend/src/App.jsx"}, ["frontend"]),
-        ({"backend/user_events.py"}, ["ruff", "pytest"]),
-        ({"shared/skip_reasons.json"}, ["ruff", "frontend", "pytest"]),
+        ({"backend/user_events.py"}, ["ruff", "pyright", "pytest"]),
+        ({"shared/skip_reasons.json"}, ["ruff", "pyright", "frontend", "pytest"]),
         ({"docs/code-review-2026-11-02-triage.md"}, []),
-        ({".gitlab-ci.yml"}, ["ruff", "frontend", "extension", "pytest"]),
-        (None, ["ruff", "frontend", "extension", "pytest"]),
+        ({".gitlab-ci.yml"}, ["ruff", "pyright", "frontend", "extension", "pytest"]),
+        (None, ["ruff", "pyright", "frontend", "extension", "pytest"]),
     ],
 )
 def test_selected_checks_follow_the_ci_rules(
