@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Any, Mapping
+from typing import Mapping
+
+from backend.rows.contacts import OutreachContact
 
 COMPANY_WEIGHT = 0.35
 ROLE_WEIGHT = 0.30
@@ -43,7 +45,7 @@ _LEADERSHIP_TERMS = (
 
 # ai: gpt-5 | 2026-10-02
 def score_contact(
-    contact: Mapping[str, Any],
+    contact: OutreachContact,
     company_relevance: Mapping[str, float],
     *,
     as_of: date | None = None,
@@ -61,18 +63,18 @@ def score_contact(
 
 
 # ai: gpt-5 | 2026-10-02
-def _company_score(contact: Mapping[str, Any], relevance: Mapping[str, float]) -> float:
-    company = str(contact.get("company_normalized") or "")
+def _company_score(contact: OutreachContact, relevance: Mapping[str, float]) -> float:
+    company = contact.company_normalized  # ai: claude-sonnet-5-5 | 2026-12-14
     return float(relevance.get(company, 0.0)) if company else 0.0
 
 
 # ai: gpt-5 | 2026-10-02
-def _role_score(contact: Mapping[str, Any]) -> float:
-    recruiter_type = contact.get("recruiter_type")
-    if recruiter_type in _RECRUITER_SCORES:
-        return _RECRUITER_SCORES[str(recruiter_type)]
+def _role_score(contact: OutreachContact) -> float:
+    recruiter_type = contact.recruiter_type  # ai: claude-sonnet-5-5 | 2026-12-14
+    if recruiter_type is not None and recruiter_type in _RECRUITER_SCORES:
+        return _RECRUITER_SCORES[recruiter_type]
 
-    title = str(contact.get("normalized_title") or "").strip().lower()
+    title = contact.normalized_title.strip().lower()  # ai: claude-sonnet-5-5 | 2026-12-14
     if any(phrase in title for phrase in _HIRING_MANAGER_PHRASES):
         return 9.0
     if any(term in title for term in _LEADERSHIP_TERMS):
@@ -83,13 +85,13 @@ def _role_score(contact: Mapping[str, Any]) -> float:
 
 
 # ai: gpt-5 | 2026-10-02
-def _relationship_score(contact: Mapping[str, Any], as_of: date) -> float:
+def _relationship_score(contact: OutreachContact, as_of: date) -> float:
     # ai: claude-opus-5-5 | 2026-10-14 -- was contact["emails"] (renamed with contact_outreach)
-    outreach = contact.get("outreach") or []
+    outreach = contact.outreach  # ai: claude-sonnet-5-5 | 2026-12-14
     if outreach:
         return 10.0 if any(entry.get("response_received_at") for entry in outreach) else 5.0
 
-    connected_on = _parse_date(contact.get("connected_on"))
+    connected_on = _parse_date(contact.connected_on)
     if connected_on is None:
         return 0.0
     age_days = max(0, (as_of - connected_on).days)
@@ -103,22 +105,19 @@ def _relationship_score(contact: Mapping[str, Any], as_of: date) -> float:
 
 
 # ai: gpt-5 | 2026-10-02
-def _engagement_score(contact: Mapping[str, Any]) -> float:
-    return (8.0 if contact.get("interested") else 0.0) + (
-        2.0 if str(contact.get("notes") or "").strip() else 0.0
+def _engagement_score(contact: OutreachContact) -> float:
+    return (8.0 if contact.interested else 0.0) + (  # ai: claude-sonnet-5-5 | 2026-12-14
+        2.0 if (contact.notes or "").strip() else 0.0
     )
 
 
 # ai: gpt-5 | 2026-10-02
-def _parse_date(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
+# ai: claude-sonnet-5-5 | 2026-12-14 -- connected_on is a TEXT column
+def _parse_date(value: str | None) -> date | None:
     if not value:
         return None
     try:
-        return date.fromisoformat(str(value)[:10])
+        return date.fromisoformat(value[:10])
     except ValueError:
         return None
 

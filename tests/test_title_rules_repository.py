@@ -57,7 +57,7 @@ def test_titles_report_groups_by_normalized_title_and_counts_flagged(pg_dsn: str
                 _import_row(full_name="B", position="technical  recruiter", normalized_title="technical recruiter"),
             ],
         )
-        a_id = next(c["id"] for c in contacts.get_all(user_id) if c["full_name"] == "A")
+        a_id = next(c.id for c in contacts.get_all(user_id) if c.full_name == "A")
         assert contacts.update(user_id, a_id, {"recruiter_type": "unrated", "decided_by": "manual"})
         conn.commit()
 
@@ -106,7 +106,7 @@ def test_set_rule_applies_only_to_undecided_contacts(pg_dsn: str) -> None:
                 _import_row(full_name="Undecided", profile_url="https://linkedin.com/in/undecided"),
             ],
         )
-        decided_id = next(c["id"] for c in contacts.get_all(user_id) if c["full_name"] == "Decided")
+        decided_id = next(c.id for c in contacts.get_all(user_id) if c.full_name == "Decided")
         # ai: claude-sonnet-5 | 2026-09-30 -- was: recruiter_type "high" (renamed to "high_reliability")
         assert contacts.update(
             user_id, decided_id, {"recruiter_type": "high_reliability", "decided_by": "manual"}
@@ -117,11 +117,11 @@ def test_set_rule_applies_only_to_undecided_contacts(pg_dsn: str) -> None:
         conn.commit()
 
         assert decided_count == 1  # only the previously-undecided contact
-        by_name = {c["full_name"]: c for c in contacts.list_with_outreach(user_id)}
-        assert by_name["Decided"]["recruiter_type"] == "high_reliability"
-        assert by_name["Decided"]["decided_by"] == "manual"
-        assert by_name["Undecided"]["recruiter_type"] == "unrated"
-        assert by_name["Undecided"]["decided_by"] == "title_rule"
+        by_name = {c.full_name: c for c in contacts.list_with_outreach(user_id)}
+        assert by_name["Decided"].recruiter_type == "high_reliability"
+        assert by_name["Decided"].decided_by == "manual"
+        assert by_name["Undecided"].recruiter_type == "unrated"
+        assert by_name["Undecided"].decided_by == "title_rule"
 
         report = {r["normalized_title"]: r for r in titles.titles_report(user_id)}
         assert report["recruiter"]["rule_exists"] is True
@@ -143,8 +143,8 @@ def test_set_rule_with_none_dismisses_the_title(pg_dsn: str) -> None:
         conn.commit()
 
         contact = contacts.list_with_outreach(user_id)[0]
-        assert contact["recruiter_type"] is None
-        assert contact["decided_by"] == "title_rule"
+        assert contact.recruiter_type is None
+        assert contact.decided_by == "title_rule"
         report = titles.titles_report(user_id)[0]
         assert report["unflagged_count"] == 0, "a dismissed title must no longer count as unflagged"
         assert report["flagged_count"] == 1
@@ -165,7 +165,7 @@ def test_undo_rule_resets_only_the_contacts_it_decided(pg_dsn: str) -> None:
                 _import_row(full_name="Manual", profile_url="https://linkedin.com/in/manual"),
             ],
         )
-        manual_id = next(c["id"] for c in contacts.get_all(user_id) if c["full_name"] == "Manual")
+        manual_id = next(c.id for c in contacts.get_all(user_id) if c.full_name == "Manual")
         # ai: claude-sonnet-5 | 2026-09-30 -- was: recruiter_type "moderate" (renamed to "low_reliability")
         assert contacts.update(
             user_id, manual_id, {"recruiter_type": "low_reliability", "decided_by": "manual"}
@@ -178,11 +178,11 @@ def test_undo_rule_resets_only_the_contacts_it_decided(pg_dsn: str) -> None:
         conn.commit()
 
         assert reset_count == 1
-        by_name = {c["full_name"]: c for c in contacts.list_with_outreach(user_id)}
-        assert by_name["ByRule"]["recruiter_type"] is None
-        assert by_name["ByRule"]["decided_by"] is None
-        assert by_name["Manual"]["recruiter_type"] == "low_reliability", "manual decision must survive an undo"
-        assert by_name["Manual"]["decided_by"] == "manual"
+        by_name = {c.full_name: c for c in contacts.list_with_outreach(user_id)}
+        assert by_name["ByRule"].recruiter_type is None
+        assert by_name["ByRule"].decided_by is None
+        assert by_name["Manual"].recruiter_type == "low_reliability", "manual decision must survive an undo"
+        assert by_name["Manual"].decided_by == "manual"
         assert titles.titles_report(user_id)[0]["rule_exists"] is False
     finally:
         conn.close()
@@ -209,10 +209,10 @@ def test_apply_all_rules_decides_new_undecided_contacts_matching_existing_rules(
 
         assert applied == 1
         second = next(
-            c for c in contacts.list_with_outreach(user_id) if c["profile_url"].endswith("second")
+            c for c in contacts.list_with_outreach(user_id) if (c.profile_url or "").endswith("second")
         )
-        assert second["recruiter_type"] == "high_reliability"
-        assert second["decided_by"] == "title_rule"
+        assert second.recruiter_type == "high_reliability"
+        assert second.decided_by == "title_rule"
     finally:
         conn.close()
 
@@ -237,7 +237,7 @@ def test_title_rules_are_scoped_to_the_owning_user(pg_dsn: str) -> None:
         conn.commit()
 
         other_contact = contacts.list_with_outreach(other_id)[0]
-        assert other_contact["recruiter_type"] is None, (
+        assert other_contact.recruiter_type is None, (
             "other account's matching-title contact must not be decided by the owner's rule"
         )
         assert titles.titles_report(other_id)[0]["rule_exists"] is False

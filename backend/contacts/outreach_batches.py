@@ -38,7 +38,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from backend.contacts.outreach_drafts import (
     log_outreach_and_clear_draft,
@@ -46,6 +46,7 @@ from backend.contacts.outreach_drafts import (
 )
 from backend.db import Repositories
 from backend.db.repositories.outreach_batches import DuplicateOutreachBatchError
+from backend.rows.contacts import ContactRow
 from backend.utils.utils import CandidateProfileMissingError, get_candidate_profile
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ class NextBatchStep:
 
     accepted: bool
     done: bool
-    next_contact: dict[str, Any] | None = None
+    next_contact: ContactRow | None = None  # ai: claude-sonnet-5-5 | 2026-12-14
     template_draft: str | None = None  # render_outreach_template()'s output -- pre-AI
     use_ai: bool = False
     candidate_profile: str = ""  # fetched here (still has a connection); "" if use_ai is False
@@ -203,7 +204,7 @@ def stage_next_in_batch(
     if step.next_contact is None or step.batch_id is None:
         raise ValueError("stage_next_in_batch needs an accepted, unfinished step")
     now_iso = now.isoformat(timespec="seconds")
-    next_contact_id = step.next_contact["id"]
+    next_contact_id = step.next_contact.id  # ai: claude-sonnet-5-5 | 2026-12-14
     batches = repos["outreach_batches"]
     if not batches.finish_advance(
         user_id, step.batch_id, finished_contact_id, next_contact_id, step.remaining_contact_ids or [], now_iso
@@ -221,8 +222,8 @@ def stage_next_in_batch(
         accepted=True,
         done=False,
         next_contact_id=next_contact_id,
-        next_full_name=step.next_contact["full_name"],
-        next_profile_url=step.next_contact["profile_url"],
+        next_full_name=step.next_contact.full_name,
+        next_profile_url=step.next_contact.profile_url,
     )
 
 

@@ -27,6 +27,7 @@ from backend.db import (
     get_connection,
 )
 from backend.db.row_level_security import set_current_user
+from tests.row_factories import contact_row
 
 # ai: claude-opus-5-5 | 2026-10-14
 
@@ -65,7 +66,7 @@ def test_linkedin_profile_slug_rejects_non_profile_urls(url: str | None) -> None
 
 
 def test_render_outreach_template_fills_placeholders_and_leaves_other_braces() -> None:
-    contact = {"full_name": "Jane Q Doe", "company_raw": "Acme Inc", "position": "CTO"}
+    contact = contact_row(full_name="Jane Q Doe", company_raw="Acme Inc", position="CTO")  # ai: claude-sonnet-5-5 | 2026-12-14
     rendered = render_outreach_template(
         "Hi {first_name} / {full_name} / {position} at {company} {unknown} {}\n", contact
     )
@@ -73,7 +74,7 @@ def test_render_outreach_template_fills_placeholders_and_leaves_other_braces() -
 
 
 def test_render_outreach_template_falls_back_for_missing_fields() -> None:
-    assert render_outreach_template("Hi {first_name} at {company}", {}) == "Hi there at your company"
+    assert render_outreach_template("Hi {first_name} at {company}", contact_row(full_name="")) == "Hi there at your company"  # ai: claude-sonnet-5-5 | 2026-12-14
 
 
 def _setup_contacts(pg_dsn: str) -> tuple[object, int, dict[str, int]]:
@@ -103,7 +104,7 @@ def _setup_contacts(pg_dsn: str) -> tuple[object, int, dict[str, int]]:
     ]
     repo = PostgresContactRepository(conn)
     repo.sync_import(user_id, rows)
-    ids = {c["full_name"]: c["id"] for c in repo.get_all(user_id)}
+    ids = {c.full_name: c.id for c in repo.get_all(user_id)}
     return conn, user_id, ids
 
 

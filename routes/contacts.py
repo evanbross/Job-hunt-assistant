@@ -384,9 +384,11 @@ def list_contacts() -> ResponseReturnValue:
             user_id, ACTIVE_JOB_STATUSES, terminal_statuses
         )
     # ai: gpt-5 | 2026-10-02
-    for contact in contacts:
-        contact["outreach_score"] = score_contact(contact, company_relevance)
-    return jsonify({"contacts": contacts})
+    scored = [  # ai: claude-sonnet-5-5 | 2026-12-14
+        {**contact.to_json(), "outreach_score": score_contact(contact, company_relevance)}
+        for contact in contacts
+    ]
+    return jsonify({"contacts": scored})
 
 
 # ai: claude-sonnet-5 | 2026-09-25
@@ -419,16 +421,16 @@ def update_contact(contact_id: int) -> ResponseReturnValue:
             current = repos["contacts"].get_by_id(user_id, contact_id)
             if current is None:
                 return jsonify({"error": "Contact not found"}), 404
-            if current.get("source") != "manual":
+            if current.source != "manual":  # ai: claude-sonnet-5-5 | 2026-12-14
                 return (
                     jsonify({"error": "Only contacts added by hand can be renamed; LinkedIn imports keep LinkedIn's details."}),
                     400,
                 )
             identity = contact_identity_columns(
-                identity_edits.get("full_name") or current["full_name"],
-                identity_edits.get("company", current["company_raw"]) or "",
-                identity_edits.get("position", current["position"]) or "",
-                identity_edits.get("profile_url", current["profile_url"]),
+                identity_edits.get("full_name") or current.full_name,  # ai: claude-sonnet-5-5 | 2026-12-14
+                identity_edits.get("company", current.company_raw) or "",
+                identity_edits.get("position", current.position) or "",
+                identity_edits.get("profile_url", current.profile_url),
             )
             try:
                 repos["contacts"].update_identity(user_id, contact_id, identity)

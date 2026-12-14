@@ -12,7 +12,7 @@ from __future__ import annotations
 from io import BytesIO
 from typing import Any
 
-import fitz
+import pymupdf
 import pytest
 from cryptography.fernet import Fernet
 from flask import Flask
@@ -51,7 +51,7 @@ def encryption_key(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def make_pdf(text: str = "Evan Ross - Senior Engineer") -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page()
     page.insert_text((72, 72), text)
     data = doc.tobytes()

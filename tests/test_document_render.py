@@ -17,7 +17,7 @@ from __future__ import annotations
 import io
 
 import docx
-import fitz
+import pymupdf
 
 from backend.cover_letter.document_render import render_document
 
@@ -27,7 +27,7 @@ _LETTER = "Dear Hiring Manager,\n\nI’m excited — truly — about the “Staf
 
 
 def _pdf_text(pdf_bytes: bytes) -> tuple[int, str]:
-    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
+    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
         return pdf.page_count, "".join(page.get_text() for page in pdf)
 
 

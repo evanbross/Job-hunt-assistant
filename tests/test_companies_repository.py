@@ -59,7 +59,7 @@ def test_report_only_includes_companies_with_a_recruiter_contact(pg_dsn: str) ->
                 _import_row(full_name="Plain Pat", company_raw="Beta LLC", company_normalized="beta"),
             ],
         )
-        rita_id = next(c["id"] for c in contacts.get_all(user_id) if c["full_name"] == "Recruiter Rita")
+        rita_id = next(c.id for c in contacts.get_all(user_id) if c.full_name == "Recruiter Rita")
         assert contacts.update(user_id, rita_id, {"recruiter_type": "unrated"})
         conn.commit()
 
@@ -90,7 +90,7 @@ def test_report_sorts_by_recruiter_count_then_contact_count(pg_dsn: str) -> None
                 _import_row(full_name="B2", company_raw="Big Co", company_normalized="big"),
             ],
         )
-        by_name = {c["full_name"]: c["id"] for c in contacts.get_all(user_id)}
+        by_name = {c.full_name: c.id for c in contacts.get_all(user_id)}
         for name in ("A1", "B1", "B2"):
             assert contacts.update(user_id, by_name[name], {"recruiter_type": "unrated"})
         conn.commit()
@@ -110,7 +110,7 @@ def test_upsert_sets_attributes_reflected_in_report(pg_dsn: str) -> None:
         contacts = PostgresContactRepository(conn)
         companies = PostgresCompanyRepository(conn)
         contacts.sync_import(user_id, [_import_row()])
-        contact_id = contacts.get_all(user_id)[0]["id"]
+        contact_id = contacts.get_all(user_id)[0].id
         assert contacts.update(user_id, contact_id, {"recruiter_type": "unrated"})
         conn.commit()
 
@@ -155,14 +155,14 @@ def test_companies_are_scoped_to_the_owning_user(pg_dsn: str) -> None:
 
         set_current_user(conn.cursor(), owner_id)
         contacts.sync_import(owner_id, [_import_row(company_raw="Acme Inc", company_normalized="acme")])
-        owner_contact_id = contacts.get_all(owner_id)[0]["id"]
+        owner_contact_id = contacts.get_all(owner_id)[0].id
         assert contacts.update(owner_id, owner_contact_id, {"recruiter_type": "unrated"})
         companies.upsert(owner_id, "acme", {"is_agency": True})
         conn.commit()
 
         set_current_user(conn.cursor(), other_id)
         contacts.sync_import(other_id, [_import_row(company_raw="Acme Inc", company_normalized="acme")])
-        other_contact_id = contacts.get_all(other_id)[0]["id"]
+        other_contact_id = contacts.get_all(other_id)[0].id
         assert contacts.update(other_id, other_contact_id, {"recruiter_type": "unrated"})
         conn.commit()
 

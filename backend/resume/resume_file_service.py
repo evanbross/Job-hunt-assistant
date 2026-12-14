@@ -22,7 +22,7 @@ import os
 from datetime import UTC, datetime
 from typing import Any, cast
 
-import fitz
+import pymupdf
 
 from backend.crypto import decrypt_bytes, encrypt_bytes
 from backend.db.interfaces import IResumeRepository
@@ -54,10 +54,10 @@ def extract_pdf_text(data: bytes) -> str:
     """Extract text straight from memory (no temp file). Raises
     InvalidResumeFileError for a corrupt or unreadable PDF."""
     try:
-        with fitz.open(stream=data, filetype="pdf") as doc:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
             # ai: claude-opus-5-5 | 2026-12-12 -- get_text("text") returns str; the stub types every option's result
             return "\n".join(cast(str, page.get_text("text")) for page in doc)
-    except (fitz.FileDataError, fitz.EmptyFileError, RuntimeError, ValueError) as exc:
+    except (pymupdf.FileDataError, pymupdf.EmptyFileError, RuntimeError, ValueError) as exc:
         logger.warning("PDF text extraction failed: %s", exc)
         raise InvalidResumeFileError("That PDF could not be read.") from exc
 

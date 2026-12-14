@@ -477,7 +477,7 @@ class Repositories(TypedDict):
     job_status_history: Any
     browser_capture_queue: IBrowserCaptureQueueRepository  # ai: claude-sonnet-5-5 | 2026-12-13
     import_repair_history: Any
-    contacts: Any
+    contacts: IContactRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     companies: Any
     company_aliases: Any
     title_rules: Any

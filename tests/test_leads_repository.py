@@ -298,11 +298,11 @@ def test_create_manual_contact_returns_existing_person_instead_of_duplicating(pg
 
         stored = repo.get_by_id(user_id, rita)
         assert stored is not None
-        assert stored["source"] == "manual"
-        assert stored["phone"] == "555-0100"
-        assert stored["keep_informed"] is True
-        assert stored["company_normalized"] == identity["company_normalized"]
-        assert stored["dedup_key"] == f"rita recruiter|{identity['company_normalized']}"
+        assert stored.source == "manual"
+        assert stored.phone == "555-0100"
+        assert stored.keep_informed is True
+        assert stored.company_normalized == identity["company_normalized"]
+        assert stored.dedup_key == f"rita recruiter|{identity['company_normalized']}"
     finally:
         conn.close()
 
@@ -317,7 +317,7 @@ def test_linkedin_reimport_never_removes_hand_added_contacts(pg_dsn: str) -> Non
         result = repo.sync_import(user_id, [])
         conn.commit()
         assert result.removed == 0
-        assert [c["full_name"] for c in repo.get_all(user_id)] == ["Phone-only Pat"]
+        assert [c.full_name for c in repo.get_all(user_id)] == ["Phone-only Pat"]
     finally:
         conn.close()
 
@@ -333,7 +333,7 @@ def test_update_identity_only_changes_hand_added_contacts(pg_dsn: str) -> None:
         assert repo.update_identity(user_id, manual_id, identity) is True
         stored = repo.get_by_id(user_id, manual_id)
         assert stored is not None
-        assert (stored["full_name"], stored["position"]) == ("Rita Recruiter", "Senior Recruiter")
+        assert (stored.full_name, stored.position) == ("Rita Recruiter", "Senior Recruiter")
 
         conn.cursor().execute("UPDATE contacts SET source = 'linkedin_import' WHERE id = %s", (manual_id,))
         assert repo.update_identity(user_id, manual_id, identity) is False
