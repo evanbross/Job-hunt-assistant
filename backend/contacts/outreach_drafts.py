@@ -25,6 +25,7 @@ from typing import Any
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.contacts.contact_identity import linkedin_profile_slug
 from backend.db import Repositories
+from backend.rows.contacts import ContactRow
 
 # A staged draft older than this is treated as abandoned, so it's never pasted
 # into a profile the user happens to open much later.
@@ -46,16 +47,16 @@ _AI_SYSTEM_PROMPT = (
 
 
 # ai: claude-opus-5-5 | 2026-10-14
-def render_outreach_template(template: str, contact: dict[str, Any]) -> str:
+def render_outreach_template(template: str, contact: ContactRow) -> str:  # ai: claude-sonnet-5-5 | 2026-12-14
     """Fill the template's {first_name}/{full_name}/{company}/{position}
     placeholders from the contact. Plain str.replace rather than str.format,
     so any other braces the user types are left alone instead of raising."""
-    full_name = (contact.get("full_name") or "").strip()
+    full_name = contact.full_name.strip()
     values = {
         "{first_name}": full_name.split()[0] if full_name else "there",
         "{full_name}": full_name,
-        "{company}": (contact.get("company_raw") or "").strip() or "your company",
-        "{position}": (contact.get("position") or "").strip(),
+        "{company}": contact.company_raw.strip() or "your company",  # ai: claude-sonnet-5-5 | 2026-12-14
+        "{position}": contact.position.strip(),
     }
     for placeholder, value in values.items():
         template = template.replace(placeholder, value)
@@ -89,11 +90,11 @@ def claim_draft_for_page(
         return None
     staged_after = (now - STAGED_DRAFT_TTL).isoformat(timespec="seconds")
     staged = repos["contacts"].get_staged_outreach_draft(user_id, staged_after)
-    if staged is None or not staged.get("outreach_draft"):
+    if staged is None or not staged.outreach_draft:  # ai: claude-sonnet-5-5 | 2026-12-14
         return None
-    if linkedin_profile_slug(staged.get("profile_url")) != page_slug:
+    if linkedin_profile_slug(staged.profile_url) != page_slug:
         return None
-    if not repos["contacts"].claim_staged_outreach_draft(user_id, staged["id"]):
+    if not repos["contacts"].claim_staged_outreach_draft(user_id, staged.id):
         return None  # a concurrent claim (same profile in another tab) won
     # Manual one-off staging is refused while a batch is active (see
     # routes/contacts.py's stage_outreach_draft guard), and a batch's own
@@ -101,9 +102,9 @@ def claim_draft_for_page(
     # contact ever staged during an active batch is that batch's current one.
     active_batch = repos["outreach_batches"].get_active(user_id)
     return ClaimedDraft(
-        contact_id=staged["id"],
-        full_name=staged["full_name"],
-        message=staged["outreach_draft"],
+        contact_id=staged.id,  # ai: claude-sonnet-5-5 | 2026-12-14
+        full_name=staged.full_name,
+        message=staged.outreach_draft,
         batch=active_batch is not None,
     )
 
@@ -144,12 +145,12 @@ class OutreachDraftWriter:
     def __init__(self, user_id: int) -> None:
         self._user_id = user_id
 
-    def write(self, contact: dict[str, Any], template_draft: str, candidate_profile: str) -> str:
+    def write(self, contact: ContactRow, template_draft: str, candidate_profile: str) -> str:  # ai: claude-sonnet-5-5 | 2026-12-14
         prompt = (
             f"JOB SEEKER'S TEMPLATE (already filled in for this contact):\n{template_draft}\n\n"
-            f"CONTACT:\nName: {contact.get('full_name') or ''}\n"
-            f"Title: {contact.get('position') or 'unknown'}\n"
-            f"Company: {contact.get('company_raw') or 'unknown'}\n\n"
+            f"CONTACT:\nName: {contact.full_name}\n"
+            f"Title: {contact.position or 'unknown'}\n"
+            f"Company: {contact.company_raw or 'unknown'}\n\n"
             f"JOB SEEKER'S BACKGROUND:\n{candidate_profile.strip() or '(not provided)'}"
         )
         with AIProviderClient(self._user_id) as client:

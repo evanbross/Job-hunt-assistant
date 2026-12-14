@@ -21,6 +21,7 @@ from typing import Any
 
 from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.career_sites import CareerSiteSourceRow
+from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.email_sources import EmailSourceRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.lead_suggestions import UnclassifiedSuggestion
@@ -227,3 +228,40 @@ def unclassified_suggestion(**fields: Any) -> UnclassifiedSuggestion:
         "contact_company": None,
     }
     return UnclassifiedSuggestion(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-14
+_CONTACT_DEFAULTS: dict[str, Any] = {
+    "id": 1,
+    "full_name": "Jane Doe",
+    "profile_url": None,
+    "position": "",
+    "connected_on": None,
+    "company_normalized": "",
+    "company_raw": "",
+    "normalized_title": "",
+    "interested": None,
+    "recruiter_type": None,
+    "decided_by": None,
+    "notes": None,
+    "outreach_draft": None,
+    "phone": None,
+    "keep_informed": False,
+    "source": "linkedin_import",
+}
+
+
+def contact_row(**fields: Any) -> ContactRow:
+    defaults: dict[str, Any] = {
+        **_CONTACT_DEFAULTS,
+        "user_id": 1,
+        "dedup_key": "jane doe",
+        "imported_at": "2026-01-15T12:00:00+00:00",
+        "outreach_draft_staged_at": None,
+    }
+    return ContactRow(**{**defaults, **fields})
+
+
+def outreach_contact(**fields: Any) -> OutreachContact:
+    defaults: dict[str, Any] = {**_CONTACT_DEFAULTS, "emails": [], "outreach": [], "last_outbound_at": None}
+    return OutreachContact(**{**defaults, **fields})

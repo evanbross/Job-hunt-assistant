@@ -27,15 +27,25 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from datetime import UTC, datetime
 from typing import Any
 
 from backend.contacts.contact_emails import IMPORT_LINKEDIN_EMAIL_KEY
+from backend.rows.contacts import (
+    CompanyContact,
+    ContactRow,
+    OutreachContact,
+    StagedDraftContact,
+)
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 from ..interfaces import ContactSyncResult
 from .contact_emails import PostgresContactEmailRepository, emails_json_sql
+
+# ai: claude-sonnet-5-5 | 2026-12-14 -- the narrow queries select exactly their row class's fields
+_COMPANY_COLUMNS = ", ".join(field.name for field in fields(CompanyContact))
+_STAGED_DRAFT_COLUMNS = ", ".join(field.name for field in fields(StagedDraftContact))
 
 
 # ai: claude-sonnet-5 | 2026-07-25
@@ -79,31 +89,31 @@ class PostgresContactRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[ContactRow]:  # ai: claude-sonnet-5-5 | 2026-12-14
         cur = self._execute(
             "SELECT * FROM contacts WHERE user_id = %s ORDER BY company_normalized",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ContactRow.from_db(r) for r in cur.fetchall()]  # ai: claude-sonnet-5-5 | 2026-12-14
 
     # ai: claude-opus-5-5 | 2026-10-24
-    def get_by_company_keys(self, user_id: int, company_keys: list[str]) -> list[dict[str, Any]]:
+    def get_by_company_keys(self, user_id: int, company_keys: list[str]) -> list[CompanyContact]:  # ai: claude-sonnet-5-5 | 2026-12-14
         """Contacts at the companies in *company_keys* (company_normalized),
         with the fields a job card's connections badge shows."""
         if not company_keys:
             return []
         cur = self._execute(
-            "SELECT id, full_name, position, profile_url, connected_on, company_normalized"
+            f"SELECT {_COMPANY_COLUMNS}"
             " FROM contacts WHERE user_id = %s AND company_normalized = ANY(%s)"
             " ORDER BY full_name, id",
             (user_id, company_keys),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CompanyContact.from_db(r) for r in cur.fetchall()]  # ai: claude-sonnet-5-5 | 2026-12-14
 
     # ai: claude-sonnet-5 | 2026-09-25
     # ai: claude-opus-5-5 | 2026-10-14 -- was list_with_emails; the aggregated
     # log is now "outreach" (contact_outreach) and carries each entry's channel.
-    def list_with_outreach(self, user_id: int) -> list[dict[str, Any]]:
+    def list_with_outreach(self, user_id: int) -> list[OutreachContact]:  # ai: claude-sonnet-5-5 | 2026-12-14
         # ai: claude-opus-5-5 | 2026-11-22 -- emails is a correlated subquery, not a
         # join, so it can't multiply the outreach rows aggregated below.
         cur = self._execute(
@@ -139,7 +149,7 @@ class PostgresContactRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [OutreachContact.from_db(r) for r in cur.fetchall()]  # ai: claude-sonnet-5-5 | 2026-12-14
 
     # ai: claude-sonnet-5 | 2026-09-25
     def sync_import(self, user_id: int, rows: list[dict[str, Any]]) -> ContactSyncResult:
@@ -327,12 +337,12 @@ class PostgresContactRepository(_BaseRepo):
         return int(cur.fetchone()["cnt"])
 
     # ai: claude-opus-5-5 | 2026-10-14
-    def get_by_id(self, user_id: int, contact_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, contact_id: int) -> ContactRow | None:  # ai: claude-sonnet-5-5 | 2026-12-14
         cur = self._execute(
             "SELECT * FROM contacts WHERE id = %s AND user_id = %s", (contact_id, user_id)
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ContactRow.from_db(row) if row else None  # ai: claude-sonnet-5-5 | 2026-12-14
 
     # ai: claude-opus-5-5 | 2026-10-14
     def stage_outreach_draft(
@@ -364,15 +374,15 @@ class PostgresContactRepository(_BaseRepo):
     # ai: claude-opus-5-5 | 2026-10-14
     def get_staged_outreach_draft(
         self, user_id: int, staged_after: str
-    ) -> dict[str, Any] | None:
+    ) -> StagedDraftContact | None:  # ai: claude-sonnet-5-5 | 2026-12-14
         """The user's staged draft, if it was staged after staged_after (a UTC
         ISO 8601 timestamp, compared as text -- every writer uses the same
         isoformat(timespec="seconds") shape, so lexical order is time order).
         An older stage is treated as abandoned rather than pasted into a
         profile the user happens to open much later."""
         cur = self._execute(
-            """
-            SELECT id, full_name, profile_url, outreach_draft
+            f"""
+            SELECT {_STAGED_DRAFT_COLUMNS}
             FROM contacts
             WHERE user_id = %s AND outreach_draft_staged_at > %s
             ORDER BY outreach_draft_staged_at DESC
@@ -381,7 +391,7 @@ class PostgresContactRepository(_BaseRepo):
             (user_id, staged_after),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return StagedDraftContact.from_db(row) if row else None  # ai: claude-sonnet-5-5 | 2026-12-14
 
     # ai: claude-opus-5-5 | 2026-10-14
     def claim_staged_outreach_draft(self, user_id: int, contact_id: int) -> bool:

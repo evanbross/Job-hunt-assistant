@@ -66,7 +66,7 @@ def _setup(pg_dsn: str, names: list[str]) -> tuple[object, int, dict[str, int], 
             for name in names
         ],
     )
-    ids = {c["full_name"]: c["id"] for c in contacts.get_all(user_id)}
+    ids = {c.full_name: c.id for c in contacts.get_all(user_id)}
     repos = {
         "contacts": contacts,
         "outreach_batches": PostgresOutreachBatchRepository(conn),
@@ -105,7 +105,7 @@ def test_outcome_sent_logs_outreach_and_stages_the_next_contact(pg_dsn: str) -> 
         step = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
         assert step.accepted is True
         assert step.done is False
-        assert step.next_contact["id"] == ids["Bob Roe"]
+        assert step.next_contact is not None and step.next_contact.id == ids["Bob Roe"]
         assert step.template_draft == "Hi Bob"
         assert step.use_ai is False
 
@@ -119,9 +119,9 @@ def test_outcome_sent_logs_outreach_and_stages_the_next_contact(pg_dsn: str) -> 
         sent = repos["interactions"].list_for_contact(user_id, ids["Jane Doe"])
         assert [(i["channel"], i["direction"], i["kind"]) for i in sent] == [("linkedin", "outbound", "message")]
         jane = repos["contacts"].get_by_id(user_id, ids["Jane Doe"])
-        assert jane["outreach_draft"] is None
+        assert jane.outreach_draft is None
         bob = repos["contacts"].get_by_id(user_id, ids["Bob Roe"])
-        assert bob["outreach_draft"] == "Hi Bob"
+        assert bob.outreach_draft == "Hi Bob"
 
         active = repos["outreach_batches"].get_active(user_id)
         assert (active["current_contact_id"], active["completed_count"]) == (ids["Bob Roe"], 1)
@@ -141,7 +141,7 @@ def test_outcome_cancelled_does_not_log_outreach(pg_dsn: str) -> None:
 
         assert repos["interactions"].list_for_contact(user_id, ids["Jane Doe"]) == []
         jane = repos["contacts"].get_by_id(user_id, ids["Jane Doe"])
-        assert jane["outreach_draft"] is None  # draft cleared even though nothing was sent
+        assert jane.outreach_draft is None  # draft cleared even though nothing was sent
     finally:
         conn.close()
 
@@ -190,7 +190,7 @@ def test_a_contact_deleted_mid_batch_is_skipped(pg_dsn: str) -> None:
         step = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
 
         assert step.accepted is True
-        assert step.next_contact["id"] == ids["Cy Noe"]  # Bob silently skipped
+        assert step.next_contact is not None and step.next_contact.id == ids["Cy Noe"]  # Bob silently skipped
         assert step.remaining_contact_ids == []
     finally:
         conn.close()
@@ -262,7 +262,7 @@ def test_stop_between_the_phases_stages_nothing_and_opens_no_next_tab(pg_dsn: st
         conn.commit()
 
         assert result.accepted is False and result.next_profile_url is None
-        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] is None
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"]).outreach_draft is None
         assert repos["outreach_batches"].get_active(user_id) is None
         assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1  # the claimed send is kept
     finally:
@@ -279,7 +279,7 @@ def test_a_duplicate_report_mid_step_logs_one_message_and_one_next_step(pg_dsn: 
         conn.commit()
         second = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
         conn.commit()
-        assert second.accepted is True and second.next_contact["id"] == ids["Bob Roe"]  # resumes
+        assert second.accepted is True and second.next_contact is not None and second.next_contact.id == ids["Bob Roe"]  # resumes
         assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
 
         won = stage_next_in_batch(user_id, ids["Jane Doe"], second, "Second draft", repos, _NOW)
@@ -288,7 +288,7 @@ def test_a_duplicate_report_mid_step_logs_one_message_and_one_next_step(pg_dsn: 
         conn.commit()
 
         assert (won.accepted, lost.accepted) == (True, False)
-        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] == "Second draft"
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"]).outreach_draft == "Second draft"
         active = repos["outreach_batches"].get_active(user_id)
         assert (active["current_contact_id"], active["completed_count"]) == (ids["Bob Roe"], 1)
         # Once the step is finished, a third delivery is just stale.
@@ -359,7 +359,7 @@ def test_listener_stop_during_ai_personalization_ends_the_batch(
         result = advance_linkedin_outreach_batch(user_id, ids["Jane Doe"], "sent")
 
         assert result["accepted"] is False and result["next_profile_url"] is None
-        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] is None
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"]).outreach_draft is None
         assert repos["outreach_batches"].get_active(user_id) is None
     finally:
         conn.close()
@@ -382,7 +382,7 @@ def test_listener_duplicate_report_during_ai_personalization_advances_once(
         assert [duplicate[0]["accepted"], original["accepted"]] == [True, False]
         assert duplicate[0]["next_contact_id"] == ids["Bob Roe"]
         assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
-        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"])["outreach_draft"] == "AI: Hi Bob"
+        assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"]).outreach_draft == "AI: Hi Bob"
     finally:
         conn.close()
 
@@ -404,6 +404,6 @@ def test_listener_skips_a_next_contact_deleted_during_ai_personalization(
 
         assert result["accepted"] is True and result["next_contact_id"] == ids["Cy Noe"]
         assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1
-        assert repos["contacts"].get_by_id(user_id, ids["Cy Noe"])["outreach_draft"] == "AI: Hi Cy"
+        assert repos["contacts"].get_by_id(user_id, ids["Cy Noe"]).outreach_draft == "AI: Hi Cy"
     finally:
         conn.close()

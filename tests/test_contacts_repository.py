@@ -25,6 +25,7 @@ from backend.db import (
     migrate_database,
 )
 from backend.db.row_level_security import set_current_user
+from backend.rows.contacts import StagedDraftContact
 from tests.db_roles import runtime_database_url
 
 # ai: claude-sonnet-5 | 2026-07-25
@@ -96,8 +97,8 @@ def test_sync_import_adds_updates_and_reports_counts(pg_dsn: str) -> None:
         conn.commit()
         assert (second.added, second.updated, second.removed) == (0, 1, 1)
         remaining = repo.get_all(user_id)
-        assert [c["full_name"] for c in remaining] == ["Jane Doe"]
-        assert remaining[0]["position"] == "Staff Engineer"
+        assert [c.full_name for c in remaining] == ["Jane Doe"]
+        assert remaining[0].position == "Staff Engineer"
     finally:
         conn.close()
 
@@ -116,7 +117,7 @@ def test_sync_import_preserves_user_flags_and_keeps_acted_on_contacts(pg_dsn: st
                 _import_row(full_name="Untouched Ursula", profile_url="https://linkedin.com/in/u"),
             ],
         )
-        by_name = {c["full_name"]: c["id"] for c in repo.get_all(user_id)}
+        by_name = {c.full_name: c.id for c in repo.get_all(user_id)}
         assert repo.update(user_id, by_name["Jane Doe"], {"interested": True})
         assert repo.update(user_id, by_name["Recruiter Rita"], {"recruiter_type": "unrated"})
         assert _log_outreach(conn, user_id, by_name["Emailed Ed"], "2026-09-01T12:00:00+00:00", "email") is not None
@@ -127,11 +128,11 @@ def test_sync_import_preserves_user_flags_and_keeps_acted_on_contacts(pg_dsn: st
         conn.commit()
 
         assert result.removed == 1
-        names = {c["full_name"] for c in repo.get_all(user_id)}
+        names = {c.full_name for c in repo.get_all(user_id)}
         assert names == {"Jane Doe", "Recruiter Rita", "Emailed Ed"}
-        jane = next(c for c in repo.get_all(user_id) if c["full_name"] == "Jane Doe")
-        assert jane["interested"] is True
-        assert jane["position"] == "Changed"
+        jane = next(c for c in repo.get_all(user_id) if c.full_name == "Jane Doe")
+        assert jane.interested is True
+        assert jane.position == "Changed"
     finally:
         conn.close()
 
@@ -150,7 +151,7 @@ def test_sync_import_keeps_a_manual_not_a_recruiter_decision(pg_dsn: str) -> Non
                 _import_row(full_name="Untouched Ursula", profile_url="https://linkedin.com/in/u"),
             ],
         )
-        by_name = {c["full_name"]: c["id"] for c in repo.get_all(user_id)}
+        by_name = {c.full_name: c.id for c in repo.get_all(user_id)}
         # recruiter_type stays NULL -- the manual decision was "not a recruiter",
         # so decided_by is the only thing distinguishing it from an untouched row.
         assert repo.update(
@@ -163,7 +164,7 @@ def test_sync_import_keeps_a_manual_not_a_recruiter_decision(pg_dsn: str) -> Non
         conn.commit()
 
         assert result.removed == 1
-        names = {c["full_name"] for c in repo.get_all(user_id)}
+        names = {c.full_name for c in repo.get_all(user_id)}
         assert names == {"Jane Doe", "Dismissed Dan"}
     finally:
         conn.close()
@@ -172,7 +173,7 @@ def test_sync_import_keeps_a_manual_not_a_recruiter_decision(pg_dsn: str) -> Non
 # ai: claude-opus-5-5 | 2026-11-22
 def _emails(repo: PostgresContactRepository, user_id: int) -> list[tuple[str, str]]:
     [contact] = repo.list_with_outreach(user_id)
-    return [(email["email_type"], email["address"]) for email in contact["emails"]]
+    return [(email["email_type"], email["address"]) for email in contact.emails]
 
 
 # ai: claude-opus-5-5 | 2026-11-22 -- replaces the email_address-column version
@@ -183,7 +184,7 @@ def test_sync_import_keeps_only_the_linkedin_email_current(pg_dsn: str) -> None:
         repo = PostgresContactRepository(conn)
         emails = PostgresContactEmailRepository(conn)
         repo.sync_import(user_id, [_import_row("jane@linkedin.example")])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         emails.add(user_id, contact_id, address="jane@home.example", email_type="home",
                    custom_label=None, created_at="2026-11-22T00:00:00+00:00")
         assert _emails(repo, user_id) == [("home", "jane@home.example"), ("linkedin", "jane@linkedin.example")]
@@ -197,7 +198,7 @@ def test_sync_import_keeps_only_the_linkedin_email_current(pg_dsn: str) -> None:
         assert _emails(repo, user_id) == [("home", "jane@home.example"), ("linkedin", "Jane@New-LinkedIn.example")]
 
         # An address the user re-flagged isn't added back as LinkedIn (case ignored).
-        [linkedin_id] = [e["id"] for e in repo.list_with_outreach(user_id)[0]["emails"] if e["email_type"] == "linkedin"]
+        [linkedin_id] = [e["id"] for e in repo.list_with_outreach(user_id)[0].emails if e["email_type"] == "linkedin"]
         emails.replace(user_id, linkedin_id, address="jane@new-linkedin.example", email_type="work", custom_label=None)
         repo.sync_import(user_id, [_import_row("JANE@new-linkedin.example")])
         assert _emails(repo, user_id) == [("home", "jane@home.example"), ("work", "jane@new-linkedin.example")]
@@ -215,7 +216,7 @@ def test_sync_import_keeps_a_contact_the_user_added_an_address_to(pg_dsn: str) -
             _import_row("kept@linkedin.example"),
             _import_row("gone@linkedin.example", full_name="Bob Roe", profile_url="https://linkedin.com/in/bobroe"),
         ])
-        kept_id = next(c["id"] for c in repo.get_all(user_id) if c["full_name"] == "Jane Doe")
+        kept_id = next(c.id for c in repo.get_all(user_id) if c.full_name == "Jane Doe")
         PostgresContactEmailRepository(conn).add(
             user_id, kept_id, address="jane@home.example", email_type="home",
             custom_label=None, created_at="2026-11-22T00:00:00+00:00",
@@ -224,7 +225,7 @@ def test_sync_import_keeps_a_contact_the_user_added_an_address_to(pg_dsn: str) -
         result = repo.sync_import(user_id, [])
         # Only a LinkedIn address (which the import itself wrote) doesn't count as acting on a contact.
         assert result.removed == 1
-        assert [c["full_name"] for c in repo.get_all(user_id)] == ["Jane Doe"]
+        assert [c.full_name for c in repo.get_all(user_id)] == ["Jane Doe"]
     finally:
         conn.close()
 
@@ -264,7 +265,7 @@ def test_update_rejects_unknown_columns_and_scopes_to_user(pg_dsn: str) -> None:
         repo = PostgresContactRepository(conn)
         set_current_user(conn.cursor(), owner_id)
         repo.sync_import(owner_id, [_import_row()])
-        contact_id = repo.get_all(owner_id)[0]["id"]
+        contact_id = repo.get_all(owner_id)[0].id
 
         with pytest.raises(ValueError, match="unknown columns"):
             repo.update(owner_id, contact_id, {"full_name": "Hacked"})
@@ -274,7 +275,7 @@ def test_update_rejects_unknown_columns_and_scopes_to_user(pg_dsn: str) -> None:
         # ai: claude-sonnet-5 | 2026-10-13 -- interested now defaults to NULL
         # (undecided), not FALSE; the rejected update above must have left it
         # untouched either way.
-        assert repo.get_all(owner_id)[0]["interested"] is None
+        assert repo.get_all(owner_id)[0].interested is None
     finally:
         conn.close()
 
@@ -289,7 +290,7 @@ def test_list_with_outreach_aggregates_outreach_log(pg_dsn: str) -> None:
             user_id,
             [_import_row(), _import_row(full_name="Bob Quiet", profile_url="https://linkedin.com/in/bob")],
         )
-        jane_id = next(c["id"] for c in repo.get_all(user_id) if c["full_name"] == "Jane Doe")
+        jane_id = next(c.id for c in repo.get_all(user_id) if c.full_name == "Jane Doe")
         first = _log_outreach(conn, user_id, jane_id, "2026-09-01T12:00:00+00:00", "email")
         _log_outreach(conn, user_id, jane_id, "2026-09-10T12:00:00+00:00", "linkedin")
         # A call isn't outreach: it counts toward last_outbound_at but not the outreach list.
@@ -303,19 +304,19 @@ def test_list_with_outreach_aggregates_outreach_log(pg_dsn: str) -> None:
         assert interactions.update(user_id, first["id"], {"response_received_at": "2026-09-03T08:00:00+00:00"})
         conn.commit()
 
-        listed = {c["full_name"]: c for c in repo.list_with_outreach(user_id)}
-        assert [e["sent_at"] for e in listed["Jane Doe"]["outreach"]] == [
+        listed = {c.full_name: c for c in repo.list_with_outreach(user_id)}
+        assert [e["sent_at"] for e in listed["Jane Doe"].outreach] == [
             "2026-09-01T12:00:00+00:00",
             "2026-09-10T12:00:00+00:00",
         ]
         assert (
-            listed["Jane Doe"]["outreach"][0]["response_received_at"] == "2026-09-03T08:00:00+00:00"
+            listed["Jane Doe"].outreach[0]["response_received_at"] == "2026-09-03T08:00:00+00:00"
         )
-        assert listed["Jane Doe"]["outreach"][1]["response_received_at"] is None
-        assert [e["channel"] for e in listed["Jane Doe"]["outreach"]] == ["email", "linkedin"]
-        assert listed["Bob Quiet"]["outreach"] == []
-        assert listed["Jane Doe"]["last_outbound_at"] == "2026-09-12T12:00:00+00:00"
-        assert listed["Bob Quiet"]["last_outbound_at"] is None
+        assert listed["Jane Doe"].outreach[1]["response_received_at"] is None
+        assert [e["channel"] for e in listed["Jane Doe"].outreach] == ["email", "linkedin"]
+        assert listed["Bob Quiet"].outreach == []
+        assert listed["Jane Doe"].last_outbound_at == "2026-09-12T12:00:00+00:00"
+        assert listed["Bob Quiet"].last_outbound_at is None
     finally:
         conn.close()
 
@@ -329,7 +330,7 @@ def test_outreach_log_is_scoped_to_owning_user(pg_dsn: str) -> None:
         interactions = PostgresInteractionRepository(conn)
         set_current_user(conn.cursor(), owner_id)
         repo.sync_import(owner_id, [_import_row()])
-        contact_id = repo.get_all(owner_id)[0]["id"]
+        contact_id = repo.get_all(owner_id)[0].id
 
         set_current_user(conn.cursor(), other_id)
         assert _log_outreach(conn, other_id, contact_id, "2026-09-01", "email") is None
@@ -342,7 +343,7 @@ def test_outreach_log_is_scoped_to_owning_user(pg_dsn: str) -> None:
         assert interactions.delete(other_id, created["id"]) is False
         set_current_user(conn.cursor(), owner_id)
         assert interactions.delete(owner_id, created["id"]) is True
-        assert repo.list_with_outreach(owner_id)[0]["outreach"] == []
+        assert repo.list_with_outreach(owner_id)[0].outreach == []
     finally:
         conn.close()
 
@@ -353,7 +354,7 @@ def test_deleting_a_contact_cascades_to_its_interactions(pg_dsn: str) -> None:
         user_id = _new_user(conn)
         repo = PostgresContactRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         created = _log_outreach(conn, user_id, contact_id, "2026-09-01", "email")
         assert created is not None
 
@@ -371,7 +372,7 @@ def test_employment_history_add_list_update_delete(pg_dsn: str) -> None:
         repo = PostgresContactRepository(conn)
         history_repo = PostgresContactEmploymentHistoryRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
 
         created = history_repo.add(
             user_id,
@@ -409,7 +410,7 @@ def test_employment_history_repo_is_scoped_to_owning_user(pg_dsn: str) -> None:
         history_repo = PostgresContactEmploymentHistoryRepository(conn)
         set_current_user(conn.cursor(), owner_id)
         repo.sync_import(owner_id, [_import_row()])
-        contact_id = repo.get_all(owner_id)[0]["id"]
+        contact_id = repo.get_all(owner_id)[0].id
 
         set_current_user(conn.cursor(), other_id)
         assert (
@@ -457,7 +458,7 @@ def test_deleting_a_contact_cascades_to_its_employment_history(pg_dsn: str) -> N
         repo = PostgresContactRepository(conn)
         history_repo = PostgresContactEmploymentHistoryRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         created = history_repo.add(
             user_id,
             contact_id,
@@ -483,7 +484,7 @@ def test_employment_history_update_rejects_unknown_columns(pg_dsn: str) -> None:
         repo = PostgresContactRepository(conn)
         history_repo = PostgresContactEmploymentHistoryRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         created = history_repo.add(
             user_id,
             contact_id,
@@ -516,7 +517,7 @@ def test_employment_history_company_and_title_are_not_null_at_the_db(pg_dsn: str
         repo = PostgresContactRepository(conn)
         history_repo = PostgresContactEmploymentHistoryRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         created = history_repo.add(
             user_id,
             contact_id,
@@ -558,9 +559,9 @@ def test_bulk_set_recruiter_updates_only_listed_contacts_owned_by_user(pg_dsn: s
         set_current_user(conn.cursor(), other_id)
         repo.sync_import(other_id, [_import_row(full_name="Theirs", profile_url="https://linkedin.com/in/t")])
         set_current_user(conn.cursor(), owner_id)
-        owner_ids = {c["full_name"]: c["id"] for c in repo.get_all(owner_id)}
+        owner_ids = {c.full_name: c.id for c in repo.get_all(owner_id)}
         set_current_user(conn.cursor(), other_id)
-        other_contact_id = repo.get_all(other_id)[0]["id"]
+        other_contact_id = repo.get_all(other_id)[0].id
 
         set_current_user(conn.cursor(), owner_id)
         updated = repo.bulk_set_recruiter(
@@ -569,15 +570,15 @@ def test_bulk_set_recruiter_updates_only_listed_contacts_owned_by_user(pg_dsn: s
         conn.commit()
 
         assert updated == 2
-        types = {c["full_name"]: c["recruiter_type"] for c in repo.list_with_outreach(owner_id)}
+        types = {c.full_name: c.recruiter_type for c in repo.list_with_outreach(owner_id)}
         assert types == {"Jane Doe": "unrated", "Bob": "unrated", "Cy": None}
         set_current_user(conn.cursor(), other_id)
-        assert repo.list_with_outreach(other_id)[0]["recruiter_type"] is None
+        assert repo.list_with_outreach(other_id)[0].recruiter_type is None
 
         set_current_user(conn.cursor(), owner_id)
         assert repo.bulk_set_recruiter(owner_id, [owner_ids["Bob"]], None) == 1
         assert {
-            c["full_name"]: c["recruiter_type"] for c in repo.list_with_outreach(owner_id)
+            c.full_name: c.recruiter_type for c in repo.list_with_outreach(owner_id)
         }["Bob"] is None
     finally:
         conn.close()
@@ -596,7 +597,7 @@ def test_notes_survive_reimport_and_protect_contact_from_pruning(pg_dsn: str) ->
                 _import_row(full_name="Noted Nora", profile_url="https://linkedin.com/in/nora"),
             ],
         )
-        by_name = {c["full_name"]: c["id"] for c in repo.get_all(user_id)}
+        by_name = {c.full_name: c.id for c in repo.get_all(user_id)}
         assert repo.update(user_id, by_name["Jane Doe"], {"notes": "Hiring manager at Acme"})
         assert repo.update(user_id, by_name["Noted Nora"], {"notes": "Ask about referral"})
         conn.commit()
@@ -605,10 +606,10 @@ def test_notes_survive_reimport_and_protect_contact_from_pruning(pg_dsn: str) ->
         conn.commit()
 
         assert result.removed == 0
-        listed = {c["full_name"]: c for c in repo.list_with_outreach(user_id)}
+        listed = {c.full_name: c for c in repo.list_with_outreach(user_id)}
         assert set(listed) == {"Jane Doe", "Noted Nora"}
-        assert listed["Jane Doe"]["notes"] == "Hiring manager at Acme"
-        assert listed["Jane Doe"]["position"] == "Director"
+        assert listed["Jane Doe"].notes == "Hiring manager at Acme"
+        assert listed["Jane Doe"].position == "Director"
     finally:
         conn.close()
 
@@ -626,7 +627,7 @@ def test_migration_backfills_legacy_interested_false_to_undecided(pg_dsn: str) -
         user_id = _new_user(conn)
         repo = PostgresContactRepository(conn)
         repo.sync_import(user_id, [_import_row(full_name="Legacy Larry")])
-        legacy_id = repo.get_all(user_id)[0]["id"]
+        legacy_id = repo.get_all(user_id)[0].id
 
         cur = conn.cursor()
         cur.execute("ALTER TABLE contacts ALTER COLUMN interested SET DEFAULT FALSE")
@@ -657,7 +658,7 @@ def test_interaction_channel_rejects_unknown_values(pg_dsn: str) -> None:
         user_id = _new_user(conn)
         repo = PostgresContactRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         with pytest.raises(psycopg2.errors.CheckViolation):
             _log_outreach(conn, user_id, contact_id, "2026-09-01T12:00:00+00:00", "carrier_pigeon")
     finally:
@@ -675,26 +676,26 @@ def test_staging_a_draft_unstages_any_other_contact(pg_dsn: str) -> None:
             user_id,
             [_import_row(), _import_row(full_name="Bob Next", profile_url="https://linkedin.com/in/bob")],
         )
-        ids = {c["full_name"]: c["id"] for c in repo.get_all(user_id)}
+        ids = {c.full_name: c.id for c in repo.get_all(user_id)}
 
         assert repo.stage_outreach_draft(user_id, ids["Jane Doe"], "Hi Jane", "2026-10-14T12:00:00+00:00")
         assert repo.stage_outreach_draft(user_id, ids["Bob Next"], "Hi Bob", "2026-10-14T12:05:00+00:00")
         conn.commit()
 
         staged = repo.get_staged_outreach_draft(user_id, "2026-10-14T11:00:00+00:00")
-        assert staged == {
-            "id": ids["Bob Next"],
-            "full_name": "Bob Next",
-            "profile_url": "https://linkedin.com/in/bob",
-            "outreach_draft": "Hi Bob",
-        }
+        assert staged == StagedDraftContact(  # ai: claude-sonnet-5-5 | 2026-12-14
+            id=ids["Bob Next"],
+            full_name="Bob Next",
+            profile_url="https://linkedin.com/in/bob",
+            outreach_draft="Hi Bob",
+        )
         jane = repo.get_by_id(user_id, ids["Jane Doe"])
         assert jane is not None
         # Jane's draft text is kept for the queue to show; only the stage moved.
-        assert jane["outreach_draft"] == "Hi Jane"
-        assert jane["outreach_draft_staged_at"] is None
-        listed = {c["full_name"]: c for c in repo.list_with_outreach(user_id)}
-        assert listed["Jane Doe"]["outreach_draft"] == "Hi Jane"
+        assert jane.outreach_draft == "Hi Jane"
+        assert jane.outreach_draft_staged_at is None
+        listed = {c.full_name: c for c in repo.list_with_outreach(user_id)}
+        assert listed["Jane Doe"].outreach_draft == "Hi Jane"
     finally:
         conn.close()
 
@@ -706,12 +707,13 @@ def test_staged_draft_is_scoped_to_user_and_expires(pg_dsn: str) -> None:
         owner_id = _new_user(conn)
         repo = PostgresContactRepository(conn)
         repo.sync_import(owner_id, [_import_row()])
-        contact_id = repo.get_all(owner_id)[0]["id"]
+        contact_id = repo.get_all(owner_id)[0].id
         other_id = _new_user(conn, "other@example.com")
 
         assert repo.stage_outreach_draft(other_id, contact_id, "Hijack", "2026-10-14T12:00:00+00:00") is False
         set_current_user(conn.cursor(), owner_id)
-        assert repo.get_by_id(owner_id, contact_id)["outreach_draft"] is None
+        stored = repo.get_by_id(owner_id, contact_id)
+        assert stored is not None and stored.outreach_draft is None
 
         assert repo.stage_outreach_draft(owner_id, contact_id, "Hi Jane", "2026-10-14T12:00:00+00:00")
         conn.commit()
@@ -729,15 +731,17 @@ def test_claim_unstages_once_and_clear_removes_the_draft(pg_dsn: str) -> None:
         user_id = _new_user(conn)
         repo = PostgresContactRepository(conn)
         repo.sync_import(user_id, [_import_row()])
-        contact_id = repo.get_all(user_id)[0]["id"]
+        contact_id = repo.get_all(user_id)[0].id
         assert repo.stage_outreach_draft(user_id, contact_id, "Hi Jane", "2026-10-14T12:00:00+00:00")
 
         assert repo.claim_staged_outreach_draft(user_id, contact_id) is True
         assert repo.claim_staged_outreach_draft(user_id, contact_id) is False
         assert repo.get_staged_outreach_draft(user_id, "2026-10-14T00:00:00+00:00") is None
-        assert repo.get_by_id(user_id, contact_id)["outreach_draft"] == "Hi Jane"
+        stored = repo.get_by_id(user_id, contact_id)
+        assert stored is not None and stored.outreach_draft == "Hi Jane"
 
         repo.clear_outreach_draft(user_id, contact_id)
-        assert repo.get_by_id(user_id, contact_id)["outreach_draft"] is None
+        stored = repo.get_by_id(user_id, contact_id)
+        assert stored is not None and stored.outreach_draft is None
     finally:
         conn.close()

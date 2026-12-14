@@ -8,25 +8,19 @@
 # =============================================================================
 
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 
 from backend.contacts.outreach_scoring import score_contact
+from backend.rows.contacts import OutreachContact
+from tests.row_factories import outreach_contact
 
 
 # ai: gpt-5 | 2026-10-02
-def _contact(**overrides: object) -> dict[str, object]:
-    contact: dict[str, object] = {
-        "company_normalized": "",
-        "normalized_title": "",
-        "recruiter_type": None,
-        "connected_on": None,
-        "outreach": [],
-        "interested": False,
-        "notes": None,
-    }
-    contact.update(overrides)
-    return contact
+# ai: claude-sonnet-5-5 | 2026-12-14
+def _contact(**overrides: Any) -> OutreachContact:
+    return outreach_contact(**overrides)
 
 
 # ai: gpt-5 | 2026-10-02
@@ -84,7 +78,7 @@ def test_non_recruiter_leadership_title_scores_above_unrelated_title() -> None:
 def test_tenure_curve_boundaries(age_days: int, expected: float) -> None:
     as_of = date(2026, 10, 2)
     score = score_contact(
-        _contact(connected_on=as_of - timedelta(days=age_days)), {}, as_of=as_of
+        _contact(connected_on=(as_of - timedelta(days=age_days)).isoformat()), {}, as_of=as_of
     )
     assert score == expected
 
@@ -94,12 +88,12 @@ def test_email_history_overrides_connection_tenure() -> None:
     as_of = date(2026, 10, 2)
     old_connection = as_of - timedelta(days=365 * 10)
     sent = score_contact(
-        _contact(connected_on=old_connection, outreach=[{"response_received_at": None}]),
+        _contact(connected_on=old_connection.isoformat(), outreach=[{"response_received_at": None}]),
         {},
         as_of=as_of,
     )
     replied = score_contact(
-        _contact(connected_on=old_connection, outreach=[{"response_received_at": "2026-01-01"}]),
+        _contact(connected_on=old_connection.isoformat(), outreach=[{"response_received_at": "2026-01-01"}]),
         {},
         as_of=as_of,
     )

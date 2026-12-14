@@ -20,7 +20,9 @@ from flask import Flask
 from backend.ai_provider import AIProviderError
 from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTitleError
 from backend.db.interfaces import ContactSyncResult
+from backend.rows.contacts import ContactRow, OutreachContact
 from routes.contacts import contacts_bp
+from tests.row_factories import contact_row, outreach_contact
 
 # ai: claude-sonnet-5 | 2026-07-25
 
@@ -55,19 +57,19 @@ class FakeContactsRepo:
         self.staged: list[tuple[int, str, str]] = []
         self.cleared: list[int] = []
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
-        return [dict(row) for row in self.rows]
+    def get_all(self, user_id: int) -> list[ContactRow]:  # ai: claude-sonnet-5-5 | 2026-12-14
+        return [contact_row(**row) for row in self.rows]
 
     def sync_import(self, user_id: int, rows: list[dict[str, Any]]) -> ContactSyncResult:
         self.rows = rows
         return ContactSyncResult(added=len(rows), updated=0, removed=0)
 
-    def list_with_outreach(self, user_id: int) -> list[dict[str, Any]]:
-        return [dict(row) for row in self.rows]
+    def list_with_outreach(self, user_id: int) -> list[OutreachContact]:  # ai: claude-sonnet-5-5 | 2026-12-14
+        return [outreach_contact(**row) for row in self.rows]
 
     # ai: claude-opus-5-5 | 2026-10-14
-    def get_by_id(self, user_id: int, contact_id: int) -> dict[str, Any] | None:
-        return next((dict(row) for row in self.rows if row.get("id") == contact_id), None)
+    def get_by_id(self, user_id: int, contact_id: int) -> ContactRow | None:  # ai: claude-sonnet-5-5 | 2026-12-14
+        return next((contact_row(**row) for row in self.rows if row.get("id") == contact_id), None)
 
     def stage_outreach_draft(
         self, user_id: int, contact_id: int, draft: str, staged_at: str
@@ -428,9 +430,8 @@ def test_list_contacts_returns_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     response = client.get("/api/contacts")
     assert response.status_code == 200
     # ai: gpt-5 | 2026-10-03
-    assert response.get_json() == {
-        "contacts": [{"id": 1, "full_name": "Jane Doe", "outreach_score": 0.0}]
-    }
+    # ai: claude-sonnet-5-5 | 2026-12-14 -- the whole entry, as the repository returns it
+    assert response.get_json() == {"contacts": [{**outreach_contact().to_json(), "outreach_score": 0.0}]}
 
 
 def test_update_contact_only_writes_fields_that_were_sent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1139,8 +1140,8 @@ def test_outreach_draft_with_ai_passes_template_draft_and_profile(
         def __init__(self, user_id: int) -> None:
             self.user_id = user_id
 
-        def write(self, contact: dict[str, Any], template_draft: str, candidate_profile: str) -> str:
-            calls.append((contact["id"], template_draft, candidate_profile))
+        def write(self, contact: ContactRow, template_draft: str, candidate_profile: str) -> str:
+            calls.append((contact.id, template_draft, candidate_profile))
             return "AI wrote this"
 
     monkeypatch.setattr("routes.contacts.OutreachDraftWriter", FakeWriter)
@@ -1163,7 +1164,7 @@ def test_outreach_draft_ai_failure_returns_502(monkeypatch: pytest.MonkeyPatch) 
         def __init__(self, user_id: int) -> None:
             pass
 
-        def write(self, contact: dict[str, Any], template_draft: str, candidate_profile: str) -> str:
+        def write(self, contact: ContactRow, template_draft: str, candidate_profile: str) -> str:
             raise AIProviderError("Anthropic API key is not configured.")
 
     monkeypatch.setattr("routes.contacts.OutreachDraftWriter", FailingWriter)

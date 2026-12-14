@@ -86,6 +86,7 @@ from backend.leads.linkedin_messages import (
     SuggestionCandidate,
     captured_candidate,
 )
+from backend.rows.contacts import ContactRow
 from backend.rows.lead_suggestions import (
     LeadSuggestionRow,
     SuggestionUpsert,
@@ -142,21 +143,21 @@ _UNDECIDED = Verdict("unclassified")
 
 
 # ai: claude-opus-5-5 | 2026-11-11
-def contacts_verdict(contact: dict[str, Any] | None) -> Verdict:
+def contacts_verdict(contact: ContactRow | None) -> Verdict:  # ai: claude-sonnet-5-5 | 2026-12-14
     """What Contacts already says about the person who wrote: a recruiter mark or a
     recruiter title suggests them, a "not a recruiter" or spam mark rules them out,
     and anything else is left for the AI."""
     if contact is None:
         return _UNDECIDED
-    recruiter_type = contact.get("recruiter_type")
+    recruiter_type = contact.recruiter_type
     if recruiter_type == _SPAM_RECRUITER_TYPE:
         return Verdict("not_recruiter", "contact", "Marked as a spam recruiter in Contacts")
     if recruiter_type is not None:
         return Verdict("suggested", "contact", "Marked as a recruiter in Contacts")
-    if contact.get("decided_by") == "manual":
+    if contact.decided_by == "manual":  # ai: claude-sonnet-5-5 | 2026-12-14
         return Verdict("not_recruiter", "contact", "Marked as not a recruiter in Contacts")
-    if classify_title_tier1(contact.get("normalized_title") or "") == "flag":
-        return Verdict("suggested", "title", f"Title: {contact.get('position') or ''}".strip())
+    if classify_title_tier1(contact.normalized_title) == "flag":
+        return Verdict("suggested", "title", f"Title: {contact.position}".strip())
     return _UNDECIDED
 
 
@@ -164,17 +165,17 @@ def contacts_verdict(contact: dict[str, Any] | None) -> Verdict:
 class ContactIndex:
     """The user's contacts, findable by LinkedIn profile or (when unambiguous) name."""
 
-    def __init__(self, contacts: list[dict[str, Any]]) -> None:
-        self._by_slug: dict[str, dict[str, Any]] = {}
-        names: dict[str, list[dict[str, Any]]] = {}
+    def __init__(self, contacts: list[ContactRow]) -> None:  # ai: claude-sonnet-5-5 | 2026-12-14
+        self._by_slug: dict[str, ContactRow] = {}
+        names: dict[str, list[ContactRow]] = {}
         for contact in contacts:
-            slug = linkedin_profile_slug(contact.get("profile_url"))
+            slug = linkedin_profile_slug(contact.profile_url)  # ai: claude-sonnet-5-5 | 2026-12-14
             if slug:
                 self._by_slug.setdefault(slug, contact)
-            names.setdefault((contact.get("full_name") or "").strip().lower(), []).append(contact)
+            names.setdefault(contact.full_name.strip().lower(), []).append(contact)
         self._by_unique_name = {name: found[0] for name, found in names.items() if name and len(found) == 1}
 
-    def match(self, conversation: SuggestionCandidate) -> dict[str, Any] | None:
+    def match(self, conversation: SuggestionCandidate) -> ContactRow | None:  # ai: claude-sonnet-5-5 | 2026-12-14
         slug = linkedin_profile_slug(conversation.counterpart_profile_url)
         if slug and slug in self._by_slug:
             return self._by_slug[slug]
@@ -262,7 +263,7 @@ def import_conversations(
 # also import_recruiter_emails' storage step (recruiter lead tracking, phase 3).
 def _store_candidate(
     user_id: int, repos: Repositories, candidate: SuggestionCandidate, verdict: Verdict,
-    contact: dict[str, Any] | None, now_iso: str, *, source: str, channel: str,
+    contact: ContactRow | None, now_iso: str, *, source: str, channel: str,
 ) -> tuple[SuggestionUpsert, int]:  # ai: claude-sonnet-5-5 | 2026-12-14
     """Upsert one person's suggestion; for a person already accepted, also log any
     message not on their timeline yet. Returns the upsert's result and how many
@@ -278,7 +279,7 @@ def _store_candidate(
             "reason": verdict.reason,
             "counterpart_name": candidate.counterpart_name,
             "counterpart_profile_url": candidate.counterpart_profile_url,
-            "contact_id": contact["id"] if contact else None,
+            "contact_id": contact.id if contact else None,  # ai: claude-sonnet-5-5 | 2026-12-14
             "conversation_title": candidate.title or None,
             "first_message_at": candidate.first_message_at,
             "last_message_at": candidate.last_message_at,
@@ -324,7 +325,7 @@ def scan_gmail_recruiter_label(gmail: GmailClient, label_name: str, lookback_day
 
 
 # ai: claude-sonnet-5 | 2026-12-04
-def _contact_by_email(user_id: int, repos: Repositories, address: str) -> dict[str, Any] | None:
+def _contact_by_email(user_id: int, repos: Repositories, address: str) -> ContactRow | None:  # ai: claude-sonnet-5-5 | 2026-12-14
     contact_id = repos["contact_emails"].find_contact_id(user_id, address)
     return repos["contacts"].get_by_id(user_id, contact_id) if contact_id is not None else None
 
@@ -611,7 +612,7 @@ def accept_suggestion(
     contact_id = _contact_for(user_id, repos, suggestion, choice, now_iso)
     contact = repos["contacts"].get_by_id(user_id, contact_id)
     # Accepting says "this is a recruiter"; never overwrite a rating already given.
-    if contact is not None and contact.get("recruiter_type") is None:
+    if contact is not None and contact.recruiter_type is None:  # ai: claude-sonnet-5-5 | 2026-12-14
         repos["contacts"].update(user_id, contact_id, {"recruiter_type": "unrated", "decided_by": "manual"})
 
     job_id: int | None = None
