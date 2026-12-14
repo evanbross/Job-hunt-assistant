@@ -13,13 +13,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import contextmanager
 
 import pytest
 from flask import Flask
 
 from backend.db import CaptureQueueOrigin
+from backend.rows.browser_capture_queue import CaptureQueueRow
 from routes.browser_capture import browser_capture_bp
+from tests.row_factories import capture_queue_row
 
 _TEST_USER_ID = 1
 
@@ -32,7 +35,10 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, enqueue_calls: list[tuple]) -> Fl
         def __init__(self) -> None:
             # ai: claude-sonnet-5 | 2026-11-30 -- id 99 is "failed", 100 is "pending",
             # for the retry tests below.
-            self.rows = {99: {"id": 99, "status": "failed"}, 100: {"id": 100, "status": "pending"}}
+            self.rows = {  # ai: claude-sonnet-5-5 | 2026-12-13
+                99: capture_queue_row(id=99, status="failed"),
+                100: capture_queue_row(id=100, status="pending"),
+            }
 
         def enqueue(
             self,
@@ -48,11 +54,11 @@ def _make_app(monkeypatch: pytest.MonkeyPatch, enqueue_calls: list[tuple]) -> Fl
             return 42
 
         # ai: claude-sonnet-5 | 2026-11-30
-        def retry(self, user_id: int, item_id: int) -> dict | None:
+        def retry(self, user_id: int, item_id: int) -> CaptureQueueRow | None:
             row = self.rows.get(item_id)
-            if row is None or row["status"] != "failed":
+            if row is None or row.status != "failed":
                 return None
-            row = {**row, "status": "pending"}
+            row = dataclasses.replace(row, status="pending")  # ai: claude-sonnet-5-5 | 2026-12-13
             self.rows[item_id] = row
             return row
 

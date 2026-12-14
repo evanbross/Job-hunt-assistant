@@ -19,6 +19,7 @@ import dataclasses
 from datetime import UTC, datetime
 from typing import Any
 
+from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.email_sources import EmailSourceRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
@@ -175,3 +176,24 @@ def email_source_row(**fields: Any) -> EmailSourceRow:
         "enabled": 1,
     }
     return EmailSourceRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-13
+def capture_queue_row(**fields: Any) -> CaptureQueueRow:
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "user_id": 1,
+        "url": "https://example.com/jobs/1",
+        "site_name": "Example",
+        "status": "pending",
+        "purpose": "import",
+        "job_id": None,
+        "source_id": None,
+        "origin": "manual",
+        "origin_detail": "",
+        "retry_count": 0,
+        "created_at": "2026-01-15T12:00:00+00:00",
+        "updated_at": "2026-01-15T12:00:00+00:00",
+        "error_msg": "",
+    }
+    return CaptureQueueRow(**{**defaults, **fields})

@@ -334,4 +334,4 @@ def test_hosted_scan_queues_wellfound_jobs_for_the_extension(
         repos["conn"].close()
 
     assert [job.url for job in jobs] == [_CANONICAL_URL]
-    assert [(row["url"], row["site_name"]) for row in queued] == [(_CANONICAL_URL, "Wellfound")]
+    assert [(row.url, row.site_name) for row in queued] == [(_CANONICAL_URL, "Wellfound")]

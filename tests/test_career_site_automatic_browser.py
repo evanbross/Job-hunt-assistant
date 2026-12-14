@@ -139,7 +139,7 @@ def test_scheduled_scan_queues_automatic_browser_source_for_capture(
         source = _source(repos, user_id, source_id)
         queue_rows = [
             r for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["source_id"] == source_id
+            if r.source_id == source_id
         ]
 
     assert source.last_captured_at is None, (
@@ -147,9 +147,9 @@ def test_scheduled_scan_queues_automatic_browser_source_for_capture(
         "the capture actually completes and is imported"
     )
     assert len(queue_rows) == 1
-    assert queue_rows[0]["status"] == "pending"
-    assert queue_rows[0]["purpose"] == "import"
-    assert queue_rows[0]["url"] == source.url
+    assert queue_rows[0].status == "pending"
+    assert queue_rows[0].purpose == "import"
+    assert queue_rows[0].url == source.url
 
 
 def test_scheduled_scan_does_not_requeue_source_already_in_flight(
@@ -186,7 +186,7 @@ def test_scheduled_scan_does_not_requeue_source_already_in_flight(
         set_current_user(repos["conn"].cursor(), user_id)
         queue_rows = [
             r for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["source_id"] == source_id
+            if r.source_id == source_id
         ]
 
     assert len(queue_rows) == 1
@@ -230,12 +230,12 @@ def test_scheduled_scan_pages_linkedin_source_by_next_scan_offset(
         set_current_user(repos["conn"].cursor(), user_id)
         queue_rows = [
             r for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["source_id"] == source_id
+            if r.source_id == source_id
         ]
 
     assert len(queue_rows) == 1
-    assert "start=50" in queue_rows[0]["url"]
-    assert "keywords=engineer" in queue_rows[0]["url"]
+    assert "start=50" in queue_rows[0].url
+    assert "keywords=engineer" in queue_rows[0].url
 
 
 # ai: claude-opus-5-5 | 2026-12-10 -- the offset moved from record_capture_source (run
@@ -414,7 +414,7 @@ def test_enqueue_for_source_dedupes_then_requeues_after_done(
         assert second_id is None, "a pending row for the same source_id must not be duplicated"
 
         claimed = queue_repo.claim_pending(user_id, limit=10)
-        assert claimed[0]["source_id"] == 42
+        assert claimed[0].source_id == 42
         queue_repo.mark_done_by_urls(
             user_id, ["https://www.linkedin.com/jobs/search-results/?currentJobId=1"]
         )
@@ -484,8 +484,8 @@ def test_empty_linkedin_capture_wraps_offset_and_clears_queue_row(
         source = _source(repos, user_id, source_id)
         queue_rows = [
             r for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["source_id"] == source_id
+            if r.source_id == source_id
         ]
     assert source.next_scan_offset == 0
     assert source.last_captured_at
-    assert [r["status"] for r in queue_rows] == ["done"]
+    assert [r.status for r in queue_rows] == ["done"]

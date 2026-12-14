@@ -166,7 +166,8 @@ export interface JdHealthCheckRunStatus {
 export interface BrowserCaptureQueueItem {
   id: number;
   url: string;
-  site_name: string | null;
+  user_id: number;
+  site_name: string;
   status: "pending" | "processing" | "done" | "failed" | string;
   created_at: string;
   updated_at: string;
@@ -175,6 +176,8 @@ export interface BrowserCaptureQueueItem {
   purpose: string;
   job_id: number | null;
   source_id: number | null;
+  origin: string;
+  origin_detail: string;
 }
 
 /** GET /api/browser-capture-queue response. */

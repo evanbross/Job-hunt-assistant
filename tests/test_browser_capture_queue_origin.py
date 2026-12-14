@@ -24,6 +24,7 @@ import config
 from backend.db import CaptureQueueOrigin, get_connection
 from backend.db.repositories.user_accounts import PostgresUserAccountRepository
 from backend.db.row_level_security import set_current_user
+from backend.rows.browser_capture_queue import CaptureQueueRef
 from backend.utils.utils import get_repos
 from routes.import_ import _describe_capture_origin
 from tests.db_roles import runtime_database_url
@@ -79,11 +80,11 @@ def test_enqueue_records_origin_and_find_latest_reads_it_back(pg_dsn: str) -> No
         )
 
     assert exact is not None
-    assert exact["origin"] == "email_scan"
-    assert exact["origin_detail"] == 'WTTJ <alerts@wttj.example> — "5 new jobs"'
-    assert exact["site_name"] == "Welcome to the Jungle"
-    assert exact["created_at"]
-    assert stripped is not None and stripped["id"] == exact["id"]
+    assert exact.origin == "email_scan"
+    assert exact.origin_detail == 'WTTJ <alerts@wttj.example> — "5 new jobs"'
+    assert exact.site_name == "Welcome to the Jungle"
+    assert exact.created_at
+    assert stripped is not None and stripped.id == exact.id
 
 
 def test_specialized_enqueues_record_fixed_origins(pg_dsn: str) -> None:
@@ -99,10 +100,11 @@ def test_specialized_enqueues_record_fixed_origins(pg_dsn: str) -> None:
         source_row = queue_repo.find_latest_for_url(user_id, source_url)
         check_row = queue_repo.find_latest_for_url(user_id, check_url)
 
-    assert source_row["origin"] == "career_site"
-    assert source_row["origin_detail"] == "Example Careers"
-    assert check_row["origin"] == "status_check"
-    assert check_row["origin_detail"] == "Job #7 (closed_req)"
+    assert source_row is not None and check_row is not None
+    assert source_row.origin == "career_site"
+    assert source_row.origin_detail == "Example Careers"
+    assert check_row.origin == "status_check"
+    assert check_row.origin_detail == "Job #7 (closed_req)"
 
 
 # ai: claude-sonnet-5 | 2026-10-15
@@ -147,9 +149,9 @@ def test_mark_done_by_urls_still_matches_after_a_stale_processing_reset(
         queue_repo.mark_done_by_urls(user_id, [url])
         repos["conn"].commit()
 
-        rows = [r for r in queue_repo.get_all(user_id) if r["url"] == url]
+        rows = [r for r in queue_repo.get_all(user_id) if r.url == url]
 
-    assert rows[0]["status"] == "done"
+    assert rows[0].status == "done"
 
 
 def test_find_latest_for_url_never_returns_another_users_row(pg_dsn: str) -> None:
@@ -227,14 +229,14 @@ def test_mark_failed_if_current_fails_the_claimed_attempt(pg_dsn: str) -> None:
         repos["conn"].commit()
 
         updated = queue_repo.mark_failed_if_current(
-            user_id, claimed["id"], claimed["retry_count"], "Looks like a login wall"
+            user_id, claimed.id, claimed.retry_count, "Looks like a login wall"
         )
         repos["conn"].commit()
         row = queue_repo.get_all(user_id)[0]
 
-    assert updated == {"id": claimed["id"], "source_id": source_id}
-    assert row["status"] == "failed"
-    assert row["error_msg"] == "Looks like a login wall"
+    assert updated == CaptureQueueRef(id=claimed.id, source_id=source_id)
+    assert row.status == "failed"
+    assert row.error_msg == "Looks like a login wall"
 
 
 def test_mark_failed_if_current_never_overwrites_a_completed_capture(pg_dsn: str) -> None:
@@ -255,13 +257,13 @@ def test_mark_failed_if_current_never_overwrites_a_completed_capture(pg_dsn: str
         repos["conn"].commit()
 
         updated = queue_repo.mark_failed_if_current(
-            user_id, claimed["id"], claimed["retry_count"], "Timed out waiting for a response"
+            user_id, claimed.id, claimed.retry_count, "Timed out waiting for a response"
         )
         repos["conn"].commit()
         row = queue_repo.get_all(user_id)[0]
 
     assert updated is None
-    assert row["status"] == "done"
+    assert row.status == "done"
 
 
 def test_mark_failed_if_current_never_touches_a_superseded_attempt(pg_dsn: str) -> None:
@@ -284,25 +286,25 @@ def test_mark_failed_if_current_never_touches_a_superseded_attempt(pg_dsn: str) 
             cur.execute(
                 "UPDATE browser_capture_queue SET updated_at = NOW() - INTERVAL '11 minutes'"
                 " WHERE id = %s",
-                (first_attempt["id"],),
+                (first_attempt.id,),
             )
         repos["conn"].commit()
         (second_attempt,) = queue_repo.claim_pending(user_id, limit=10)
         repos["conn"].commit()
-        assert second_attempt["id"] == first_attempt["id"]
-        assert second_attempt["retry_count"] == first_attempt["retry_count"] + 1
+        assert second_attempt.id == first_attempt.id
+        assert second_attempt.retry_count == first_attempt.retry_count + 1
 
         # The first attempt's own (now-late) failure report names its
         # original, now-superseded retry_count.
         updated = queue_repo.mark_failed_if_current(
-            user_id, first_attempt["id"], first_attempt["retry_count"], "The extension gave up"
+            user_id, first_attempt.id, first_attempt.retry_count, "The extension gave up"
         )
         repos["conn"].commit()
         row = queue_repo.get_all(user_id)[0]
 
     assert updated is None
-    assert row["status"] == "processing"
-    assert row["retry_count"] == first_attempt["retry_count"] + 1
+    assert row.status == "processing"
+    assert row.retry_count == first_attempt.retry_count + 1
 
 
 def test_report_capture_failed_marks_the_claimed_attempt_and_flags_the_source(pg_dsn: str) -> None:
@@ -326,14 +328,14 @@ def test_report_capture_failed_marks_the_claimed_attempt_and_flags_the_source(pg
         (claimed,) = repos["browser_capture_queue"].claim_pending(user_id, limit=10)
         repos["conn"].commit()
 
-    _report_capture_failed(user_id, claimed["id"], claimed["retry_count"], "Looks like a login wall", True)
+    _report_capture_failed(user_id, claimed.id, claimed.retry_count, "Looks like a login wall", True)
 
     with get_repos(user_id) as repos:
         set_current_user(repos["conn"].cursor(), user_id)
         row = repos["browser_capture_queue"].get_all(user_id)[0]
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-    assert row["status"] == "failed"
+    assert row.status == "failed"
     assert source.needs_attention == 1
     assert source.attention_reason == "Looks like a login wall"
 
@@ -359,7 +361,7 @@ def test_report_capture_failed_is_a_no_op_once_the_capture_already_succeeded(pg_
         repos["conn"].commit()
 
     _report_capture_failed(
-        user_id, claimed["id"], claimed["retry_count"], "Timed out waiting for a response", True
+        user_id, claimed.id, claimed.retry_count, "Timed out waiting for a response", True
     )
 
     with get_repos(user_id) as repos:
@@ -367,7 +369,7 @@ def test_report_capture_failed_is_a_no_op_once_the_capture_already_succeeded(pg_
         row = repos["browser_capture_queue"].get_all(user_id)[0]
         source = repos["career_sites"].get_by_id(user_id, source_id)
 
-    assert row["status"] == "done"
+    assert row.status == "done"
     assert source.needs_attention == 0
 
 

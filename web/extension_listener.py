@@ -87,7 +87,7 @@ def _claim_browser_capture_queue(user_id: int) -> list[dict]:
             user_id, limit=BROWSER_QUEUE_CLAIM_BATCH_SIZE
         )
         repos["conn"].commit()
-    return items
+    return [item.to_json() for item in items]  # ai: claude-sonnet-5-5 | 2026-12-13
 
 
 # ai: claude-sonnet-5 | 2026-07-22
@@ -310,7 +310,7 @@ def _report_capture_failed(
         updated = repos["browser_capture_queue"].mark_failed_if_current(
             user_id, queue_id, attempt, reason
         )
-        source_id = updated.get("source_id") if updated is not None else None
+        source_id = updated.source_id if updated is not None else None  # ai: claude-sonnet-5-5 | 2026-12-13
         if needs_login and source_id is not None:
             repos["career_sites"].flag_attention(user_id, source_id, reason)
         repos["conn"].commit()

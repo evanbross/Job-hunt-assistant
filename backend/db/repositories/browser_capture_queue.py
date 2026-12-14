@@ -29,10 +29,15 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+
+from backend.rows.browser_capture_queue import (
+    CaptureQueueLookup,
+    CaptureQueueRef,
+    CaptureQueueRow,
+    ClaimedCapture,
+)
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 # ai: claude-sonnet-4-6 | 2026-06-16
 BROWSER_QUEUE_MAX_RETRIES = 5
@@ -198,7 +203,7 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
         return cur.fetchone()["id"]
 
     # ai: claude-opus-5-5 | 2026-10-14
-    def find_latest_for_url(self, user_id: int, url: str) -> dict[str, Any] | None:
+    def find_latest_for_url(self, user_id: int, url: str) -> CaptureQueueLookup | None:  # ai: claude-sonnet-5-5 | 2026-12-13
         """Return the most recent queue row for `url` (any status), or None.
 
         Matches the same way enqueue()/mark_done_by_urls() do -- exact URL or the
@@ -215,10 +220,10 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             " LIMIT 1",
             (user_id, url, url, url),
         ).fetchone()
-        return _row_to_dict(row) if row else None
+        return CaptureQueueLookup.from_db(row) if row else None  # ai: claude-sonnet-5-5 | 2026-12-13
 
     # ai: claude-sonnet-5 | 2026-07-23
-    def claim_pending(self, user_id: int, limit: int = 10) -> list[dict[str, Any]]:
+    def claim_pending(self, user_id: int, limit: int = 10) -> list[ClaimedCapture]:  # ai: claude-sonnet-5-5 | 2026-12-13
         now = datetime.now(UTC).isoformat(timespec="seconds")
         stale_cutoff = (datetime.now(UTC) - timedelta(minutes=10)).isoformat(
             timespec="seconds"
@@ -260,7 +265,7 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             " RETURNING id, url, site_name, purpose, job_id, source_id, origin, retry_count",
             (now, user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ClaimedCapture.from_db(r) for r in cur.fetchall()]  # ai: claude-sonnet-5-5 | 2026-12-13
 
     # ai: claude-sonnet-5 | 2026-07-22
     def has_pending(self, user_id: int) -> bool:
@@ -320,7 +325,7 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
     # ai: claude-sonnet-5 | 2026-11-29
     def mark_failed_if_current(
         self, user_id: int, item_id: int, attempt_retry_count: int, error_msg: str
-    ) -> dict[str, Any] | None:
+    ) -> CaptureQueueRef | None:  # ai: claude-sonnet-5-5 | 2026-12-13
         """Mark item_id failed, but only if it is still the same attempt the
         extension was given: status is still 'processing' and retry_count
         still equals attempt_retry_count, the value claim_pending() returned
@@ -346,14 +351,14 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             (error_msg[:500], now, item_id, user_id, attempt_retry_count),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CaptureQueueRef.from_db(row) if row else None  # ai: claude-sonnet-5-5 | 2026-12-13
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[CaptureQueueRow]:  # ai: claude-sonnet-5-5 | 2026-12-13
         cur = self._execute(
             "SELECT * FROM browser_capture_queue WHERE user_id = %s ORDER BY created_at DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CaptureQueueRow.from_db(r) for r in cur.fetchall()]  # ai: claude-sonnet-5-5 | 2026-12-13
 
     # ai: claude-sonnet-5 | 2026-11-30
     # Puts a permanently-failed item back in line for one more attempt, for
@@ -363,7 +368,7 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
     # failed again once retry_count reaches BROWSER_QUEUE_MAX_RETRIES, same
     # as any other attempt. Only a 'failed' row is eligible, so this can't
     # reopen a 'done' item or step on one still 'pending'/'processing'.
-    def retry(self, user_id: int, item_id: int) -> dict[str, Any] | None:
+    def retry(self, user_id: int, item_id: int) -> CaptureQueueRow | None:  # ai: claude-sonnet-5-5 | 2026-12-13
         now = datetime.now(UTC).isoformat(timespec="seconds")
         cur = self._execute(
             "UPDATE browser_capture_queue"
@@ -375,7 +380,7 @@ class PostgresBrowserCaptureQueueRepository(_BaseRepo):
             (now, item_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CaptureQueueRow.from_db(row) if row else None  # ai: claude-sonnet-5-5 | 2026-12-13
 
     def delete(self, user_id: int, item_id: int) -> None:
         self._execute(

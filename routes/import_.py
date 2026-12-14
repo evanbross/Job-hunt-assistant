@@ -256,10 +256,10 @@ def _describe_capture_origin(user_id: int, body: dict, trigger: str) -> dict[str
     with get_repos(user_id) as repos:
         queue_row = repos["browser_capture_queue"].find_latest_for_url(user_id, queue_url)
     if queue_row:
-        origin_key = str(queue_row.get("origin") or "")
-        origin["queue_reason"] = CAPTURE_QUEUE_ORIGIN_LABELS.get(origin_key, origin_key)
-        origin["queue_detail"] = str(queue_row.get("origin_detail") or "")
-        origin["queued_at"] = str(queue_row.get("created_at") or "")
+        # ai: claude-sonnet-5-5 | 2026-12-13
+        origin["queue_reason"] = CAPTURE_QUEUE_ORIGIN_LABELS.get(queue_row.origin, queue_row.origin)
+        origin["queue_detail"] = queue_row.origin_detail
+        origin["queued_at"] = queue_row.created_at
     return origin
 
 

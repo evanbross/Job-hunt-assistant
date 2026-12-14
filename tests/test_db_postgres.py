@@ -533,8 +533,8 @@ def test_browser_capture_queue_retry_only_flips_a_failed_item(pg_dsn: str) -> No
         retried = repos["browser_capture_queue"].retry(user_id, failed_id)
         repos["conn"].commit()
         assert retried is not None
-        assert retried["status"] == "pending"
-        assert retried["error_msg"] == ""
+        assert retried.status == "pending"
+        assert retried.error_msg == ""
 
         # Already back to pending -- a second retry call finds nothing eligible.
         assert repos["browser_capture_queue"].retry(user_id, failed_id) is None

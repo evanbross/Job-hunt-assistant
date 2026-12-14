@@ -597,9 +597,9 @@ def test_run_req_closed_scan_prioritizes_never_checked_job_over_cap(
         with patch("routes.applications._check_closed_req", return_value="open"):
             _run_req_closed_scan(user_id)
 
-        rows = [r for r in queue_repo.get_all(user_id) if r["purpose"] == "closed_req"]
+        rows = [r for r in queue_repo.get_all(user_id) if r.purpose == "closed_req"]
         assert any(
-            r["job_id"] == queue_job_id for r in rows
+            r.job_id == queue_job_id for r in rows
         ), "pre-triage queue job never got a browser-check slot"
     finally:
         repos["conn"].close()
@@ -675,13 +675,13 @@ def test_run_req_closed_scan_escalates_wellfound_bad_url_to_browser_check(
         rows = [
             r
             for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["purpose"] == "closed_req"
+            if r.purpose == "closed_req"
         ]
         assert any(
-            r["job_id"] == job_id for r in rows
+            r.job_id == job_id for r in rows
         ), "wellfound job reported 'bad_url' never got a browser-check slot"
-        matching = next(r for r in rows if r["job_id"] == job_id)
-        assert matching["site_name"] == "Wellfound (closed-req check)"
+        matching = next(r for r in rows if r.job_id == job_id)
+        assert matching.site_name == "Wellfound (closed-req check)"
 
         assert result["bad_url_count"] == 0
     finally:
@@ -717,13 +717,13 @@ def test_run_req_closed_scan_escalates_kforce_open_to_browser_check(
         rows = [
             r
             for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["purpose"] == "closed_req"
+            if r.purpose == "closed_req"
         ]
         assert any(
-            r["job_id"] == job_id for r in rows
+            r.job_id == job_id for r in rows
         ), "kforce job reported 'open' never got a browser-check slot"
-        matching = next(r for r in rows if r["job_id"] == job_id)
-        assert matching["site_name"] == "Kforce (closed-req check)"
+        matching = next(r for r in rows if r.job_id == job_id)
+        assert matching.site_name == "Kforce (closed-req check)"
 
         assert result["kept_count"] == 1
     finally:
@@ -768,13 +768,13 @@ def test_run_req_closed_scan_rechecks_entire_pool_in_one_run(
         try:
             queue_repo = drain_repos["browser_capture_queue"]
             claimed = queue_repo.claim_pending(user_id, limit=100)
-            if any(item["job_id"] == closed_job_id for item in claimed):
+            if any(item.job_id == closed_job_id for item in claimed):
                 drain_repos["jobs"].update(
                     user_id,
                     closed_job_id,
                     {"job_queue_status": "skipped", "skip_reason": "req_closed"},
                 )
-            queue_repo.mark_done_by_urls(user_id, [item["url"] for item in claimed])
+            queue_repo.mark_done_by_urls(user_id, [item.url for item in claimed])
             drain_repos["conn"].commit()
         finally:
             drain_repos["conn"].close()
@@ -788,13 +788,13 @@ def test_run_req_closed_scan_rechecks_entire_pool_in_one_run(
         rows = [
             r
             for r in check_repos["browser_capture_queue"].get_all(user_id)
-            if r["purpose"] == "closed_req"
+            if r.purpose == "closed_req"
         ]
         closed_job = check_repos["jobs"].get_by_id(user_id, closed_job_id)
     finally:
         check_repos["conn"].close()
 
-    assert {r["job_id"] for r in rows} == set(job_ids)
+    assert {r.job_id for r in rows} == set(job_ids)
     assert closed_job.skip_reason == "req_closed"
     assert result["browser_checks_total"] == total
     assert result["browser_checks_done"] == total
@@ -905,7 +905,7 @@ def test_run_req_closed_scan_sets_unreachable_since_when_browser_recheck_fails(
         try:
             queue_repo = drain_repos["browser_capture_queue"]
             for item in queue_repo.claim_pending(user_id, limit=100):
-                queue_repo.mark_failed(user_id, item["id"], "extension gave up")
+                queue_repo.mark_failed(user_id, item.id, "extension gave up")
             drain_repos["conn"].commit()
         finally:
             drain_repos["conn"].close()
@@ -953,7 +953,7 @@ def test_run_req_closed_scan_stops_batching_when_extension_offline(
         rows = [
             r
             for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["purpose"] == "closed_req"
+            if r.purpose == "closed_req"
         ]
     finally:
         repos["conn"].close()
@@ -1063,7 +1063,7 @@ def test_enqueue_once_for_purpose_skips_duplicate_while_in_flight(
         )
         assert second_id is None
 
-        rows = [r for r in queue_repo.get_all(user_id) if r["purpose"] == "closed_req"]
+        rows = [r for r in queue_repo.get_all(user_id) if r.purpose == "closed_req"]
         assert len(rows) == 1
     finally:
         repos["conn"].close()
@@ -1099,7 +1099,7 @@ def test_enqueue_once_for_purpose_queues_distinct_query_form_urls(
         )
         assert second_id is not None
 
-        rows = [r for r in queue_repo.get_all(user_id) if r["purpose"] == "closed_req"]
+        rows = [r for r in queue_repo.get_all(user_id) if r.purpose == "closed_req"]
         assert len(rows) == 2
     finally:
         repos["conn"].close()
@@ -1127,8 +1127,8 @@ def test_enqueue_once_for_purpose_reenqueues_after_done(
         )  # processing -> done
         repos["conn"].commit()
 
-        rows = [r for r in queue_repo.get_all(user_id) if r["purpose"] == "closed_req"]
-        assert rows[0]["status"] == "done"
+        rows = [r for r in queue_repo.get_all(user_id) if r.purpose == "closed_req"]
+        assert rows[0].status == "done"
 
         second_id = queue_repo.enqueue_once_for_purpose(
             user_id,
@@ -1139,7 +1139,7 @@ def test_enqueue_once_for_purpose_reenqueues_after_done(
         )
         assert second_id is not None
 
-        rows = [r for r in queue_repo.get_all(user_id) if r["purpose"] == "closed_req"]
+        rows = [r for r in queue_repo.get_all(user_id) if r.purpose == "closed_req"]
         assert len(rows) == 2
     finally:
         repos["conn"].close()
@@ -1270,14 +1270,14 @@ def test_submit_closed_req_capture_marks_closed_job_from_authenticated_html(
         queue_rows = [
             r
             for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["job_id"] == job_id
+            if r.job_id == job_id
         ]
     finally:
         repos["conn"].close()
 
     assert updated_job.job_queue_status == "skipped"
     assert updated_job.skip_reason == "req_closed"
-    assert queue_rows[0]["status"] == "done"
+    assert queue_rows[0].status == "done"
 
 
 def test_submit_closed_req_capture_leaves_open_job_untouched(
@@ -1330,13 +1330,13 @@ def test_submit_closed_req_capture_leaves_open_job_untouched(
         queue_rows = [
             r
             for r in repos["browser_capture_queue"].get_all(user_id)
-            if r["job_id"] == job_id
+            if r.job_id == job_id
         ]
     finally:
         repos["conn"].close()
 
     assert updated_job.job_queue_status == "pending_review"
-    assert queue_rows[0]["status"] == "done"
+    assert queue_rows[0].status == "done"
 
 
 # ─── scan-closed-reqs routes (platform selection) ───────────────────────────────

@@ -54,6 +54,7 @@ from backend.db import (
     Repositories,
 )
 from backend.email.classification import maybe_mark_source_email_read
+from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.jobs import JobRow, SheetEntryRow
 from backend.rows.serialize import iso_or_none
 from backend.rows.stages import StageRow
@@ -800,13 +801,12 @@ def _closed_req_browser_queue_snapshot(repos: Repositories, user_id: int) -> dic
     rows = [
         r
         for r in repos["browser_capture_queue"].get_all(user_id)
-        if r.get("purpose") == "closed_req"
+        if r.purpose == "closed_req"  # ai: claude-sonnet-5-5 | 2026-12-13
     ]
     counts = {"pending": 0, "processing": 0, "done": 0, "failed": 0}
     for row in rows:
-        status = row.get("status")
-        if status in counts:
-            counts[status] += 1
+        if row.status in counts:  # ai: claude-sonnet-5-5 | 2026-12-13
+            counts[row.status] += 1
     remaining = counts["pending"] + counts["processing"]
     poll_cycles_remaining = -(
         -remaining // BROWSER_QUEUE_CLAIM_BATCH_SIZE
@@ -1110,10 +1110,10 @@ def run_req_closed_scan_task(
                 # get_all() returns newest-first, so the first row seen per job is
                 # its current recheck — older 'done' rows from earlier scan runs
                 # must not be mistaken for this batch's result.
-                latest_by_job: dict[int, dict] = {}
+                latest_by_job: dict[int, CaptureQueueRow] = {}  # ai: claude-sonnet-5-5 | 2026-12-13
                 for row in repos["browser_capture_queue"].get_all(user_id):
-                    row_job_id = row.get("job_id")
-                    if row.get("purpose") != "closed_req":
+                    row_job_id = row.job_id
+                    if row.purpose != "closed_req" or row_job_id is None:  # ai: claude-sonnet-5-5 | 2026-12-13
                         continue
                     if row_job_id not in items_by_job_id:
                         continue
@@ -1125,7 +1125,7 @@ def run_req_closed_scan_task(
                     row = latest_by_job.get(batch_job_id)
                     # A row deleted mid-scan (e.g. via the queue-management UI)
                     # can't be waited on — treat it as finished.
-                    status = (row or {}).get("status") or "done"
+                    status = row.status if row else "done"  # ai: claude-sonnet-5-5 | 2026-12-13
                     if status in ("pending", "processing"):
                         remaining += 1
                         continue
@@ -1262,11 +1262,10 @@ def run_req_closed_scan_task(
                 # mid-run and only the first batches complete.
                 last_checked: dict[int, str] = {}
                 for row in repos["browser_capture_queue"].get_all(user_id):
-                    if row.get("purpose") != "closed_req" or row.get("job_id") is None:
+                    if row.purpose != "closed_req" or row.job_id is None:  # ai: claude-sonnet-5-5 | 2026-12-13
                         continue
-                    created = row.get("created_at") or ""
-                    if created > last_checked.get(row["job_id"], ""):
-                        last_checked[row["job_id"]] = created
+                    if row.created_at > last_checked.get(row.job_id, ""):  # ai: claude-sonnet-5-5 | 2026-12-13
+                        last_checked[row.job_id] = row.created_at
                 to_browser_check.sort(
                     key=lambda item: last_checked.get(item[0].id, "")
                 )

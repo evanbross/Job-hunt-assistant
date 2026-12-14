@@ -293,9 +293,8 @@ then commit, push and merge.
 
 - [x] pyright gate; `jobs` (JobRow, DuplicateCandidate and the nine narrowed queries);
       `application_stages`; `user_accounts`; `career_site_sources`; `email_sources`
-      (all 2026-12-13, main up to de778d3).
-- [ ] `browser_capture_queue` -- next; its rows cross the extension boundary.
-- [ ] `lead_suggestions` (7 dict conversions), `contacts` (5), `outreach_templates` (4),
+      `browser_capture_queue` (all 2026-12-13).
+- [ ] Next: `lead_suggestions` (7 dict conversions), `contacts` (5), `outreach_templates` (4),
       `contact_employment_history` (4).
 - [ ] 3 each: `relevance_feedback`, `penalty_rules`, `outreach_batches`, `leads`,
       `job_contacts`, `jd_health_check_targets`, `interactions`, `extension_tokens`;

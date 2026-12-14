@@ -50,7 +50,9 @@ def list_queue() -> tuple:
     try:
         with get_repos() as repos:
             items = repos["browser_capture_queue"].get_all(current_user_id())
-        return jsonify({"items": items, "max_retries": BROWSER_QUEUE_MAX_RETRIES}), 200
+        return jsonify(
+            {"items": [item.to_json() for item in items], "max_retries": BROWSER_QUEUE_MAX_RETRIES}  # ai: claude-sonnet-5-5 | 2026-12-13
+        ), 200
     except Exception as exc:
         logger.warning("Failed to list browser capture queue: %s", exc)
         return jsonify({"error": "Could not retrieve queue."}), 500
@@ -116,7 +118,7 @@ def retry_queue_item(item_id: int) -> tuple:
             if item is None:
                 return jsonify({"error": "Item not found or not failed"}), 404
             repos["conn"].commit()
-        return jsonify(item), 200
+        return jsonify(item.to_json()), 200  # ai: claude-sonnet-5-5 | 2026-12-13
     except Exception as exc:
         logger.warning("Failed to retry browser capture queue item %s: %s", item_id, exc)
         return jsonify({"error": "Could not retry item."}), 500
