@@ -237,10 +237,10 @@ export interface SuggestionMessage {
   text: string;
 }
 
-/** A lead_suggestions row: one LinkedIn conversation that may be a recruiter reaching out. */
+/** A lead_suggestions row: one person's LinkedIn or labeled Gmail conversations that may be a recruiter reaching out. */
 export interface LeadSuggestion {
   id: number;
-  source: "linkedin_messages";
+  source: "linkedin_messages" | "gmail_recruiter_label";
   external_ref: string;
   status: SuggestionStatus;
   detection: "contact" | "title" | "ai" | null;

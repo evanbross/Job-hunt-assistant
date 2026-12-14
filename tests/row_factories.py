@@ -23,6 +23,7 @@ from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.email_sources import EmailSourceRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
+from backend.rows.lead_suggestions import UnclassifiedSuggestion
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import UserAccountRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
@@ -197,3 +198,32 @@ def capture_queue_row(**fields: Any) -> CaptureQueueRow:
         "error_msg": "",
     }
     return CaptureQueueRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-14
+def unclassified_suggestion(**fields: Any) -> UnclassifiedSuggestion:
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "source": "linkedin_messages",
+        "external_ref": "person:sam-s",
+        "status": "unclassified",
+        "detection": None,
+        "reason": None,
+        "counterpart_name": "Sam Stranger",
+        "counterpart_profile_url": None,
+        "contact_id": None,
+        "job_id": None,
+        "conversation_title": None,
+        "role_guess": None,
+        "hiring_company_guess": None,
+        "recruiter_company_guess": None,
+        "first_message_at": "2026-01-15T12:00:00+00:00",
+        "last_message_at": "2026-01-15T12:00:00+00:00",
+        "message_count": 1,
+        "messages": [],
+        "imported_at": "2026-01-15T12:00:00+00:00",
+        "decided_at": None,
+        "contact_position": None,
+        "contact_company": None,
+    }
+    return UnclassifiedSuggestion(**{**defaults, **fields})

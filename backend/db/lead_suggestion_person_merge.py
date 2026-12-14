@@ -48,6 +48,7 @@ from backend.leads.linkedin_messages import (
     SUGGESTION_SOURCE,
     suggestion_ref,
 )
+from backend.rows.lead_suggestions import LeadSuggestionFullRow
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +64,14 @@ def merge_lead_suggestions_by_person(conn: Any) -> int:
     if cur.fetchone() is None:
         return 0
     cur.execute("SELECT * FROM lead_suggestions WHERE source = %s ORDER BY id", (SUGGESTION_SOURCE,))
-    people: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
-    for row in cur.fetchall():
-        people[(row["user_id"], suggestion_ref(row["counterpart_profile_url"], row["counterpart_name"]))].append(row)
+    people: dict[tuple[int, str], list[LeadSuggestionFullRow]] = defaultdict(list)  # ai: claude-sonnet-5-5 | 2026-12-14
+    for row in (LeadSuggestionFullRow.from_db(found) for found in cur.fetchall()):
+        people[(row.user_id, suggestion_ref(row.counterpart_profile_url, row.counterpart_name))].append(row)
 
     folded = 0
     repo = PostgresLeadSuggestionRepository(conn)
     for (user_id, ref), rows in people.items():
-        if len(rows) == 1 and rows[0]["external_ref"] == ref:
+        if len(rows) == 1 and rows[0].external_ref == ref:
             continue
         repo.fold(user_id, rows, ref)  # ai: claude-opus-5-5 | 2026-11-18 -- moved to the repository
         folded += len(rows) - 1

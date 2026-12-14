@@ -24,6 +24,7 @@ import pytest
 from backend.ai_provider import AIProviderError
 from backend.leads import lead_suggestions
 from backend.leads.lead_suggestions import classify_conversations
+from backend.rows.lead_suggestions import UnclassifiedSuggestion
 from backend.task_progress import TaskProgress
 from backend.user_events import UserEventTopic
 from routes.lead_suggestions import (
@@ -43,6 +44,7 @@ from tests.linkedin_export_fixtures import (
     message_row,
     profile_url,
 )
+from tests.row_factories import unclassified_suggestion
 from tests.task_doubles import RecordedDelays
 
 
@@ -145,7 +147,7 @@ def test_the_check_classifies_waiting_rows_and_stops_cleanly_on_an_ai_failure(
     client, user_id = client_and_user
     upload(client, ROWS)  # nobody is in Contacts: all four wait for the AI
 
-    def failing(user: int, rows: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    def failing(user: int, rows: list[UnclassifiedSuggestion]) -> dict[int, dict[str, Any]]:
         raise AIProviderError("Rate limited")
 
     monkeypatch.setattr("routes.lead_suggestions.classify_conversations", failing)
@@ -156,11 +158,11 @@ def test_the_check_classifies_waiting_rows_and_stops_cleanly_on_an_ai_failure(
 
     seen: list[list[str]] = []
 
-    def fake(user: int, rows: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
-        seen.append([row["counterpart_name"] for row in rows])
+    def fake(user: int, rows: list[UnclassifiedSuggestion]) -> dict[int, dict[str, Any]]:
+        seen.append([row.counterpart_name for row in rows])  # ai: claude-sonnet-5-5 | 2026-12-14
         return {
-            row["id"]: {"status": "suggested", "reason": "Pitches a role", "role_guess": "Principal Engineer"}
-            if row["counterpart_name"] == "Sam Stranger"
+            row.id: {"status": "suggested", "reason": "Pitches a role", "role_guess": "Principal Engineer"}
+            if row.counterpart_name == "Sam Stranger"
             else {"status": "not_recruiter", "reason": "Social"}
             for row in rows
         }
@@ -309,12 +311,12 @@ class _FakeClient:
         return self.reply
 
 
-def _waiting_row(suggestion_id: int, name: str, text: str) -> dict[str, Any]:
-    return {
-        "id": suggestion_id, "counterpart_name": name, "conversation_title": None,
-        "contact_position": "Talent Partner", "contact_company": None,
-        "messages": [{"from_owner": False, "subject": "", "text": text}],
-    }
+# ai: claude-sonnet-5-5 | 2026-12-14
+def _waiting_row(suggestion_id: int, name: str, text: str) -> UnclassifiedSuggestion:
+    return unclassified_suggestion(
+        id=suggestion_id, counterpart_name=name, contact_position="Talent Partner",
+        messages=[{"from_owner": False, "subject": "", "text": text}],
+    )
 
 
 def test_the_classifier_over_suggests_when_the_reply_skips_a_conversation(monkeypatch: pytest.MonkeyPatch) -> None:

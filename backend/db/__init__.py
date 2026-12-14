@@ -86,6 +86,7 @@ from .interfaces import (
     IJobRepository,
     IJobStatusHistoryRepository,
     ILeadRepository,
+    ILeadSuggestionRepository,
     IOutreachBatchRepository,
     IOutreachTemplateRepository,
     IPenaltyRuleRepository,
@@ -195,6 +196,7 @@ __all__ = [
     "IApplicationStageStatusRepository",
     "ICandidateProfileRepository",
     "IBrowserCaptureQueueRepository",
+    "ILeadSuggestionRepository",
     "ICareerRejectionRuleRepository",
     "ICareerScanDigestLogRepository",
     "ICareerScanFailureRepository",
@@ -482,7 +484,7 @@ class Repositories(TypedDict):
     interactions: Any
     job_contacts: Any
     leads: Any
-    lead_suggestions: Any
+    lead_suggestions: ILeadSuggestionRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     lead_follow_up_digest_log: Any
     job_sightings: Any
     contact_employment_history: Any

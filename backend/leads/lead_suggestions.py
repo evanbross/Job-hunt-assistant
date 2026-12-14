@@ -86,6 +86,11 @@ from backend.leads.linkedin_messages import (
     SuggestionCandidate,
     captured_candidate,
 )
+from backend.rows.lead_suggestions import (
+    LeadSuggestionRow,
+    SuggestionUpsert,
+    UnclassifiedSuggestion,
+)
 from backend.utils.rich_text import plain_text_to_html, sanitize_rich_text
 
 logger = logging.getLogger(__name__)
@@ -244,7 +249,7 @@ def import_conversations(
             user_id, repos, conversation, contacts_verdict(contact), contact, now_iso,
             source=SUGGESTION_SOURCE, channel="linkedin",
         )
-        if stored["inserted"]:
+        if stored.inserted:  # ai: claude-sonnet-5-5 | 2026-12-14
             outcome.added += 1
         else:
             outcome.refreshed += 1
@@ -258,7 +263,7 @@ def import_conversations(
 def _store_candidate(
     user_id: int, repos: Repositories, candidate: SuggestionCandidate, verdict: Verdict,
     contact: dict[str, Any] | None, now_iso: str, *, source: str, channel: str,
-) -> tuple[dict[str, Any], int]:
+) -> tuple[SuggestionUpsert, int]:  # ai: claude-sonnet-5-5 | 2026-12-14
     """Upsert one person's suggestion; for a person already accepted, also log any
     message not on their timeline yet. Returns the upsert's result and how many
     messages were logged."""
@@ -283,9 +288,9 @@ def _store_candidate(
         now_iso,
     )
     logged = 0
-    if stored["status"] == "accepted" and stored["contact_id"] is not None:
+    if stored.status == "accepted" and stored.contact_id is not None:  # ai: claude-sonnet-5-5 | 2026-12-14
         logged = _log_messages(
-            repos, user_id, messages, stored["contact_id"], stored["job_id"], now_iso,
+            repos, user_id, messages, stored.contact_id, stored.job_id, now_iso,
             channel=channel, source=_LOGGED_SOURCE_FOR[source],
         )
     return stored, logged
@@ -342,7 +347,7 @@ def import_recruiter_emails(user_id: int, repos: Repositories, scan: LabelScan, 
             user_id, repos, candidate, contacts_verdict(contact), contact, now_iso,
             source=GMAIL_SUGGESTION_SOURCE, channel=GMAIL_CHANNEL,
         )
-        if stored["inserted"]:
+        if stored.inserted:  # ai: claude-sonnet-5-5 | 2026-12-14
             outcome.added += 1
         else:
             outcome.refreshed += 1
@@ -359,7 +364,7 @@ def _fold_captured_rows(user_id: int, repos: Repositories, candidate: Suggestion
     suggestions = repos["lead_suggestions"]
     holders = [
         row for row in suggestions.holding_conversations(user_id, list(candidate.conversation_ids))
-        if row["external_ref"] != candidate.ref
+        if row.external_ref != candidate.ref
     ]
     if not holders:
         return
@@ -369,9 +374,9 @@ def _fold_captured_rows(user_id: int, repos: Repositories, candidate: Suggestion
     if not vanity_url or is_linkedin_member_id_url(vanity_url):
         return
     for row in holders:
-        member_id_url = row["counterpart_profile_url"]
-        if row["contact_id"] is not None and is_linkedin_member_id_url(member_id_url):
-            repos["contacts"].replace_member_id_url(user_id, row["contact_id"], member_id_url, vanity_url)
+        member_id_url = row.counterpart_profile_url  # ai: claude-sonnet-5-5 | 2026-12-14
+        if row.contact_id is not None and member_id_url and is_linkedin_member_id_url(member_id_url):
+            repos["contacts"].replace_member_id_url(user_id, row.contact_id, member_id_url, vanity_url)
 
 
 # ai: claude-opus-5-5 | 2026-11-18
@@ -394,8 +399,8 @@ def _known_person(user_id: int, repos: Repositories, candidate: SuggestionCandid
     if holders:
         kept, _ = merged_row(holders)
         if len(holders) > 1:
-            suggestions.fold(user_id, holders, kept["external_ref"])
-            kept = suggestions.with_ref(user_id, SUGGESTION_SOURCE, kept["external_ref"]) or kept
+            suggestions.fold(user_id, holders, kept.external_ref)  # ai: claude-sonnet-5-5 | 2026-12-14
+            kept = suggestions.with_ref(user_id, SUGGESTION_SOURCE, kept.external_ref) or kept
     else:
         named = suggestions.with_counterpart_name(user_id, candidate.counterpart_name)
         if len(named) != 1:
@@ -403,9 +408,9 @@ def _known_person(user_id: int, repos: Repositories, candidate: SuggestionCandid
         kept = named[0]
     return replace(
         candidate,
-        ref=kept["external_ref"],
-        counterpart_name=kept["counterpart_name"],
-        counterpart_profile_url=kept["counterpart_profile_url"] or candidate.counterpart_profile_url,
+        ref=kept.external_ref,  # ai: claude-sonnet-5-5 | 2026-12-14
+        counterpart_name=kept.counterpart_name,
+        counterpart_profile_url=kept.counterpart_profile_url or candidate.counterpart_profile_url,
     )
 
 
@@ -427,9 +432,9 @@ def capture_conversation(
         user_id, repos, candidate, verdict, contact, now_iso, source=SUGGESTION_SOURCE, channel="linkedin"
     )
     return CaptureOutcome(
-        suggestion_id=int(stored["id"]),
-        status=stored["status"],
-        added=bool(stored["inserted"]),
+        suggestion_id=stored.id,  # ai: claude-sonnet-5-5 | 2026-12-14
+        status=stored.status,
+        added=stored.inserted,
         counterpart_name=candidate.counterpart_name,
         messages=len(candidate.messages),
         messages_logged=logged,
@@ -475,14 +480,15 @@ _SYSTEM_PROMPT = (
 )
 
 
-def _conversation_block(number: int, row: dict[str, Any]) -> str:
-    sender = row["counterpart_name"]
-    known = ", ".join(part for part in (row.get("contact_position"), row.get("contact_company")) if part)
+# ai: claude-sonnet-5-5 | 2026-12-14
+def _conversation_block(number: int, row: UnclassifiedSuggestion) -> str:
+    sender = row.counterpart_name
+    known = ", ".join(part for part in (row.contact_position, row.contact_company) if part)
     lines = [f"Conversation {number}: from {sender}" + (f" ({known})" if known else "")]
-    if row.get("conversation_title"):
-        lines.append(f"Title: {row['conversation_title']}")
-    inbound = [m for m in row["messages"] if not m["from_owner"]][:_AI_MESSAGES_PER_CONVERSATION]
-    replied = any(m["from_owner"] for m in row["messages"])
+    if row.conversation_title:
+        lines.append(f"Title: {row.conversation_title}")
+    inbound = [m for m in row.messages if not m["from_owner"]][:_AI_MESSAGES_PER_CONVERSATION]
+    replied = any(m["from_owner"] for m in row.messages)
     for message in inbound:
         subject = f"[{message['subject']}] " if message.get("subject") else ""
         lines.append(f"- {subject}{(message.get('text') or '')[:_AI_CHARS_PER_MESSAGE]}")
@@ -490,7 +496,7 @@ def _conversation_block(number: int, row: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _classification_prompt(rows: list[dict[str, Any]]) -> str:
+def _classification_prompt(rows: list[UnclassifiedSuggestion]) -> str:  # ai: claude-sonnet-5-5 | 2026-12-14
     blocks = "\n\n".join(_conversation_block(i, row) for i, row in enumerate(rows, start=1))
     return (
         'Return {"results": [...]} with one object per conversation below, each shaped like '
@@ -507,7 +513,7 @@ def _classification_prompt(rows: list[dict[str, Any]]) -> str:
 
 
 # ai: claude-opus-5-5 | 2026-11-11
-def classify_conversations(user_id: int, rows: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+def classify_conversations(user_id: int, rows: list[UnclassifiedSuggestion]) -> dict[int, dict[str, Any]]:  # ai: claude-sonnet-5-5 | 2026-12-14
     """The AI's verdict on each row (rows from list_unclassified), by suggestion id,
     shaped for PostgresLeadSuggestionRepository.record_verdict. A row the reply
     leaves out is suggested rather than lost. Call with no DB connection held.
@@ -529,9 +535,9 @@ def classify_conversations(user_id: int, rows: list[dict[str, Any]]) -> dict[int
     for number, row in enumerate(rows, start=1):
         verdict = by_number.get(number)
         if verdict is None:
-            verdicts[row["id"]] = {"status": "suggested", "reason": "The AI gave no answer for this one"}
+            verdicts[row.id] = {"status": "suggested", "reason": "The AI gave no answer for this one"}
             continue
-        verdicts[row["id"]] = {
+        verdicts[row.id] = {
             "status": "suggested" if verdict.recruiter else "not_recruiter",
             "reason": verdict.reason,
             "role_guess": verdict.role,
@@ -557,20 +563,20 @@ class AcceptChoice:
 
 
 def _contact_for(
-    user_id: int, repos: Repositories, suggestion: dict[str, Any], choice: AcceptChoice, now_iso: str
+    user_id: int, repos: Repositories, suggestion: LeadSuggestionRow, choice: AcceptChoice, now_iso: str  # ai: claude-sonnet-5-5 | 2026-12-14
 ) -> int:
     """The matched contact if it still exists, else a new hand-added one (which
     comes back as an existing contact when the person is already there)."""
-    contact_id = suggestion.get("contact_id")
+    contact_id = suggestion.contact_id  # ai: claude-sonnet-5-5 | 2026-12-14
     if contact_id is not None and repos["contacts"].get_by_id(user_id, contact_id) is not None:
-        return int(contact_id)
+        return contact_id
     contact_id, _ = LeadService(repos).create_contact(
         user_id,
         NewContact(
-            full_name=suggestion["counterpart_name"],
+            full_name=suggestion.counterpart_name,
             company=choice.contact_company,
             position=choice.contact_position,
-            profile_url=suggestion.get("counterpart_profile_url"),
+            profile_url=suggestion.counterpart_profile_url,
             phone=None,
             emails=(),  # ai: claude-opus-5-5 | 2026-11-22
         ),
@@ -600,7 +606,7 @@ def accept_suggestion(
     -- a lead is created or the existing one gains them. Raises
     SuggestionNotFoundError, LeadNotFoundError, or LeadService's errors."""
     suggestion = repos["lead_suggestions"].get(user_id, suggestion_id)
-    if suggestion is None or suggestion["status"] == "accepted":
+    if suggestion is None or suggestion.status == "accepted":  # ai: claude-sonnet-5-5 | 2026-12-14
         raise SuggestionNotFoundError(suggestion_id)
     contact_id = _contact_for(user_id, repos, suggestion, choice, now_iso)
     contact = repos["contacts"].get_by_id(user_id, contact_id)
@@ -618,7 +624,7 @@ def accept_suggestion(
                 url=None,
                 job_description=None,
                 stage=DEFAULT_LEAD_STAGE,
-                stage_date=suggestion["first_message_at"][:10],
+                stage_date=suggestion.first_message_at[:10],
                 next_follow_up=None,
                 summary_html=None,
                 contact_id=contact_id,
@@ -635,8 +641,8 @@ def accept_suggestion(
         _attach_to_existing_lead(user_id, repos, job_id, contact_id, now_iso)
 
     logged = _log_messages(
-        repos, user_id, suggestion["messages"], contact_id, job_id, now_iso,
-        channel=_CHANNEL_FOR[suggestion["source"]], source=_LOGGED_SOURCE_FOR[suggestion["source"]],
+        repos, user_id, suggestion.messages, contact_id, job_id, now_iso,  # ai: claude-sonnet-5-5 | 2026-12-14
+        channel=_CHANNEL_FOR[suggestion.source], source=_LOGGED_SOURCE_FOR[suggestion.source],
     )
     repos["lead_suggestions"].mark_accepted(user_id, suggestion_id, contact_id, job_id, now_iso)
     return {"contact_id": contact_id, "job_id": job_id, "messages_logged": logged}

@@ -158,7 +158,7 @@ def test_an_import_after_a_capture_folds_into_one_row_and_logs_nothing_twice(
     assert len(activity["interactions"]) == 2
     with get_repos(user_id) as repos:
         [row] = repos["lead_suggestions"].holding_conversations(user_id, ["c-sam"])
-    assert (row["external_ref"], row["status"], row["message_count"]) == ("person:sam-s", "accepted", 2)
+    assert (row.external_ref, row.status, row.message_count) == ("person:sam-s", "accepted", 2)
 
 
 def test_capturing_an_accepted_person_logs_only_the_new_messages(client_and_user: tuple[Any, int]) -> None:

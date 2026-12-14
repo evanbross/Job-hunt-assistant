@@ -251,7 +251,7 @@ def list_lead_suggestions() -> ResponseReturnValue:
         suggestions = repos["lead_suggestions"].list_by_status(user_id, status)
         counts = repos["lead_suggestions"].counts(user_id)
     check = run_status(LEAD_SUGGESTION_CHECK_TASK_KIND, user_id, asdict(SuggestionCheckState()))
-    return jsonify({"suggestions": suggestions, "counts": counts, "check": check})
+    return jsonify({"suggestions": [s.to_json() for s in suggestions], "counts": counts, "check": check})  # ai: claude-sonnet-5-5 | 2026-12-14
 
 
 # ai: claude-opus-5-5 | 2026-11-11
