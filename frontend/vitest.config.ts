@@ -43,5 +43,10 @@ export default defineConfig({
     // the 5s timeout often enough to fail the pre-push gate about 1 run in 3.
     // Measured on 8 cores: same ~42s wall time, slowest test 1.7s instead of 3-5s+.
     maxWorkers: "50%",
+    // ai: claude-sonnet-5-5 | 2026-12-14
+    // Above vitest's 5s default: with other programs loading the machine, halving
+    // the workers isn't enough, and whole-panel tests took 6.4s and 8.4s in two
+    // gate runs. A test that really hangs still fails, just later.
+    testTimeout: 20_000,
   },
 });
