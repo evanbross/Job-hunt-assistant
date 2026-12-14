@@ -16,7 +16,7 @@ from __future__ import annotations
 import io
 
 import docx
-import fitz
+import pymupdf
 
 DOCUMENT_MIMETYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -25,10 +25,10 @@ DOCUMENT_MIMETYPES = {
     "md": "text/markdown; charset=utf-8",
 }
 
-_PAGE = fitz.paper_rect("letter")
+_PAGE = pymupdf.paper_rect("letter")
 _MARGIN = 72  # one inch, in points
 _CONTENT_AREA = _PAGE + (_MARGIN, _MARGIN, -_MARGIN, -_MARGIN)
-_FONT = fitz.Font("helv")
+_FONT = pymupdf.Font("helv")
 _FONT_SIZE = 11
 
 
@@ -60,17 +60,17 @@ def render_pdf(text: str) -> bytes:
     This replaced a single insert_textbox() call with the "helv" base font, found
     in the hosted rehearsal, which had two silent failures: that font covers only
     Latin-1, so curly apostrophes and dashes printed as "?", and it drew one page,
-    so the rest of a longer letter was dropped. fitz.Font("helv") is the same
+    so the rest of a longer letter was dropped. pymupdf.Font("helv") is the same
     Helvetica design as a full-Unicode embedded font. TextWriter is used rather
     than PyMuPDF's HTML layout (Story), which joins "ff"/"fi" into ligature
     characters that text extraction (an applicant-tracking system reading the
     PDF) returns as a single U+FB00 character instead of the letters.
     """
-    with fitz.open() as pdf:
+    with pymupdf.open() as pdf:
         remaining = text
         while True:
             page = pdf.new_page(width=_PAGE.width, height=_PAGE.height)
-            writer = fitz.TextWriter(page.rect)
+            writer = pymupdf.TextWriter(page.rect)
             overflow = writer.fill_textbox(_CONTENT_AREA, remaining, font=_FONT, fontsize=_FONT_SIZE)
             writer.write_text(page)
             if not overflow:
