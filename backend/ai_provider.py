@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+import httpx2
 from anthropic import Anthropic, APIConnectionError, APIStatusError
 
 import config
@@ -129,12 +129,13 @@ class AIProviderClient:
 
         self._openai_api_key = openai_api_key
         # ai: claude-sonnet-5 | 2026-09-29
-        # Keep our own reference to the httpx.Client (rather than only the
+        # Keep our own reference to the httpx2.Client (rather than only the
         # Anthropic SDK object wrapping it) so close() has something concrete
         # to release -- the Anthropic SDK exposes no close()/context-manager
         # of its own for a caller-supplied http_client.
-        self._http_client: httpx.Client | None = (
-            httpx.Client(verify=ssl.create_default_context(), timeout=httpx.Timeout(120.0))
+        # ai: claude-sonnet-5-5 | 2026-12-14 -- anthropic 2.x takes only httpx2 clients
+        self._http_client: httpx2.Client | None = (
+            httpx2.Client(verify=ssl.create_default_context(), timeout=httpx2.Timeout(120.0))
             if anthropic_api_key
             else None
         )

@@ -108,8 +108,13 @@ def _without_source_lines(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     source_keys = {"pre_context", "context_line", "post_context"}
     copied = json.loads(json.dumps(events))
     for event in copied:
-        for exc in (event.get("exception") or {}).get("values") or []:
-            for frame in (exc.get("stacktrace") or {}).get("frames") or []:
+        # ai: claude-sonnet-5-5 | 2026-12-14 -- sentry-sdk 3 also puts a stack on logged errors, under "threads"
+        traced = [
+            *((event.get("exception") or {}).get("values") or []),
+            *((event.get("threads") or {}).get("values") or []),
+        ]
+        for entry in traced:
+            for frame in (entry.get("stacktrace") or {}).get("frames") or []:
                 for key in source_keys:
                     frame.pop(key, None)
     return copied

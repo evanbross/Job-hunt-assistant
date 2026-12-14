@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 import pytest
 from anthropic import APIStatusError
 
@@ -114,8 +114,8 @@ def test_a_hosted_server_refuses_a_stored_loopback_ollama_url(monkeypatch: pytes
 
 
 def _anthropic_status_error(status_code: int) -> APIStatusError:
-    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-    response = httpx.Response(status_code, request=request)
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx2.Response(status_code, request=request)
     return APIStatusError(f"status {status_code}", response=response, body=None)
 
 
