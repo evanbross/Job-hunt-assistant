@@ -294,11 +294,19 @@ then commit, push and merge.
 - [x] pyright gate; `jobs` (JobRow, DuplicateCandidate and the nine narrowed queries);
       `application_stages`; `user_accounts`; `career_site_sources`; `email_sources`
       `browser_capture_queue` (all 2026-12-13); `lead_suggestions`, `contacts` and `outreach_templates` (2026-12-14).
-- [ ] Next: `contact_employment_history` (4).
-- [ ] 3 each: `relevance_feedback`, `penalty_rules`, `outreach_batches`, `leads`,
-      `job_contacts`, `jd_health_check_targets`, `interactions`, `extension_tokens`;
-      then the remaining smaller repositories (`grep -c "_row_to_dict("
-      backend/db/repositories/*.py`).
+- [x] 2026-12-15: `contact_employment_history`, `relevance_feedback`, `penalty_rules`,
+      `outreach_batches`, `leads`, `job_contacts`, `jd_health_check_targets`,
+      `interactions`, `extension_tokens`, `email_subject_rules`, `career_rejection_rules`,
+      `career_scan_results`, `career_scan_failures`, `cover_letter_phrases`,
+      `import_repair_history`, `jd_health_check_results`, `audit_log`; then
+      `registration_invites`, `application_profile`, `company_aliases`,
+      `job_status_history`, `contact_emails`, `job_sightings`, `google_tokens`,
+      `candidate_profiles`.
+- [ ] Remaining: `scanned_emails` (`get_all_with_job_status`), `resumes` (`has_file`,
+      `get_latest_file`), `application_answers` (aliases aggregate), `task_failures`,
+      `backup_runs`, one `application_stages` conversion, 3 in `jobs`, and the
+      dict-typed repositories (`settings`, `system_settings`, `companies`, `title_rules`,
+      `stage_statuses`, `career_scan_digest_log`, `lead_follow_up_digest_log`).
 
 ## Performance
 

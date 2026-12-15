@@ -12,23 +12,26 @@ feeds fit scoring, cover letters, and pitches)."""
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.candidate_profiles import CandidateProfileRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "content, updated_at"
+
 
 
 # ai: claude-sonnet-5 | 2026-09-26
 class PostgresCandidateProfileRepository(_BaseRepo):
-    def get(self, user_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int) -> CandidateProfileRow | None:
         cur = self._execute(
             "SELECT content, updated_at FROM candidate_profiles WHERE user_id = %s",
             (user_id,),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CandidateProfileRow.from_db(row) if row else None
 
-    def get_for_update(self, user_id: int) -> dict[str, Any] | None:
+    def get_for_update(self, user_id: int) -> CandidateProfileRow | None:
         """Like get(), but row-locks the profile until the transaction ends so a
         read-modify-write (e.g. appending a learned rule) can't lose a
         concurrent edit."""
@@ -37,7 +40,7 @@ class PostgresCandidateProfileRepository(_BaseRepo):
             (user_id,),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CandidateProfileRow.from_db(row) if row else None
 
     def upsert(self, user_id: int, content: str, updated_at: str) -> None:
         self._execute(

@@ -23,6 +23,7 @@ from flask import Flask
 import config
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
+from backend.rows.job_sightings import JobSightingRow
 from backend.rows.jobs import JobRow
 from backend.settings_service import set_setting
 from routes import emails, scan
@@ -133,7 +134,7 @@ def account(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
     return user_id, tracked_id
 
 
-def _state(pg_dsn: str, user_id: int, job_id: int) -> tuple[list[JobRow], list[dict[str, Any]]]:  # ai: claude-opus-5-5 | 2026-12-13
+def _state(pg_dsn: str, user_id: int, job_id: int) -> tuple[list[JobRow], list[JobSightingRow]]:  # ai: claude-opus-5-5 | 2026-12-13
     repos = open_repositories(pg_dsn)
     try:
         set_current_user(repos["conn"].cursor(), user_id)
@@ -154,10 +155,10 @@ def test_scan_records_a_sighting_for_a_tracked_posting_instead_of_a_row(
     jobs, sightings = _state(pg_dsn, user_id, tracked_id)
     assert [job.id for job in jobs] == [tracked_id]
     [sighting] = sightings
-    assert (sighting["source"], sighting["channel"], sighting["url"], sighting["capture_label"]) == (
+    assert (sighting.source, sighting.channel, sighting.url, sighting.capture_label) == (
         "LinkedIn", "email", _DIGEST_URL, "Digest one",
     )
-    assert sighting["sender_email"] == _SENDER
+    assert sighting.sender_email == _SENDER
     assert result["summary"]["already_tracked_jobs"] == 1
     assert result["summary"]["auto_skipped_duplicate_jobs"] == 0
 
@@ -183,7 +184,7 @@ def test_scan_keeps_one_row_when_a_new_job_arrives_in_two_emails(
     jobs, _ = _state(pg_dsn, user_id, 0)
     [new_job] = [job for job in jobs if job.url == _NEW_URL]
     _, sightings = _state(pg_dsn, user_id, new_job.id)
-    assert [(s["capture_label"], s["channel"]) for s in sightings] == [("Digest two", "email")]
+    assert [(s.capture_label, s.channel) for s in sightings] == [("Digest two", "email")]
 
 
 def test_rescan_turns_an_old_duplicate_row_into_a_sighting(
@@ -222,4 +223,4 @@ def test_rescan_turns_an_old_duplicate_row_into_a_sighting(
     jobs, sightings = _state(pg_dsn, user_id, tracked_id)
     assert [job.id for job in jobs] == [tracked_id]
     assert old_row not in {job.id for job in jobs}
-    assert [s["capture_label"] for s in sightings] == ["Digest one"]
+    assert [s.capture_label for s in sightings] == ["Digest one"]

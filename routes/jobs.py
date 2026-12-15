@@ -645,7 +645,7 @@ def list_company_aliases() -> ResponseReturnValue:
     backend/db/repositories/company_aliases.py."""
     with get_repos() as repos:
         aliases = repos["company_aliases"].list(current_user_id())
-    return jsonify(aliases)
+    return jsonify([alias.to_json() for alias in aliases])
 
 
 # ai: claude-sonnet-5 | 2026-10-12
@@ -666,7 +666,7 @@ def create_company_alias() -> ResponseReturnValue:
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         repos["conn"].commit()
-    return jsonify(alias), 201
+    return jsonify(alias.to_json()), 201
 
 
 # ai: claude-sonnet-5 | 2026-10-12
@@ -688,7 +688,7 @@ def get_job_sightings(job_id: int) -> ResponseReturnValue:
         if repos["jobs"].get_by_id(user_id, job_id) is None:
             return jsonify({"error": "Job not found"}), 404
         sightings = repos["job_sightings"].list_for_job(user_id, job_id)
-    return jsonify({"sightings": sightings})
+    return jsonify({"sightings": [sighting.to_json() for sighting in sightings]})
 
 
 # ai: claude-sonnet-4-6 | 2026-06-08
@@ -965,7 +965,7 @@ def get_job_status_history() -> ResponseReturnValue:
         history = repos["job_status_history"].get_recent(
             current_user_id(), limit, trigger=trigger
         )
-    return jsonify(history)
+    return jsonify([change.to_json() for change in history])
 
 
 @jobs_bp.route("/jobs/status-history/<int:history_id>/undo", methods=["POST"])
@@ -976,14 +976,14 @@ def undo_status_change(history_id: int) -> ResponseReturnValue:
         if not history_row:
             return jsonify({"error": "History entry not found"}), 404
 
-        job_id = history_row["job_id"]
+        job_id = history_row.job_id
         job = repos["jobs"].get_by_id(user_id, job_id)
         if not job:
             return jsonify({"error": "Job not found"}), 404
 
-        from_status = str(history_row["from_status"])
-        trigger = str(history_row["trigger"])
-        extra = json.loads(history_row.get("extra_data") or "{}")
+        from_status = str(history_row.from_status)
+        trigger = str(history_row.trigger)
+        extra = json.loads(history_row.extra_data or "{}")
 
         restore: dict = {"job_queue_status": from_status}
 

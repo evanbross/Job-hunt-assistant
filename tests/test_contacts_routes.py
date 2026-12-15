@@ -21,6 +21,7 @@ from flask import Flask
 from backend.ai_provider import AIProviderError
 from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTitleError
 from backend.db.interfaces import ContactSyncResult
+from backend.rows.candidate_profiles import CandidateProfileRow
 from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.interactions import InteractionRow
@@ -33,6 +34,7 @@ from tests.row_factories import (
     interaction_row,
     outreach_batch_row,
     outreach_contact,
+    row_of,
 )
 
 # ai: claude-sonnet-5 | 2026-07-25
@@ -400,8 +402,8 @@ class FakeCandidateProfilesRepo:
     def __init__(self, content: str | None) -> None:
         self.content = content
 
-    def get(self, user_id: int) -> dict[str, Any] | None:
-        return {"content": self.content} if self.content else None
+    def get(self, user_id: int) -> CandidateProfileRow | None:
+        return row_of(CandidateProfileRow, content=self.content) if self.content else None
 
 
 # ai: claude-sonnet-5 | 2026-09-25

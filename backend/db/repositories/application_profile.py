@@ -33,8 +33,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.application_profile import ApplicationProfileRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, legal_name, email, phone, street_address, city, state, postal_code, work_authorized, requires_visa_sponsorship, linkedin_url, portfolio_url, code_repository_url, pronouns, gender, race, is_veteran, has_disability, current_company, updated_at, country, is_18_or_older, previous_employers, us_citizenship_status"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
@@ -69,14 +74,14 @@ class PostgresApplicationProfileRepository(_BaseRepo):
         }
     )
 
-    def get(self, user_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int) -> ApplicationProfileRow | None:
         cur = self._execute(
-            "SELECT * FROM application_profile WHERE user_id = %s", [user_id]
+            f"SELECT {_COLUMNS} FROM application_profile WHERE user_id = %s", [user_id]
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ApplicationProfileRow.from_db(row) if row else None
 
-    def upsert(self, user_id: int, fields: dict[str, Any]) -> dict[str, Any]:
+    def upsert(self, user_id: int, fields: dict[str, Any]) -> ApplicationProfileRow:
         unknown = set(fields.keys()) - self._ALLOWED_COLUMNS
         if unknown:
             raise ValueError(f"Attempt to upsert unknown columns: {unknown}")
@@ -89,8 +94,8 @@ class PostgresApplicationProfileRepository(_BaseRepo):
             INSERT INTO application_profile ({", ".join(columns)})
             VALUES ({placeholders})
             ON CONFLICT (user_id) DO UPDATE SET {update_clause}
-            RETURNING *
+            RETURNING {_COLUMNS}
             """,
             [user_id, *fields.values()],
         )
-        return _row_to_dict(cur.fetchone())
+        return ApplicationProfileRow.from_db(cur.fetchone())

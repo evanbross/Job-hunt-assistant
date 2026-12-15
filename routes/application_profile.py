@@ -45,6 +45,7 @@ from backend.db.repositories.application_answers import (
     QuestionTakenError,
 )
 from backend.resume_employer_scan_service import scan_resume_for_previous_employers
+from backend.rows.application_profile import ApplicationProfileRow
 from backend.scoring.us_citizenship import UsCitizenship
 from backend.utils.utils import current_user_id, get_repos
 
@@ -57,10 +58,11 @@ application_profile_bp = Blueprint("application_profile", __name__)
 # previous_employers is stored as a JSON-encoded TEXT column (same convention
 # as jobs.dismissed_duplicate_ids) -- decode it here so the API always hands
 # the frontend a real array, never the raw stored string.
-def _with_decoded_previous_employers(profile: dict[str, Any] | None) -> dict[str, Any] | None:
-    if profile is None:
+def _with_decoded_previous_employers(row: ApplicationProfileRow | None) -> dict[str, Any] | None:
+    if row is None:
         return None
-    raw = profile.get("previous_employers")
+    profile = row.to_json()
+    raw = profile["previous_employers"]
     # Tolerate an already-decoded list too, not just the raw stored string --
     # a caller's dict may be reused/aliased across calls (confirmed via a test
     # fake standing in for the DB row), so decoding must not assume `raw` is

@@ -230,7 +230,7 @@ def get_candidate_profile(user_id: int, repos: Repositories) -> str:
     shared default that one account's prompts could accidentally read from
     another's. Raises CandidateProfileMissingError if none is saved."""
     row = repos["candidate_profiles"].get(user_id)
-    content = str((row or {}).get("content") or "").strip()
+    content = (row.content if row else "").strip()
     if not content:
         raise CandidateProfileMissingError(
             "No candidate profile is saved for this account. Add one under "

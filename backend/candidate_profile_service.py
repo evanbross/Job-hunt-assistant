@@ -39,7 +39,7 @@ def save_candidate_profile(repos: Repositories, user_id: int, content: str) -> b
     The caller commits."""
     profiles = repos["candidate_profiles"]
     previous = profiles.get(user_id)
-    if previous is not None and previous["content"] == content:
+    if previous is not None and previous.content == content:
         return False
     profiles.upsert(user_id, content, datetime.now(UTC).isoformat(timespec="seconds"))
     return True

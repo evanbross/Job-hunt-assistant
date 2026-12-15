@@ -84,6 +84,7 @@ from .interfaces import (
     IJdHealthCheckTargetRepository,
     IJobContactRepository,
     IJobRepository,
+    IJobSightingRepository,
     IJobStatusHistoryRepository,
     ILeadRepository,
     ILeadSuggestionRepository,
@@ -460,7 +461,7 @@ class Repositories(TypedDict):
     scanned_emails: Any
     resume: Any
     user_accounts: IUserAccountRepository  # ai: claude-opus-5-5 | 2026-12-13
-    application_profile: Any
+    application_profile: IApplicationProfileRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     application_answers: Any
     audit_log: IAuditLogRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     task_failures: Any
@@ -474,27 +475,27 @@ class Repositories(TypedDict):
     career_rejection_rules: ICareerRejectionRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     email_subject_rules: IEmailSubjectRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     stage_statuses: Any
-    job_status_history: Any
+    job_status_history: IJobStatusHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     browser_capture_queue: IBrowserCaptureQueueRepository  # ai: claude-sonnet-5-5 | 2026-12-13
     import_repair_history: IImportRepairHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contacts: IContactRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     companies: Any
-    company_aliases: Any
+    company_aliases: ICompanyAliasRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     title_rules: Any
     interactions: IInteractionRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     job_contacts: IJobContactRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     leads: ILeadRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     lead_suggestions: ILeadSuggestionRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     lead_follow_up_digest_log: Any
-    job_sightings: Any
+    job_sightings: IJobSightingRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contact_employment_history: IContactEmploymentHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    contact_emails: Any
+    contact_emails: IContactEmailRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     outreach_batches: IOutreachBatchRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     outreach_templates: IOutreachTemplateRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     extension_tokens: IExtensionTokenRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    registration_invites: Any
-    google_tokens: Any
-    candidate_profiles: Any
+    registration_invites: IRegistrationInviteRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    google_tokens: IGoogleTokenRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    candidate_profiles: ICandidateProfileRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     cover_letter_phrases: ICoverLetterPhraseRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     jd_health_targets: IJdHealthCheckTargetRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     jd_health_results: IJdHealthCheckResultRepository  # ai: claude-sonnet-5-5 | 2026-12-15

@@ -1621,7 +1621,8 @@ def test_migrate_ties_job_status_history_to_the_queue_catalog(pg_dsn: str) -> No
 
         set_current_user(cur, user_id)
         changes = {name: history.get_by_id(user_id, history_id) for name, history_id in ids.items()}
-        assert {name: (row["from_status"], row["to_status"]) for name, row in changes.items()} == {
+        assert None not in changes.values()
+        assert {name: (row.from_status, row.to_status) for name, row in changes.items() if row} == {
             "label": ("applied", "skipped"),
             "stage_key": ("pending_review", "triage"),
             "known": ("triage", "skipped"),

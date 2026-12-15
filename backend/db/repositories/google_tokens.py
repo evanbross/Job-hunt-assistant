@@ -11,21 +11,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.google_tokens import GoogleTokenRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 
 # ai: claude-sonnet-5 | 2026-09-26
 class PostgresGoogleTokenRepository(_BaseRepo):
-    def get(self, user_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int) -> GoogleTokenRow | None:
         cur = self._execute(
             "SELECT token_encrypted, updated_at FROM google_oauth_tokens WHERE user_id = %s",
             (user_id,),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return GoogleTokenRow.from_db(row) if row else None
 
     def upsert(self, user_id: int, token_encrypted: str, updated_at: str) -> None:
         self._execute(

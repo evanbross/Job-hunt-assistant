@@ -239,7 +239,9 @@ class LeadService:
                 for interaction in self._repos["interactions"].list_for_job(user_id, job_id)
             ],
             "stages": [stage.to_json() for stage in stages],  # ai: claude-opus-5-5 | 2026-12-13
-            "sightings": self._repos["job_sightings"].list_for_job(user_id, job_id),  # ai: claude-opus-5-5 | 2026-11-15
+            "sightings": [
+                sighting.to_json() for sighting in self._repos["job_sightings"].list_for_job(user_id, job_id)
+            ],  # ai: claude-opus-5-5 | 2026-11-15
         }
 
     def create_contact(

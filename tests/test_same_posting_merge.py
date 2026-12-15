@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from backend.db import open_repositories
+from backend.db import SightingChannel, open_repositories
 from backend.db.repositories.jobs import JOBS_URL_UNIQUE_INDEX
 from backend.db.row_level_security import set_current_user
 from backend.db.same_posting_merge import (
@@ -123,7 +123,7 @@ def dirty_db(pg_dsn: str) -> Any:
         (user_id, ids["tracking_copy"]),
     )
     repos["job_sightings"].record(  # recorded on the copy before the merge ran
-        user_id, ids["tracking_copy"], source="Glassdoor", channel="email", seen_at="2026-11-01T00:00:00+00:00"
+        user_id, ids["tracking_copy"], source="Glassdoor", channel=SightingChannel.EMAIL, seen_at="2026-11-01T00:00:00+00:00"
     )
     ids["exact_copy"] = s.job(_POSTING, job_queue_status="possible_duplicate", duplicate_of_id=ids["kept"], source="Wellfound")
     cur.execute(
@@ -192,12 +192,12 @@ def test_merge_folds_copies_into_sightings_and_leaves_user_work_alone(dirty_db: 
 
     # Each merged copy is a sighting on the kept row, plus the one the copy already had.
     sightings = repos["job_sightings"].list_for_job(user_id, ids["kept"])
-    assert sorted((s["source"], s["channel"]) for s in sightings) == [
+    assert sorted((s.source, s.channel) for s in sightings) == [
         ("Glassdoor", "email"),
         ("LinkedIn digest", "merged_duplicate"),
         ("Wellfound", "merged_duplicate"),
     ]
-    assert {s["url"] for s in sightings if s["channel"] == "merged_duplicate"} == {_TRACKING_COPY, _POSTING}
+    assert {s.url for s in sightings if s.channel == "merged_duplicate"} == {_TRACKING_COPY, _POSTING}
 
     # The kept row's own stages decide its status: the copy's req_closed is gone, not moved or orphaned.
     stages = repos["conn"].cursor()
@@ -265,7 +265,7 @@ def test_merge_worked_on_pair_keeps_both_application_timelines(dirty_db: Any) ->
     # The combined timeline's latest stage is the job's current one.
     assert _scalar(repos, "SELECT latest_status FROM latest_application_stage WHERE job_id = %s", (ids["kept"],)) == "ghosted"
     sightings = repos["job_sightings"].list_for_job(user_id, ids["kept"])
-    assert [(x["channel"], x["url"]) for x in sightings] == [("merged_duplicate", _ANOTHER_COPY)]
+    assert [(x.channel, x.url) for x in sightings] == [("merged_duplicate", _ANOTHER_COPY)]
 
 
 # ai: claude-opus-5-5 | 2026-11-17

@@ -37,11 +37,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Callable
 
+from backend.rows.company_aliases import CompanyAliasRow
 from backend.scoring.company_matching import normalize_company_name
 from backend.user_events import announce_jobs_changed_after_commit
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, alias_company, alias_normalized, canonical_company, canonical_normalized, created_at"
+
 
 # ai: claude-sonnet-5 | 2026-10-12
 # ai: claude-sonnet-5 | 2026-10-16 -- extracted from resolve_company_alias
@@ -72,14 +76,14 @@ def resolve_company_alias(execute: Callable[[str, tuple], Any], user_id: int, no
 
 
 class PostgresCompanyAliasRepository(_BaseRepo):
-    def list(self, user_id: int) -> list[dict[str, Any]]:
+    def list(self, user_id: int) -> list[CompanyAliasRow]:
         cur = self._execute(
-            "SELECT * FROM company_aliases WHERE user_id = %s ORDER BY alias_company",
+            f"SELECT {_COLUMNS} FROM company_aliases WHERE user_id = %s ORDER BY alias_company",
             [user_id],
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CompanyAliasRow.from_db(r) for r in cur.fetchall()]
 
-    def upsert(self, user_id: int, *, alias_company: str, canonical_company: str) -> dict[str, Any]:
+    def upsert(self, user_id: int, *, alias_company: str, canonical_company: str) -> CompanyAliasRow:
         alias_company = (alias_company or "").strip()
         canonical_company = (canonical_company or "").strip()
         alias_normalized = normalize_company_name(alias_company)
@@ -90,7 +94,7 @@ class PostgresCompanyAliasRepository(_BaseRepo):
             raise ValueError("These already normalize to the same company")
         now = datetime.now(UTC).isoformat()
         cur = self._execute(
-            """
+            f"""
             INSERT INTO company_aliases
                 (user_id, alias_company, alias_normalized, canonical_company, canonical_normalized, created_at)
             VALUES (%s, %s, %s, %s, %s, %s)
@@ -98,11 +102,11 @@ class PostgresCompanyAliasRepository(_BaseRepo):
                 alias_company        = EXCLUDED.alias_company,
                 canonical_company    = EXCLUDED.canonical_company,
                 canonical_normalized = EXCLUDED.canonical_normalized
-            RETURNING *
+            RETURNING {_COLUMNS}
             """,
             (user_id, alias_company, alias_normalized, canonical_company, canonical_normalized, now),
         )
-        row = _row_to_dict(cur.fetchone())
+        row = CompanyAliasRow.from_db(cur.fetchone())
         # Re-stamp any job already on record under the alias's old normalized
         # value so this applies retroactively, not just to future writes --
         # see backend/db/repositories/jobs.py's insert()/update()*, which

@@ -491,7 +491,7 @@ def test_record_closed_req_skips_queue_job_out_of_job_queue(
         history = [
             h
             for h in repos["job_status_history"].get_recent(user_id, 50)
-            if h["job_id"] == job_id
+            if h.job_id == job_id
         ]
     finally:
         repos["conn"].close()
@@ -500,7 +500,7 @@ def test_record_closed_req_skips_queue_job_out_of_job_queue(
     # so leaving that status is what actually removes the job from the queue.
     assert updated_job.job_queue_status == "skipped"
     assert updated_job.skip_reason == "req_closed"
-    assert [h["trigger"] for h in history] == ["req_closed_scan"]
+    assert [h.trigger for h in history] == ["req_closed_scan"]
 
 
 def test_closed_req_candidates_excludes_already_skipped_queue_jobs(

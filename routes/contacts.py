@@ -813,7 +813,7 @@ def add_contact_email(contact_id: int) -> ResponseReturnValue:
         if email is None:
             return jsonify({"error": "Contact not found"}), 404
         repos["conn"].commit()
-    return jsonify(email), 201
+    return jsonify(email.to_json()), 201
 
 
 # ai: claude-opus-5-5 | 2026-11-22
@@ -839,7 +839,7 @@ def replace_contact_email(email_id: int) -> ResponseReturnValue:
         if email is None:
             return jsonify({"error": "Email not found"}), 404
         repos["conn"].commit()
-    return jsonify(email)
+    return jsonify(email.to_json())
 
 
 # ai: claude-opus-5-5 | 2026-11-22

@@ -867,12 +867,12 @@ def delete_email_subject_rule(rule_id: int) -> ResponseReturnValue:
 def get_candidate_profile_text() -> ResponseReturnValue:
     with get_repos() as repos:
         row = repos["candidate_profiles"].get(current_user_id())
-    content = str((row or {}).get("content") or "")
+    content = row.content if row else ""
     return jsonify(
         {
             "content": content,
             "char_count": len(content),
-            "updated_at": (row or {}).get("updated_at"),
+            "updated_at": row.updated_at if row else None,
         }
     )
 

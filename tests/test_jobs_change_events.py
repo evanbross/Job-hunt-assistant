@@ -212,6 +212,6 @@ def test_a_company_alias_that_regroups_jobs_signals(
     conn.commit()
     assert _jobs_signals(isolated_user_events, user_id) == before + 1
 
-    PostgresCompanyAliasRepository(conn).delete(user_id, alias["id"])
+    PostgresCompanyAliasRepository(conn).delete(user_id, alias.id)
     conn.commit()
     assert _jobs_signals(isolated_user_events, user_id) == before + 2
