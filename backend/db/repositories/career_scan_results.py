@@ -29,8 +29,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.career_scan_results import CareerScanResultRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, site_source_id, site_name, site_url, job_title, job_url, job_text, confidence_level, confidence_score, match_score, match_reasoning, tracking_status, tracking_source, rejection_reason, rejection_source, scanned_at, posted_at, company"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
@@ -62,13 +67,13 @@ class PostgresCareerScanResultRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[CareerScanResultRow]:
         cur = self._execute(
-            "SELECT * FROM career_scan_results WHERE user_id = %s"
+            f"SELECT {_COLUMNS} FROM career_scan_results WHERE user_id = %s"
             " ORDER BY scanned_at DESC, id DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CareerScanResultRow.from_db(r) for r in cur.fetchall()]
 
     def exists_by_job_url(self, user_id: int, job_url: str) -> bool:
         cur = self._execute(
@@ -77,21 +82,21 @@ class PostgresCareerScanResultRepository(_BaseRepo):
         )
         return cur.fetchone() is not None
 
-    def get_by_id(self, user_id: int, row_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, row_id: int) -> CareerScanResultRow | None:
         cur = self._execute(
-            "SELECT * FROM career_scan_results WHERE id = %s AND user_id = %s",
+            f"SELECT {_COLUMNS} FROM career_scan_results WHERE id = %s AND user_id = %s",
             (row_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CareerScanResultRow.from_db(row) if row else None
 
-    def get_by_job_url(self, user_id: int, job_url: str) -> dict[str, Any] | None:
+    def get_by_job_url(self, user_id: int, job_url: str) -> CareerScanResultRow | None:
         cur = self._execute(
-            "SELECT * FROM career_scan_results WHERE user_id = %s AND job_url = %s",
+            f"SELECT {_COLUMNS} FROM career_scan_results WHERE user_id = %s AND job_url = %s",
             (user_id, job_url),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CareerScanResultRow.from_db(row) if row else None
 
     def delete_by_site_source_id(self, user_id: int, site_source_id: int) -> None:
         self._execute(

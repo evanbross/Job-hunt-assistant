@@ -29,8 +29,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.career_scan_failures import CareerScanFailureRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, site_source_id, site_name, site_url, platform, error_message, trigger, occurred_at"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
@@ -49,13 +54,13 @@ class PostgresCareerScanFailureRepository(_BaseRepo):
         }
     )
 
-    def get_recent(self, user_id: int, limit: int = 200) -> list[dict[str, Any]]:
+    def get_recent(self, user_id: int, limit: int = 200) -> list[CareerScanFailureRow]:
         cur = self._execute(
-            "SELECT * FROM career_scan_failures WHERE user_id = %s"
+            f"SELECT {_COLUMNS} FROM career_scan_failures WHERE user_id = %s"
             " ORDER BY occurred_at DESC, id DESC LIMIT %s",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CareerScanFailureRow.from_db(r) for r in cur.fetchall()]
 
     def insert(self, user_id: int, row: dict[str, Any]) -> int:
         unknown = set(row.keys()) - self._ALLOWED_COLUMNS

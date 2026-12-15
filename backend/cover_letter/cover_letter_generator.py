@@ -37,6 +37,7 @@ import config
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.cover_letter.phrase_book import format_phrase_book_section
 from backend.resume.resume_prompt import resume_prompt_text
+from backend.rows.cover_letter_phrases import CoverLetterPhraseRow
 from backend.rows.jobs import JobRow
 from backend.scoring.jd_enrichment import job_description_text
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
@@ -52,7 +53,7 @@ class CoverLetterGenerator:
         self,
         job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
         resume_text: str | None = None,
-        phrases: list[dict] | None = None,
+        phrases: list[CoverLetterPhraseRow] | None = None,
     ) -> str:
         """
         Generate a concise cover letter for *job*.

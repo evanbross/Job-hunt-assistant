@@ -26,6 +26,7 @@ from backend.db import (
 )
 from backend.db.row_level_security import set_current_user
 from backend.rows.contacts import StagedDraftContact
+from backend.rows.interactions import InteractionRow
 from tests.db_roles import runtime_database_url
 
 # ai: claude-sonnet-5 | 2026-07-25
@@ -66,7 +67,7 @@ def _new_user(conn: object, email: str = "owner@example.com") -> int:
 # interactions (contact_outreach was folded into it).
 def _log_outreach(
     conn: object, user_id: int, contact_id: int, sent_at: str, channel: str
-) -> dict[str, object] | None:
+) -> InteractionRow | None:
     return PostgresInteractionRepository(conn).add(
         user_id,
         {
@@ -301,7 +302,7 @@ def test_list_with_outreach_aggregates_outreach_log(pg_dsn: str) -> None:
             "2026-09-12T12:00:00+00:00",
         )
         assert first is not None
-        assert interactions.update(user_id, first["id"], {"response_received_at": "2026-09-03T08:00:00+00:00"})
+        assert interactions.update(user_id, first.id, {"response_received_at": "2026-09-03T08:00:00+00:00"})
         conn.commit()
 
         listed = {c.full_name: c for c in repo.list_with_outreach(user_id)}
@@ -339,10 +340,10 @@ def test_outreach_log_is_scoped_to_owning_user(pg_dsn: str) -> None:
         created = _log_outreach(conn, owner_id, contact_id, "2026-09-01", "email")
         assert created is not None
         set_current_user(conn.cursor(), other_id)
-        assert interactions.update(other_id, created["id"], {"response_received_at": "2026-09-02"}) is None
-        assert interactions.delete(other_id, created["id"]) is False
+        assert interactions.update(other_id, created.id, {"response_received_at": "2026-09-02"}) is None
+        assert interactions.delete(other_id, created.id) is False
         set_current_user(conn.cursor(), owner_id)
-        assert interactions.delete(owner_id, created["id"]) is True
+        assert interactions.delete(owner_id, created.id) is True
         assert repo.list_with_outreach(owner_id)[0].outreach == []
     finally:
         conn.close()
@@ -359,7 +360,7 @@ def test_deleting_a_contact_cascades_to_its_interactions(pg_dsn: str) -> None:
         assert created is not None
 
         conn.cursor().execute("DELETE FROM contacts WHERE id = %s", (contact_id,))
-        assert PostgresInteractionRepository(conn).get_by_id(user_id, created["id"]) is None
+        assert PostgresInteractionRepository(conn).get_by_id(user_id, created.id) is None
     finally:
         conn.close()
 
@@ -385,17 +386,17 @@ def test_employment_history_add_list_update_delete(pg_dsn: str) -> None:
             captured_at="2026-10-15T00:00:00+00:00",
         )
         assert created is not None
-        assert created["company"] == "Watchfire"
+        assert created.company == "Watchfire"
 
         rows = history_repo.list_for_contact(user_id, contact_id)
         assert len(rows) == 1
-        assert rows[0]["id"] == created["id"]
+        assert rows[0].id == created.id
 
-        updated = history_repo.update(user_id, created["id"], {"end_date": "2019"})
+        updated = history_repo.update(user_id, created.id, {"end_date": "2019"})
         assert updated is not None
-        assert updated["end_date"] == "2019"
+        assert updated.end_date == "2019"
 
-        assert history_repo.delete(user_id, created["id"]) is True
+        assert history_repo.delete(user_id, created.id) is True
         assert history_repo.list_for_contact(user_id, contact_id) == []
     finally:
         conn.close()
@@ -441,12 +442,12 @@ def test_employment_history_repo_is_scoped_to_owning_user(pg_dsn: str) -> None:
         assert created is not None
 
         set_current_user(conn.cursor(), other_id)
-        assert history_repo.update(other_id, created["id"], {"company": "x"}) is None
-        assert history_repo.delete(other_id, created["id"]) is False
+        assert history_repo.update(other_id, created.id, {"company": "x"}) is None
+        assert history_repo.delete(other_id, created.id) is False
         assert history_repo.list_for_contact(other_id, contact_id) == []
 
         set_current_user(conn.cursor(), owner_id)
-        assert history_repo.delete(owner_id, created["id"]) is True
+        assert history_repo.delete(owner_id, created.id) is True
     finally:
         conn.close()
 
@@ -472,7 +473,7 @@ def test_deleting_a_contact_cascades_to_its_employment_history(pg_dsn: str) -> N
         assert created is not None
 
         conn.cursor().execute("DELETE FROM contacts WHERE id = %s", (contact_id,))
-        assert history_repo.update(user_id, created["id"], {"company": "x"}) is None
+        assert history_repo.update(user_id, created.id, {"company": "x"}) is None
     finally:
         conn.close()
 
@@ -497,7 +498,7 @@ def test_employment_history_update_rejects_unknown_columns(pg_dsn: str) -> None:
         )
         assert created is not None
         with pytest.raises(ValueError, match="unknown columns"):
-            history_repo.update(user_id, created["id"], {"not_a_real_column": "x"})
+            history_repo.update(user_id, created.id, {"not_a_real_column": "x"})
     finally:
         conn.close()
 
@@ -531,10 +532,10 @@ def test_employment_history_company_and_title_are_not_null_at_the_db(pg_dsn: str
         assert created is not None
         conn.commit()  # persist the setup so the rollbacks below only undo the failed UPDATE
         with pytest.raises(psycopg2.errors.NotNullViolation):
-            history_repo.update(user_id, created["id"], {"company": None})
+            history_repo.update(user_id, created.id, {"company": None})
         conn.rollback()
         with pytest.raises(psycopg2.errors.NotNullViolation):
-            history_repo.update(user_id, created["id"], {"title": None})
+            history_repo.update(user_id, created.id, {"title": None})
     finally:
         conn.rollback()
         conn.close()

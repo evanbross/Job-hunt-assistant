@@ -14,10 +14,9 @@ manager)."""
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.job_contacts import ContactJobRow, JobContactLinkRow, JobPersonRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 from .contact_emails import emails_json_sql
 
 
@@ -32,7 +31,7 @@ class PostgresJobContactRepository(_BaseRepo):
         role: str,
         is_primary: bool,
         created_at: str,
-    ) -> dict[str, Any] | None:
+    ) -> JobContactLinkRow | None:
         """Attach a contact to a job, or update the role/primary flag of an existing
         link. Making a contact primary demotes the job's previous primary first (at
         most one per job; a partial unique index enforces it). Returns None, and
@@ -59,7 +58,7 @@ class PostgresJobContactRepository(_BaseRepo):
             (user_id, role, is_primary, created_at, job_id, user_id, contact_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return JobContactLinkRow.from_db(row) if row else None
 
     def unlink(self, user_id: int, job_id: int, contact_id: int) -> bool:
         cur = self._execute(
@@ -68,7 +67,7 @@ class PostgresJobContactRepository(_BaseRepo):
         )
         return cur.rowcount > 0
 
-    def list_for_job(self, user_id: int, job_id: int) -> list[dict[str, Any]]:
+    def list_for_job(self, user_id: int, job_id: int) -> list[JobPersonRow]:
         """The people on a job, primary first, with what the lead drawer shows."""
         cur = self._execute(
             f"""
@@ -83,9 +82,9 @@ class PostgresJobContactRepository(_BaseRepo):
             """,
             (user_id, job_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JobPersonRow.from_db(r) for r in cur.fetchall()]
 
-    def list_for_contact(self, user_id: int, contact_id: int) -> list[dict[str, Any]]:
+    def list_for_contact(self, user_id: int, contact_id: int) -> list[ContactJobRow]:
         """The jobs a contact is attached to, newest first, each with its latest
         stage (NULL when it has none yet) and jobs.job_queue_status -- callers combine the two
         with effective_application_status(), the one place that rule lives."""
@@ -101,7 +100,7 @@ class PostgresJobContactRepository(_BaseRepo):
             """,
             (user_id, contact_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ContactJobRow.from_db(r) for r in cur.fetchall()]
 
     def primary_names_by_job(self, user_id: int) -> dict[int, str]:
         """job_id -> the primary contact's name, for every job of the user's that

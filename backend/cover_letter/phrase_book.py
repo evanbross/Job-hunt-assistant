@@ -12,10 +12,12 @@
 
 from __future__ import annotations
 
+from backend.rows.cover_letter_phrases import CoverLetterPhraseRow
+
 
 # ai: claude-sonnet-5 | 2026-08-11
 def format_phrase_book_section(
-    phrases: list[dict], company: str = "", job_title: str = ""
+    phrases: list[CoverLetterPhraseRow], company: str = "", job_title: str = ""
 ) -> str:
     """Format saved cover-letter phrase-book entries into a prompt section the
     model can draw from for the "why this company" paragraph instead of
@@ -30,8 +32,8 @@ def format_phrase_book_section(
     if not phrases:
         return ""
     entries = "\n\n".join(
-        f"[{p.get('tag', '')}] {p.get('label', '')}:\n"
-        f"{(p.get('phrase_text', '') or '').replace('{{COMPANY}}', company).replace('{{JOB_TITLE}}', job_title)}"
+        f"[{p.tag}] {p.label}:\n"
+        f"{(p.phrase_text or '').replace('{{COMPANY}}', company).replace('{{JOB_TITLE}}', job_title)}"
         for p in phrases
     )
     return (

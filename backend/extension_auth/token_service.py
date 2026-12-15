@@ -20,9 +20,9 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from backend.db.interfaces import IExtensionTokenRepository
+from backend.rows.extension_tokens import ExtensionTokenRow
 
 TOKEN_PREFIX = "jha_"
 # token_urlsafe(32) yields 43 characters; anything wildly off-size is junk and
@@ -37,7 +37,7 @@ MAX_LABEL_LENGTH = 100
 @dataclass(frozen=True)
 class IssuedToken:
     plaintext: str
-    record: dict[str, Any]
+    record: ExtensionTokenRow
 
 
 @dataclass(frozen=True)
@@ -108,11 +108,11 @@ class ExtensionTokenService:
         if record is None:
             return None
         self._tokens.touch_last_used(
-            record["id"], _utc_iso(moment), _utc_iso(moment - _LAST_USED_WRITE_INTERVAL)
+            record.id, _utc_iso(moment), _utc_iso(moment - _LAST_USED_WRITE_INTERVAL)
         )
-        return ExtensionIdentity(user_id=record["user_id"], token_id=record["id"])
+        return ExtensionIdentity(user_id=record.user_id, token_id=record.id)
 
-    def list_for_user(self, user_id: int) -> list[dict[str, Any]]:
+    def list_for_user(self, user_id: int) -> list[ExtensionTokenRow]:
         return self._tokens.list_for_user(user_id)
 
     def revoke(self, user_id: int, token_id: int, *, now: datetime | None = None) -> bool:

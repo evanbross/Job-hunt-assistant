@@ -17,14 +17,21 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.career_sites import CareerSiteSourceRow
+from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.email_sources import EmailSourceRow
+from backend.rows.extension_tokens import ExtensionTokenRow
+from backend.rows.interactions import InteractionRow
+from backend.rows.jd_health_check_targets import JdHealthCheckTargetRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.lead_suggestions import UnclassifiedSuggestion
+from backend.rows.outreach_batches import OutreachBatchRow
+from backend.rows.penalty_rules import PenaltyRuleRow
+from backend.rows.relevance_feedback import RelevanceFeedbackRow
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import UserAccountRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
@@ -265,3 +272,98 @@ def contact_row(**fields: Any) -> ContactRow:
 def outreach_contact(**fields: Any) -> OutreachContact:
     defaults: dict[str, Any] = {**_CONTACT_DEFAULTS, "emails": [], "outreach": [], "last_outbound_at": None}
     return OutreachContact(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def employment_history_row(**fields: Any) -> ContactEmploymentHistoryRow:
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "contact_id": 1,
+        "company": "Watchfire",
+        "title": "Engineer",
+        "start_date": None,
+        "end_date": None,
+        "source": "manual",
+        "captured_at": "2026-01-01T00:00:00+00:00",
+    }
+    return ContactEmploymentHistoryRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def penalty_rule_row(**fields: Any) -> PenaltyRuleRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "rule_text": "on-site", "penalty_points": 5, "enabled": 1, "scope": "any",
+    }
+    return PenaltyRuleRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def relevance_feedback_row(**fields: Any) -> RelevanceFeedbackRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "sender_email": "jobs@example.com", "subject_pattern": "", "is_relevant": 1,
+        "source_name": "Example", "created_at": "2026-01-01T00:00:00+00:00",
+    }
+    return RelevanceFeedbackRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def jd_health_target_row(**fields: Any) -> JdHealthCheckTargetRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "platform": "greenhouse", "label": "Example", "url": "https://example.com/jobs",
+        "enabled": 1, "created_at": "2026-01-01T00:00:00+00:00",
+    }
+    return JdHealthCheckTargetRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def extension_token_row(**fields: Any) -> ExtensionTokenRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "user_id": 1, "token_prefix": "jha_abcd", "label": "Laptop",
+        "created_at": "2026-01-01T00:00:00+00:00", "last_used_at": None, "expires_at": None,
+        "revoked_at": None,
+    }
+    return ExtensionTokenRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def outreach_batch_row(**fields: Any) -> OutreachBatchRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "user_id": 1, "template_id": 1, "use_ai": False, "current_contact_id": 1,
+        "remaining_contact_ids": [], "obt_claimed_contact_id": None, "total_count": 1,
+        "completed_count": 0, "started_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+    }
+    return OutreachBatchRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def interaction_row(**fields: Any) -> InteractionRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "contact_id": 1, "job_id": None, "occurred_at": "2026-01-01T00:00:00+00:00",
+        "channel": "email", "direction": "outbound", "kind": "message", "summary": None,
+        "body_html": None, "source": "manual", "external_ref": None, "response_received_at": None,
+        "created_at": "2026-01-01T00:00:00+00:00",
+    }
+    return InteractionRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+_DEFAULTS_BY_ANNOTATION: dict[str, Any] = {"int": 0, "str": "", "bool": False, "float": 0.0}
+
+
+def row_of[RowT](row_class: type[RowT], **fields: Any) -> RowT:
+    """A *row_class* row built from *fields*, every other field filled with a
+    neutral default (None where the field admits it) -- for test fakes that keep
+    their rows as small dicts and hand the class back."""
+    values: dict[str, Any] = {}
+    for field in dataclasses.fields(cast("Any", row_class)):
+        annotation = str(field.type)
+        if "None" in annotation.split(" | "):
+            values[field.name] = None
+        elif annotation.startswith("list["):
+            values[field.name] = []
+        elif annotation == "datetime":
+            values[field.name] = datetime(2026, 1, 1, tzinfo=UTC)
+        else:
+            values[field.name] = _DEFAULTS_BY_ANNOTATION[annotation]
+    return row_class(**{**values, **fields})

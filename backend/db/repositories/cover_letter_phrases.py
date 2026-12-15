@@ -34,8 +34,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.cover_letter_phrases import CoverLetterPhraseRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, tag, label, phrase_text, created_at, updated_at"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
@@ -54,21 +59,21 @@ class PostgresCoverLetterPhraseRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[CoverLetterPhraseRow]:
         cur = self._execute(
-            "SELECT * FROM cover_letter_phrases WHERE user_id = %s"
+            f"SELECT {_COLUMNS} FROM cover_letter_phrases WHERE user_id = %s"
             " ORDER BY tag ASC, updated_at DESC, id DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [CoverLetterPhraseRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, phrase_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, phrase_id: int) -> CoverLetterPhraseRow | None:
         cur = self._execute(
-            "SELECT * FROM cover_letter_phrases WHERE id = %s AND user_id = %s",
+            f"SELECT {_COLUMNS} FROM cover_letter_phrases WHERE id = %s AND user_id = %s",
             (phrase_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return CoverLetterPhraseRow.from_db(row) if row else None
 
     def insert(self, user_id: int, row: dict[str, Any]) -> int:
         unknown = set(row.keys()) - self._ALLOWED_COLUMNS

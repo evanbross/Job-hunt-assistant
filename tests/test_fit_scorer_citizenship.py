@@ -30,6 +30,7 @@ from backend.db.repositories.application_profile import (
     PostgresApplicationProfileRepository,
 )
 from backend.db.row_level_security import set_current_user
+from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.scoring.fit_scorer import (
     CITIZENSHIP_BONUS_SETTING,
     FitScorer,
@@ -42,6 +43,7 @@ from backend.utils.utils import get_repos
 from routes.settings import settings_bp
 from tests.db_roles import runtime_database_url
 from tests.login_session import sign_in
+from tests.row_factories import penalty_rule_row
 
 NONE = UsCitizenship.NONE
 PERSON = UsCitizenship.US_PERSON
@@ -89,7 +91,7 @@ def _context(status: UsCitizenship | None = BY_BIRTH, points: int = 15) -> Score
 def _score(
     context: ScorerUserContext,
     ai_response: dict[str, Any],
-    penalty_rules: list[dict[str, Any]] | None = None,
+    penalty_rules: list[PenaltyRuleRow] | None = None,
 ) -> ScoreResult:
     client = MagicMock()
     client.complete.return_value = json.dumps(ai_response)
@@ -123,7 +125,7 @@ def test_score_applies_bonus_and_penalties_together_and_clamps() -> None:
     result = _score(
         _context(CITIZEN, 15),
         {"score": 95, "reasoning": "Great fit.", "citizenship_requirement": "us_citizen"},
-        penalty_rules=[{"rule_text": "on-site", "penalty_points": 5, "scope": "any"}],
+        penalty_rules=[penalty_rule_row(rule_text="on-site", penalty_points=5, scope="any")],
     )
 
     assert result["score"] == 100  # 95 - 5 + 15, clamped

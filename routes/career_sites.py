@@ -56,6 +56,7 @@ from backend.db import (
     IJobRepository,
 )
 from backend.db.job_columns import JobColumns
+from backend.rows.career_scan_results import CareerScanResultRow
 from backend.rows.jobs import JobRow
 from backend.scanning.career_scan_digest import send_career_scan_digest
 from backend.scanning.career_site_scanner import CareerSiteScanner, validate_board_scan
@@ -172,27 +173,27 @@ def _submit_career_scan(
 def _tracking_status_for_career_job(
     *,
     user_id: int,
-    job: dict[str, object],
+    job: CareerScanResultRow,
     known_jobs: Sequence[DuplicateTarget],  # ai: claude-opus-5-5 | 2026-12-13
     jobs_repo: IJobRepository,
     dedup_checker: DuplicateChecker,
 ) -> tuple[str, str | None]:
     sheet_status, tracking_source, _duplicate_hint, _duplicate_of_id, _match_scores = (
         db_match_for_job(
-            job_title=str(job.get("job_title") or ""),
+            job_title=job.job_title or "",
             # ai: claude-sonnet-5 | 2026-12-03 -- the real employer when the
             # scanner found one, not the board/firm name (see career_scan_results'
             # company column migration note) -- matching by "Insight Partners"
             # instead of "Conga" would never fuzzy-match a VC-portfolio-board
             # job already tracked under its real employer's name.
-            company=str(job.get("company") or job.get("site_name") or ""),
-            job_url=str(job.get("job_url") or ""),
+            company=job.company or job.site_name or "",
+            job_url=job.job_url or "",
             known_jobs=known_jobs,
             dedup_checker=dedup_checker,
         )
     )
 
-    job_url = str(job.get("job_url") or "").strip()
+    job_url = (job.job_url or "").strip()
     local_job = jobs_repo.get_by_url(user_id, job_url) if job_url else None
     local_status = local_job.job_queue_status if local_job else None  # ai: claude-opus-5-5 | 2026-12-13
 
@@ -229,7 +230,7 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
     db_matches = 0
     rejected_by_rule = 0
     # (row, its updates so far, whether it was filtered before scoring)
-    classified: list[tuple[dict, dict[str, object], bool]] = []
+    classified: list[tuple[CareerScanResultRow, dict[str, object], bool]] = []
 
     with get_repos(user_id) as repos:
         jobs_repo: IJobRepository = repos["jobs"]
@@ -242,11 +243,11 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
         for row in rows:
             updates: dict[str, object] = {}
             _MANUAL_SOURCES = {"manual_reject", "manual_applied", "employer_rejected"}
-            if row.get("tracking_source") in _MANUAL_SOURCES:
-                tracking_status = str(row.get("tracking_status") or "Rejected")
-                tracking_source = row["tracking_source"]
-                rejection_reason = row.get("rejection_reason")
-                rejection_source = row.get("rejection_source") or "manual"
+            if row.tracking_source in _MANUAL_SOURCES:
+                tracking_status = str(row.tracking_status or "Rejected")
+                tracking_source = row.tracking_source
+                rejection_reason = row.rejection_reason
+                rejection_source = row.rejection_source or "manual"
             else:
                 tracking_status, tracking_source = _tracking_status_for_career_job(
                     user_id=user_id,
@@ -261,18 +262,18 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
                     db_matches += 1
 
                 _haystack = " ".join(
-                    str(row.get(f) or "")
-                    for f in ("job_title", "job_text", "site_name", "job_url", "site_url")
+                    str(value or "")
+                    for value in (row.job_title, row.job_text, row.site_name, row.job_url, row.site_url)
                 )
                 matched_rejection_rule = jd_blocklist_match(_haystack, rejection_rules)
                 hybrid_note = mongodb_hybrid_rejection_note(
-                    str(row.get("site_name") or ""),
-                    str(row.get("job_text") or ""),
+                    str(row.site_name or ""),
+                    str(row.job_text or ""),
                 )  # ai: claude-fable-5 | 2026-07-16
                 if matched_rejection_rule is not None:
                     tracking_status = "Filtered"
                     tracking_source = "career_rule"
-                    rejection_reason = matched_rejection_rule["rule_text"]
+                    rejection_reason = matched_rejection_rule.rule_text
                     rejection_source = "career_rule"
                     rejected_by_rule += 1
                 elif hybrid_note:  # ai: claude-fable-5 | 2026-07-16
@@ -302,12 +303,12 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
         else:
             try:
                 result = scorer.score(
-                    job_title=str(row.get("job_title") or ""),
+                    job_title=row.job_title or "",
                     # ai: claude-sonnet-5 | 2026-12-03 -- score against the real
                     # employer, not the VC/staffing firm presenting the listing
                     # (see career_scan_results' company column migration note).
-                    company=str(row.get("company") or row.get("site_name") or ""),
-                    email_body=str(row.get("job_text") or ""),
+                    company=row.company or row.site_name or "",
+                    email_body=row.job_text or "",
                     resume_text=inputs.resume_text,
                     penalty_rules=inputs.penalty_rules,
                     fit_feedback=inputs.fit_feedback,
@@ -318,7 +319,7 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
             except Exception as exc:
                 logger.warning(
                     "Career result re-evaluation failed for row %s: %s",
-                    row.get("id"),
+                    row.id,
                     exc,
                     exc_info=True,
                 )
@@ -330,7 +331,7 @@ def _re_evaluate_career_scan_results(user_id: int) -> dict[str, int]:
 
     with get_repos(user_id) as repos:
         for row, updates, _row_filtered in classified:
-            repos["career_scan_results"].update(user_id, row["id"], updates)
+            repos["career_scan_results"].update(user_id, row.id, updates)
         repos["conn"].commit()
 
     return {
@@ -791,7 +792,7 @@ def run_career_site_scan_task(
                 # ai: claude-sonnet-5 | 2026-10-05 -- a job_url already scored in
                 # any previous scan (this site or another) must not be re-sent
                 # to the AI scorer every run; see the scoring loop below.
-                prior_scan_by_url: dict[str, dict | None] = {}
+                prior_scan_by_url: dict[str, CareerScanResultRow | None] = {}
                 for job in jobs:
                     job_url_stripped = (job.get("job_url") or "").strip()
                     if job_url_stripped:
@@ -866,7 +867,7 @@ def run_career_site_scan_task(
                 if matched_rejection_rule is not None:
                     tracking_status = "Filtered"
                     tracking_source = "career_rule"
-                    rejection_reason = matched_rejection_rule["rule_text"]
+                    rejection_reason = matched_rejection_rule.rule_text
                     rejection_source = "career_rule"
                     listing_filtered = True
                 if not listing_filtered:
@@ -900,7 +901,7 @@ def run_career_site_scan_task(
                     match_score = None
                     match_reasoning = "Filtered before scoring."
                     listings_evaluated_total += 1
-                elif prior_scan is not None and prior_scan.get("match_score") is not None:
+                elif prior_scan is not None and prior_scan.match_score is not None:
                     # ai: claude-sonnet-5 | 2026-10-05 -- this exact listing was
                     # already AI-scored in a previous scan (this site or another
                     # one it also appeared on); reuse that score instead of
@@ -908,8 +909,8 @@ def run_career_site_scan_task(
                     # A prior row with match_score IS NULL (a past scoring
                     # failure, or a row that was filtered then) is deliberately
                     # NOT reused here -- it still falls through to a fresh score.
-                    match_score = prior_scan["match_score"]
-                    match_reasoning = prior_scan["match_reasoning"]
+                    match_score = prior_scan.match_score
+                    match_reasoning = prior_scan.match_reasoning
                     listings_evaluated_total += 1
                 else:
                     try:
@@ -1070,7 +1071,7 @@ def run_career_site_scan_task(
                     existing_result = results_repo.get_by_job_url(user_id, job["job_url"])
                     try:
                         if existing_result:
-                            results_repo.update(user_id, existing_result["id"], row_data)
+                            results_repo.update(user_id, existing_result.id, row_data)
                         else:
                             results_repo.insert(user_id, row_data)
                             jobs_added_total += 1
@@ -1676,7 +1677,7 @@ def career_scan_status() -> ResponseReturnValue:
 def get_career_scan_results() -> ResponseReturnValue:
     with get_repos() as repos:
         rows = repos["career_scan_results"].get_all(current_user_id())
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 @career_sites_bp.route("/career-scan/results", methods=["DELETE"])
@@ -1708,14 +1709,14 @@ def get_career_scan_failures() -> ResponseReturnValue:
     limit = max(1, min(limit, 1000))
     with get_repos() as repos:
         rows = repos["career_scan_failures"].get_recent(current_user_id(), limit=limit)
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 @career_sites_bp.route("/career-rejection-rules")
 def get_career_rejection_rules() -> ResponseReturnValue:
     with get_repos() as repos:
         rows = repos["career_rejection_rules"].get_all(current_user_id())
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -1789,7 +1790,9 @@ def create_career_rejection_rule() -> ResponseReturnValue:
         )
         row = repos["career_rejection_rules"].get_by_id(user_id, row_id)
         repos["conn"].commit()
-    return jsonify(row), 201
+    if row is None:
+        return jsonify({"error": "Career rejection rule not found"}), 404
+    return jsonify(row.to_json()), 201
 
 
 @career_sites_bp.route("/career-rejection-rules/<int:rule_id>", methods=["PUT"])
@@ -1812,7 +1815,9 @@ def update_career_rejection_rule(rule_id: int) -> ResponseReturnValue:
         repos["career_rejection_rules"].update(user_id, rule_id, fields)
         row = repos["career_rejection_rules"].get_by_id(user_id, rule_id)
         repos["conn"].commit()
-    return jsonify(row)
+    if row is None:
+        return jsonify({"error": "Career rejection rule not found"}), 404
+    return jsonify(row.to_json())
 
 
 @career_sites_bp.route("/career-rejection-rules/<int:rule_id>", methods=["DELETE"])
@@ -1889,7 +1894,12 @@ def reject_career_scan_result(row_id: int) -> ResponseReturnValue:
 
         updated_row = repos["career_scan_results"].get_by_id(user_id, row_id)
         repos["conn"].commit()
-    return jsonify({"row": updated_row, "created_rule": created_rule})
+    return jsonify(
+        {
+            "row": updated_row.to_json() if updated_row else None,
+            "created_rule": created_rule.to_json() if created_rule else None,
+        }
+    )
 
 
 _CAREER_SCAN_RESULT_TRACKING_STATUSES = {
@@ -1944,7 +1954,9 @@ def set_career_scan_result_tracking_status(row_id: int) -> ResponseReturnValue:
             )
             updated = repos["career_scan_results"].get_by_id(user_id, row_id)
             repos["conn"].commit()
-        return jsonify(updated)
+        if updated is None:
+            return jsonify({"error": "Career scan result not found"}), 404
+        return jsonify(updated.to_json())
     except Exception as exc:
         logger.warning(
             "Unexpected error setting tracking status for career result %s: %s",

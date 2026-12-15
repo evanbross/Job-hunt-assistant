@@ -287,7 +287,7 @@ def run_board_search_task(self, user_id: int) -> dict:
                         "JD blocklist filtered %s @ %s (rule: %s)",
                         title,
                         company,
-                        matched_rule.get("rule_text"),
+                        matched_rule.rule_text,
                     )
                     continue
 

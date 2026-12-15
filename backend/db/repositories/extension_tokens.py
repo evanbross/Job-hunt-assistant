@@ -11,10 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.extension_tokens import ExtensionTokenRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 _PUBLIC_COLUMNS = "id, user_id, token_prefix, label, created_at, last_used_at, expires_at, revoked_at"
 
@@ -29,7 +28,7 @@ class PostgresExtensionTokenRepository(_BaseRepo):
         label: str,
         created_at: str,
         expires_at: str | None,
-    ) -> dict[str, Any]:
+    ) -> ExtensionTokenRow:
         cur = self._execute(
             f"""
             INSERT INTO extension_tokens
@@ -39,9 +38,9 @@ class PostgresExtensionTokenRepository(_BaseRepo):
             """,
             (user_id, token_hash, token_prefix, label, created_at, expires_at),
         )
-        return _row_to_dict(cur.fetchone())
+        return ExtensionTokenRow.from_db(cur.fetchone())
 
-    def get_active_by_hash(self, token_hash: str, now: str) -> dict[str, Any] | None:
+    def get_active_by_hash(self, token_hash: str, now: str) -> ExtensionTokenRow | None:
         """Auth lookup. Deliberately not user-scoped: the token itself is what
         determines which user is calling. Revoked and expired tokens never match,
         and neither does any token of an account an admin disabled (plan 4.5) --
@@ -62,7 +61,7 @@ class PostgresExtensionTokenRepository(_BaseRepo):
             (token_hash, now),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ExtensionTokenRow.from_db(row) if row else None
 
     def touch_last_used(self, token_id: int, now: str, stale_before: str) -> None:
         """Record use, but only when the stored value is older than
@@ -75,13 +74,13 @@ class PostgresExtensionTokenRepository(_BaseRepo):
             (now, token_id, stale_before),
         )
 
-    def list_for_user(self, user_id: int) -> list[dict[str, Any]]:
+    def list_for_user(self, user_id: int) -> list[ExtensionTokenRow]:
         cur = self._execute(
             f"SELECT {_PUBLIC_COLUMNS} FROM extension_tokens"
             " WHERE user_id = %s ORDER BY created_at DESC, id DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ExtensionTokenRow.from_db(r) for r in cur.fetchall()]
 
     def revoke(self, user_id: int, token_id: int, revoked_at: str) -> bool:
         cur = self._execute(

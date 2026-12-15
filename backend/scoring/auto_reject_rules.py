@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import re
 
+from backend.rows.career_rejection_rules import CareerRejectionRuleRow
+
 # ai: claude-fable-5 | 2026-07-16
 # MongoDB hybrid-policy boilerplate comes in two forms. The possessive form
 # ("MongoDB's hybrid working model", straight or curly apostrophe) is
@@ -77,7 +79,9 @@ def mongodb_hybrid_rejection_note(company: str, job_text: str) -> str | None:
     )
 
 
-def jd_blocklist_match(haystack: str, rules: list[dict]) -> dict | None:
+def jd_blocklist_match(
+    haystack: str, rules: list[CareerRejectionRuleRow]
+) -> CareerRejectionRuleRow | None:
     """Return the first blocklist rule whose text appears in *haystack*, or None.
 
     *haystack* should be a lowercased concatenation of all searchable fields for
@@ -86,7 +90,7 @@ def jd_blocklist_match(haystack: str, rules: list[dict]) -> dict | None:
     """
     lowered = haystack.lower()
     for rule in rules:
-        rule_text = str(rule.get("rule_text") or "").strip().lower()
+        rule_text = (rule.rule_text or "").strip().lower()
         if rule_text and rule_text in lowered:
             return rule
     return None

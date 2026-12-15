@@ -47,6 +47,7 @@ import pytest
 from flask import Flask
 
 from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.rows.stages import StageRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from routes.jobs import jobs_bp
@@ -131,7 +132,7 @@ class FakeResumeRepo:
 
 
 class FakePenaltyRepo:
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[PenaltyRuleRow]:
         assert user_id == _TEST_USER_ID
         return []
 

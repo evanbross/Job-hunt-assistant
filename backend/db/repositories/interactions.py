@@ -19,8 +19,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.interactions import (
+    ContactInteractionRow,
+    InteractionRow,
+    JobInteractionRow,
+)
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 # ai: claude-opus-5-5 | 2026-11-11
 # The columns returned for an interaction everywhere it is listed.
@@ -46,7 +51,7 @@ class PostgresInteractionRepository(_BaseRepo):
         }
     )
 
-    def add(self, user_id: int, fields: dict[str, Any], created_at: str) -> dict[str, Any] | None:
+    def add(self, user_id: int, fields: dict[str, Any], created_at: str) -> InteractionRow | None:
         """Insert one interaction. Returns None (and inserts nothing) when the named
         contact or job doesn't exist or belongs to another user."""
         row = self._insert(user_id, fields, created_at, skip_known_ref=False)
@@ -97,17 +102,17 @@ class PostgresInteractionRepository(_BaseRepo):
         )
         return cur.fetchone()
 
-    def get_by_id(self, user_id: int, interaction_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, interaction_id: int) -> InteractionRow | None:
         cur = self._execute(
             f"SELECT {_INTERACTION_FIELDS} FROM interactions i WHERE i.id = %s AND i.user_id = %s",
             (interaction_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return InteractionRow.from_db(row) if row else None
 
     def update(
         self, user_id: int, interaction_id: int, fields: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> InteractionRow | None:
         """Apply a partial update; returns the updated row, or None when it doesn't
         exist or belongs to another user."""
         unknown = set(fields) - self._UPDATE_COLUMNS
@@ -128,7 +133,7 @@ class PostgresInteractionRepository(_BaseRepo):
         )
         return cur.rowcount > 0
 
-    def list_for_job(self, user_id: int, job_id: int) -> list[dict[str, Any]]:
+    def list_for_job(self, user_id: int, job_id: int) -> list[JobInteractionRow]:
         """A job's interactions newest first, each with the contact's name."""
         cur = self._execute(
             f"SELECT {_INTERACTION_FIELDS}, c.full_name AS contact_name"
@@ -137,9 +142,9 @@ class PostgresInteractionRepository(_BaseRepo):
             " ORDER BY i.occurred_at DESC, i.id DESC",
             (user_id, job_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JobInteractionRow.from_db(r) for r in cur.fetchall()]
 
-    def list_for_contact(self, user_id: int, contact_id: int) -> list[dict[str, Any]]:
+    def list_for_contact(self, user_id: int, contact_id: int) -> list[ContactInteractionRow]:
         """A contact's interactions newest first, each with its job's company and
         title (NULL for a conversation not tied to a role)."""
         cur = self._execute(
@@ -149,4 +154,4 @@ class PostgresInteractionRepository(_BaseRepo):
             " ORDER BY i.occurred_at DESC, i.id DESC",
             (user_id, contact_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ContactInteractionRow.from_db(r) for r in cur.fetchall()]

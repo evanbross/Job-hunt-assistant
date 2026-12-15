@@ -18,6 +18,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -26,10 +27,12 @@ from flask import Flask
 
 import config
 from backend.celery_app import celery_app
+from backend.rows.jd_health_check_targets import JdHealthCheckTargetRow
 from backend.security.task_ownership import TaskOwnership
 from backend.task_liveness import WorkerLiveness, set_worker_liveness
 from backend.task_progress import WORKER_STOPPED_MESSAGE
 from routes.jd_health_check import jd_health_check_bp
+from tests.row_factories import jd_health_target_row
 
 _TEST_USER_ID = 1
 
@@ -41,23 +44,22 @@ class FakeConnection:
 
 class FakeTargetsRepo:
     def __init__(self) -> None:
-        self.rows: dict[int, dict[str, Any]] = {
-            3: {"id": 3, "platform": "greenhouse", "label": "Canary", "url": "https://x"}
+        self.rows: dict[int, JdHealthCheckTargetRow] = {
+            3: jd_health_target_row(id=3, platform="greenhouse", label="Canary", url="https://x")
         }
         self._next_id = 4
 
     def insert(self, user_id: int, fields: dict[str, Any]) -> int:
         row_id = self._next_id
         self._next_id += 1
-        self.rows[row_id] = {"id": row_id, **fields}
+        self.rows[row_id] = jd_health_target_row(id=row_id, **fields)
         return row_id
 
-    def get_by_id(self, user_id: int, target_id: int) -> dict[str, Any] | None:
-        row = self.rows.get(target_id)
-        return dict(row) if row else None
+    def get_by_id(self, user_id: int, target_id: int) -> JdHealthCheckTargetRow | None:
+        return self.rows.get(target_id)
 
     def update(self, user_id: int, target_id: int, fields: dict[str, Any]) -> None:
-        self.rows[target_id].update(fields)
+        self.rows[target_id] = replace(self.rows[target_id], **fields)
 
 
 def _make_app(monkeypatch: pytest.MonkeyPatch, targets_repo: FakeTargetsRepo) -> Flask:

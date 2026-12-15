@@ -48,6 +48,7 @@ from backend.active_tasks import ActiveRunTask, get_active_tasks
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.celery_app import celery_app
 from backend.resume.resume_prompt import resume_prompt_text
+from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.scoring.duplicate_checker import DuplicateChecker
 from backend.scoring.duplicate_matching import (
     db_match_for_job,
@@ -132,7 +133,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
             ]
             resume_row = resume_repo.get_latest(user_id)
             resume_text: str = resume_row["content"] if resume_row else ""
-            penalty_rules: list[dict] = penalties_repo.get_enabled(user_id)
+            penalty_rules: list[PenaltyRuleRow] = penalties_repo.get_enabled(user_id)
             fit_feedback = jobs_repo.get_not_a_fit_with_feedback(user_id)  # ai: claude-sonnet-5-5 | 2026-12-13
 
         _publish(message=f"Re-evaluating {total} job{'s' if total != 1 else ''}…")

@@ -600,10 +600,10 @@ def get_audit_log() -> ResponseReturnValue:
     return jsonify(
         [
             {
-                "event_type": row["event_type"],
-                "detail": json.loads(row["detail"]) if row["detail"] else None,
-                "ip_address": row["ip_address"],
-                "created_at": row["created_at"].isoformat() if hasattr(row["created_at"], "isoformat") else row["created_at"],
+                "event_type": row.event_type,
+                "detail": json.loads(row.detail) if row.detail else None,
+                "ip_address": row.ip_address,
+                "created_at": row.created_at.isoformat(timespec="seconds"),  # ai: claude-sonnet-5-5 | 2026-12-15
             }
             for row in events
         ]

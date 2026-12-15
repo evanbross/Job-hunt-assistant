@@ -455,49 +455,49 @@ class Repositories(TypedDict):
     conn: Any  # the pooled psycopg2 connection (get_connection)
     jobs: IJobRepository
     sources: IEmailSourceRepository  # ai: claude-sonnet-5-5 | 2026-12-13
-    penalties: Any
-    feedback: Any
+    penalties: IPenaltyRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    feedback: IRelevanceFeedbackRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     scanned_emails: Any
     resume: Any
     user_accounts: IUserAccountRepository  # ai: claude-opus-5-5 | 2026-12-13
     application_profile: Any
     application_answers: Any
-    audit_log: Any
+    audit_log: IAuditLogRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     task_failures: Any
     stages: IApplicationStageRepository  # ai: claude-opus-5-5 | 2026-12-13
     settings: Any
     system_settings: Any
     career_sites: ICareerSiteSourceRepository  # ai: claude-opus-5-5 | 2026-12-13
-    career_scan_results: Any
-    career_scan_failures: Any
+    career_scan_results: ICareerScanResultRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    career_scan_failures: ICareerScanFailureRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     career_scan_digest_log: Any
-    career_rejection_rules: Any
-    email_subject_rules: Any
+    career_rejection_rules: ICareerRejectionRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    email_subject_rules: IEmailSubjectRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     stage_statuses: Any
     job_status_history: Any
     browser_capture_queue: IBrowserCaptureQueueRepository  # ai: claude-sonnet-5-5 | 2026-12-13
-    import_repair_history: Any
+    import_repair_history: IImportRepairHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contacts: IContactRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     companies: Any
     company_aliases: Any
     title_rules: Any
-    interactions: Any
-    job_contacts: Any
-    leads: Any
+    interactions: IInteractionRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    job_contacts: IJobContactRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    leads: ILeadRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     lead_suggestions: ILeadSuggestionRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     lead_follow_up_digest_log: Any
     job_sightings: Any
-    contact_employment_history: Any
+    contact_employment_history: IContactEmploymentHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contact_emails: Any
-    outreach_batches: Any
+    outreach_batches: IOutreachBatchRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     outreach_templates: IOutreachTemplateRepository  # ai: claude-sonnet-5-5 | 2026-12-14
-    extension_tokens: Any
+    extension_tokens: IExtensionTokenRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     registration_invites: Any
     google_tokens: Any
     candidate_profiles: Any
-    cover_letter_phrases: Any
-    jd_health_targets: Any
-    jd_health_results: Any
+    cover_letter_phrases: ICoverLetterPhraseRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    jd_health_targets: IJdHealthCheckTargetRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    jd_health_results: IJdHealthCheckResultRepository  # ai: claude-sonnet-5-5 | 2026-12-15
 
 
 def open_repositories(dsn: str) -> Repositories:

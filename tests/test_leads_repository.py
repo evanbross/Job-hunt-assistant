@@ -78,24 +78,24 @@ def test_interaction_add_list_update_delete(pg_dsn: str) -> None:
             _TS,
         )
         assert call is not None and note is not None
-        assert call["summary"] == "Screen" and call["source"] == "manual"
+        assert call.summary == "Screen" and call.source == "manual"
 
         listed = repo.list_for_job(user_id, job_id)
-        assert [row["id"] for row in listed] == [note["id"], call["id"]]  # newest first
-        assert listed[1]["contact_name"] == "Rita Recruiter"
-        assert listed[0]["contact_name"] is None
+        assert [row.id for row in listed] == [note.id, call.id]  # newest first
+        assert listed[1].contact_name == "Rita Recruiter"
+        assert listed[0].contact_name is None
 
         by_contact = repo.list_for_contact(user_id, contact_id)
-        assert [row["id"] for row in by_contact] == [call["id"]]
-        assert by_contact[0]["job_company"] == "Client Co"
+        assert [row.id for row in by_contact] == [call.id]
+        assert by_contact[0].job_company == "Client Co"
 
-        updated = repo.update(user_id, call["id"], {"summary": "Recruiter screen", "channel": "video"})
+        updated = repo.update(user_id, call.id, {"summary": "Recruiter screen", "channel": "video"})
         assert updated is not None
-        assert (updated["summary"], updated["channel"]) == ("Recruiter screen", "video")
+        assert (updated.summary, updated.channel) == ("Recruiter screen", "video")
         with pytest.raises(ValueError):
-            repo.update(user_id, call["id"], {"job_id": None})
-        assert repo.delete(user_id, call["id"]) is True
-        assert repo.get_by_id(user_id, call["id"]) is None
+            repo.update(user_id, call.id, {"job_id": None})
+        assert repo.delete(user_id, call.id) is True
+        assert repo.get_by_id(user_id, call.id) is None
     finally:
         conn.close()
 
@@ -150,7 +150,7 @@ def test_job_contacts_link_relink_primary_and_unlink(pg_dsn: str) -> None:
 
         assert repo.link(user_id, job_id, rita, role="agency_recruiter", is_primary=True, created_at=_TS)
         assert repo.link(user_id, job_id, hank, role="hiring_manager", is_primary=False, created_at=_TS)
-        assert [(p["full_name"], p["is_primary"]) for p in repo.list_for_job(user_id, job_id)] == [
+        assert [(p.full_name, p.is_primary) for p in repo.list_for_job(user_id, job_id)] == [
             ("Rita Recruiter", True),
             ("Hank Manager", False),
         ]
@@ -158,18 +158,18 @@ def test_job_contacts_link_relink_primary_and_unlink(pg_dsn: str) -> None:
 
         # Relinking updates in place, and a new primary demotes the old one.
         assert repo.link(user_id, job_id, hank, role="interviewer", is_primary=True, created_at=_TS)
-        people = {p["full_name"]: p for p in repo.list_for_job(user_id, job_id)}
-        assert people["Hank Manager"]["role"] == "interviewer" and people["Hank Manager"]["is_primary"]
-        assert people["Rita Recruiter"]["is_primary"] is False
+        people = {p.full_name: p for p in repo.list_for_job(user_id, job_id)}
+        assert people["Hank Manager"].role == "interviewer" and people["Hank Manager"].is_primary
+        assert people["Rita Recruiter"].is_primary is False
 
         jobs_for_rita = repo.list_for_contact(user_id, rita)
-        assert [j["job_id"] for j in jobs_for_rita] == [job_id]
-        assert jobs_for_rita[0]["job_status"] == "applied"
-        assert jobs_for_rita[0]["latest_stage_status"] is None
+        assert [j.job_id for j in jobs_for_rita] == [job_id]
+        assert jobs_for_rita[0].job_status == "applied"
+        assert jobs_for_rita[0].latest_stage_status is None
 
         assert repo.unlink(user_id, job_id, rita) is True
         assert repo.unlink(user_id, job_id, rita) is False
-        assert [p["full_name"] for p in repo.list_for_job(user_id, job_id)] == ["Hank Manager"]
+        assert [p.full_name for p in repo.list_for_job(user_id, job_id)] == ["Hank Manager"]
     finally:
         conn.close()
 
@@ -219,16 +219,16 @@ def test_list_leads_shows_recruiter_and_linked_jobs_with_latest_stage(pg_dsn: st
         conn.commit()
 
         leads = PostgresLeadRepository(conn).list_leads(user_id)
-        assert [lead["id"] for lead in leads] == [linked_scraped, recruiter_lead]  # follow-up order
+        assert [lead.id for lead in leads] == [linked_scraped, recruiter_lead]  # follow-up order
         lead = leads[1]
-        assert lead["latest_stage_status"] == "recruiter_screen"
-        assert lead["latest_stage_date"] == "2026-11-03"
-        assert lead["primary_contact_name"] == "Rita Recruiter"
-        assert lead["primary_contact_company"] == "Agency Co"
-        assert lead["last_interaction_at"] == "2026-11-03T15:00:00+00:00"
-        assert lead["contact_count"] == 1
-        assert leads[0]["primary_contact_name"] is None
-        assert leads[0]["latest_stage_status"] is None and leads[0]["job_status"] == "applied"
+        assert lead.latest_stage_status == "recruiter_screen"
+        assert lead.latest_stage_date == "2026-11-03"
+        assert lead.primary_contact_name == "Rita Recruiter"
+        assert lead.primary_contact_company == "Agency Co"
+        assert lead.last_interaction_at == "2026-11-03T15:00:00+00:00"
+        assert lead.contact_count == 1
+        assert leads[0].primary_contact_name is None
+        assert leads[0].latest_stage_status is None and leads[0].job_status == "applied"
     finally:
         conn.close()
 
@@ -244,8 +244,8 @@ def test_get_lead_only_returns_the_users_tracked_jobs(pg_dsn: str) -> None:
         repo = PostgresLeadRepository(conn)
 
         lead = repo.get_lead(user_id, tracked)
-        assert lead is not None and lead["summary_html"] == "<p>Summary</p>"
-        assert lead["origin"] == "scraped"
+        assert lead is not None and lead.summary_html == "<p>Summary</p>"
+        assert lead.origin == "scraped"
         assert repo.get_lead(user_id, untracked) is None
         assert repo.get_lead(other_id, tracked) is None
     finally:
@@ -277,9 +277,9 @@ def test_open_conversations_are_recent_role_less_and_more_than_outreach(pg_dsn: 
         open_conversations = PostgresLeadRepository(conn).list_open_conversations(
             user_id, "2026-10-12T00:00:00+00:00"
         )
-        assert [c["full_name"] for c in open_conversations] == ["Talking Tina"]
-        assert open_conversations[0]["last_summary"] == "Has a few roles"
-        assert open_conversations[0]["last_channel"] == "phone"
+        assert [c.full_name for c in open_conversations] == ["Talking Tina"]
+        assert open_conversations[0].last_summary == "Has a few roles"
+        assert open_conversations[0].last_channel == "phone"
     finally:
         conn.close()
 

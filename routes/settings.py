@@ -587,7 +587,7 @@ def update_system_settings() -> ResponseReturnValue:
 def get_penalties() -> ResponseReturnValue:
     with get_repos() as repos:
         rules = repos["penalties"].get_all(current_user_id())
-    return jsonify(rules)
+    return jsonify([rule.to_json() for rule in rules])
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -684,7 +684,9 @@ def create_penalty() -> ResponseReturnValue:
         )
         rule = repos["penalties"].get_by_id(user_id, rule_id)
         repos["conn"].commit()
-    return jsonify(rule), 201
+    if rule is None:
+        return jsonify({"error": "Rule not found"}), 404
+    return jsonify(rule.to_json()), 201
 
 
 @settings_bp.route("/penalties/<int:rule_id>", methods=["PUT"])
@@ -706,7 +708,9 @@ def update_penalty(rule_id: int) -> ResponseReturnValue:
         repos["penalties"].update(user_id, rule_id, updates)
         rule = repos["penalties"].get_by_id(user_id, rule_id)
         repos["conn"].commit()
-    return jsonify(rule)
+    if rule is None:
+        return jsonify({"error": "Rule not found"}), 404
+    return jsonify(rule.to_json())
 
 
 @settings_bp.route("/penalties/<int:rule_id>", methods=["DELETE"])
@@ -728,7 +732,7 @@ def delete_penalty(rule_id: int) -> ResponseReturnValue:
 def get_feedback() -> ResponseReturnValue:
     with get_repos() as repos:
         feedback = repos["feedback"].get_all(current_user_id())
-    return jsonify(feedback)
+    return jsonify([row.to_json() for row in feedback])
 
 
 @settings_bp.route("/feedback/<int:feedback_id>", methods=["DELETE"])
@@ -746,7 +750,7 @@ def delete_feedback(feedback_id: int) -> ResponseReturnValue:
 def get_email_subject_rules() -> ResponseReturnValue:
     with get_repos() as repos:
         rules = repos["email_subject_rules"].get_all(current_user_id())
-    return jsonify(rules)
+    return jsonify([rule.to_json() for rule in rules])
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -814,7 +818,9 @@ def create_email_subject_rule() -> ResponseReturnValue:
         )
         row = repos["email_subject_rules"].get_by_id(user_id, rule_id)
         repos["conn"].commit()
-    return jsonify(row), 201
+    if row is None:
+        return jsonify({"error": "Rule not found"}), 404
+    return jsonify(row.to_json()), 201
 
 
 @settings_bp.route("/email-subject-rules/<int:rule_id>", methods=["PUT"])
@@ -836,7 +842,9 @@ def update_email_subject_rule(rule_id: int) -> ResponseReturnValue:
         repos["email_subject_rules"].update(user_id, rule_id, updates)
         row = repos["email_subject_rules"].get_by_id(user_id, rule_id)
         repos["conn"].commit()
-    return jsonify(row)
+    if row is None:
+        return jsonify({"error": "Rule not found"}), 404
+    return jsonify(row.to_json())
 
 
 @settings_bp.route("/email-subject-rules/<int:rule_id>", methods=["DELETE"])

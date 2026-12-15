@@ -11,12 +11,15 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import astuple, replace
 from typing import Any
 
 import pytest
 from flask import Flask
 
+from backend.rows.extension_tokens import ExtensionTokenRow
 from routes.extension_tokens import extension_tokens_bp
+from tests.row_factories import extension_token_row
 
 # ai: claude-sonnet-5 | 2026-09-26
 
@@ -36,7 +39,7 @@ class FakeTokenRepo:
     against Postgres in test_extension_tokens.py)."""
 
     def __init__(self) -> None:
-        self.rows: list[dict[str, Any]] = []
+        self.rows: list[ExtensionTokenRow] = []
 
     def create(
         self,
@@ -46,40 +49,36 @@ class FakeTokenRepo:
         label: str,
         created_at: str,
         expires_at: str | None,
-    ) -> dict[str, Any]:
-        row = {
-            "id": len(self.rows) + 1,
-            "user_id": user_id,
-            "token_prefix": token_prefix,
-            "label": label,
-            "created_at": created_at,
-            "last_used_at": None,
-            "expires_at": expires_at,
-            "revoked_at": None,
-        }
-        self.rows.append({**row, "_hash": token_hash})
+    ) -> ExtensionTokenRow:
+        row = extension_token_row(
+            id=len(self.rows) + 1,
+            user_id=user_id,
+            token_prefix=token_prefix,
+            label=label,
+            created_at=created_at,
+            expires_at=expires_at,
+        )
+        self.rows.append(row)
         return row
 
-    def list_for_user(self, user_id: int) -> list[dict[str, Any]]:
-        return [
-            {k: v for k, v in row.items() if k != "_hash"}
-            for row in self.rows
-            if row["user_id"] == user_id
-        ]
+    def list_for_user(self, user_id: int) -> list[ExtensionTokenRow]:
+        return [row for row in self.rows if row.user_id == user_id]
 
     def revoke(self, user_id: int, token_id: int, revoked_at: str) -> bool:
-        for row in self.rows:
-            if row["id"] == token_id and row["user_id"] == user_id and row["revoked_at"] is None:
-                row["revoked_at"] = revoked_at
+        for index, row in enumerate(self.rows):
+            if row.id == token_id and row.user_id == user_id and row.revoked_at is None:
+                self.rows[index] = replace(row, revoked_at=revoked_at)
                 return True
         return False
 
     # ai: claude-opus-5-5 | 2026-11-18 -- kept in step with IExtensionTokenRepository
     def revoke_all_for_user(self, user_id: int, revoked_at: str) -> int:
-        active = [r for r in self.rows if r["user_id"] == user_id and r["revoked_at"] is None]
-        for row in active:
-            row["revoked_at"] = revoked_at
-        return len(active)
+        revoked = 0
+        for index, row in enumerate(self.rows):
+            if row.user_id == user_id and row.revoked_at is None:
+                self.rows[index] = replace(row, revoked_at=revoked_at)
+                revoked += 1
+        return revoked
 
 
 @pytest.fixture
@@ -109,7 +108,7 @@ def test_create_returns_the_plaintext_once_and_never_the_hash(client_and_repo: A
     assert data["token"].startswith("jha_")
     assert data["record"]["label"] == "Brave on desktop"
     assert "token_hash" not in data["record"] and "_hash" not in data["record"]
-    assert data["token"] not in repo.rows[0].values()
+    assert data["token"] not in astuple(repo.rows[0])
 
 
 def test_listing_never_includes_the_plaintext(client_and_repo: Any) -> None:
@@ -174,13 +173,13 @@ def test_revoke_marks_the_token_revoked(client_and_repo: Any) -> None:
     token_id = client.post("/api/extension-tokens", json={"label": "a"}).get_json()["record"]["id"]
 
     assert client.delete(f"/api/extension-tokens/{token_id}").status_code == 200
-    assert repo.rows[0]["revoked_at"] is not None
+    assert repo.rows[0].revoked_at is not None
     assert client.delete(f"/api/extension-tokens/{token_id}").status_code == 404
 
 
 def test_revoke_of_another_users_token_is_a_404(client_and_repo: Any) -> None:
     client, repo = client_and_repo
-    repo.rows.append({"id": 50, "user_id": 2, "revoked_at": None, "_hash": "h"})
+    repo.rows.append(extension_token_row(id=50, user_id=2))
 
     assert client.delete("/api/extension-tokens/50").status_code == 404
-    assert repo.rows[0]["revoked_at"] is None
+    assert repo.rows[0].revoked_at is None

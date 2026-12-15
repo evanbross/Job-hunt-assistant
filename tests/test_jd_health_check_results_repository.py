@@ -77,9 +77,9 @@ def test_insert_and_get_recent_and_last_run_at(pg_dsn: str) -> None:
 
         recent = repo.get_recent(user_id, limit=10)
         assert len(recent) == 2
-        assert recent[0]["run_at"] == "2026-08-02 03:00:00"  # most recent first
-        assert recent[0]["success"] == 0
-        assert recent[0]["error_message"] == "boom"
+        assert recent[0].run_at == "2026-08-02 03:00:00"  # most recent first
+        assert recent[0].success == 0
+        assert recent[0].error_message == "boom"
     finally:
         conn.close()
 
@@ -121,7 +121,7 @@ def test_get_by_target_scopes_to_one_target_and_sets_null_on_target_delete(
 
         scoped = result_repo.get_by_target(user_id, target_id)
         assert len(scoped) == 1
-        assert scoped[0]["target_id"] == target_id
+        assert scoped[0].target_id == target_id
 
         target_repo.delete(user_id, target_id)
         conn.commit()
@@ -129,7 +129,7 @@ def test_get_by_target_scopes_to_one_target_and_sets_null_on_target_delete(
         # ON DELETE SET NULL: the result row survives with target_id cleared,
         # not cascaded away — history should outlive a removed target.
         surviving = result_repo.get_recent(user_id, limit=10)
-        assert any(row["target_id"] is None for row in surviving)
+        assert any(row.target_id is None for row in surviving)
     finally:
         conn.close()
 

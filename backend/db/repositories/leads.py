@@ -14,16 +14,15 @@ repositories; this one only reads across them."""
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.leads import LeadDetailRow, LeadListRow, OpenConversationRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 from .contact_emails import best_email_join_sql
 
 
 # ai: claude-opus-5-5 | 2026-11-11
 class PostgresLeadRepository(_BaseRepo):
-    def list_leads(self, user_id: int) -> list[dict[str, Any]]:
+    def list_leads(self, user_id: int) -> list[LeadListRow]:
         """Every lead -- a tracked (on_sheet) job that came from a recruiter or has
         anyone attached to it -- open or closed. Each row carries its latest stage
         (NULL when it has none) and jobs.job_queue_status for effective_application_status(),
@@ -60,9 +59,9 @@ class PostgresLeadRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [LeadListRow.from_db(r) for r in cur.fetchall()]
 
-    def get_lead(self, user_id: int, job_id: int) -> dict[str, Any] | None:
+    def get_lead(self, user_id: int, job_id: int) -> LeadDetailRow | None:
         """One tracked job with the fields the lead drawer edits and shows. Any
         on_sheet job qualifies: attaching a person to a scraped application is how
         it becomes a lead."""
@@ -76,9 +75,9 @@ class PostgresLeadRepository(_BaseRepo):
             (job_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return LeadDetailRow.from_db(row) if row else None
 
-    def list_open_conversations(self, user_id: int, since: str) -> list[dict[str, Any]]:
+    def list_open_conversations(self, user_id: int, since: str) -> list[OpenConversationRow]:
         """Contacts whose most recent interaction (on or after *since*, a UTC ISO
         8601 timestamp) isn't tied to a job: a recruiter who said "I have a few
         things, let's talk" before naming a role. Contacts whose only history is
@@ -110,4 +109,4 @@ class PostgresLeadRepository(_BaseRepo):
             """,
             (user_id, user_id, since, user_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [OpenConversationRow.from_db(r) for r in cur.fetchall()]

@@ -71,6 +71,7 @@ from backend.email import smtp_sender
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.email.notification_recipient import notification_recipient
 from backend.public_urls import public_base_url
+from backend.rows.career_rejection_rules import CareerRejectionRuleRow
 from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.jobs import JobRow
 from backend.scanning.career_site_scanner import (
@@ -423,7 +424,7 @@ def run_import_task(
     existing_job_by_url: dict[str, JobRow | None] = {}  # ai: claude-opus-5-5 | 2026-12-13
     urls_needing_fetch: set[str] = set()
     with get_repos(user_id) as repos:
-        blocklist_rules: list[dict] = repos["career_rejection_rules"].get_enabled(user_id)
+        blocklist_rules: list[CareerRejectionRuleRow] = repos["career_rejection_rules"].get_enabled(user_id)
         inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
 
         for url_row in extracted:
@@ -679,14 +680,14 @@ def run_import_task(
                 filtered_details.append(
                     _import_outcome_detail(
                         url_row,
-                        f"Blocked by global JD filter: \"{matched_rule.get('rule_text', '')}\"",
+                        f"Blocked by global JD filter: \"{matched_rule.rule_text or ''}\"",
                         "filtered",
                     )
                 )
                 logger.debug(
                     "JD blocklist filtered %s (rule: %s)",
                     url,
-                    matched_rule.get("rule_text"),
+                    matched_rule.rule_text,
                 )
                 continue
 
@@ -1080,12 +1081,12 @@ def run_jd_health_check_task(
     failure_details: list[dict[str, str]] = []
 
     for i, target in enumerate(targets):
-        url = str(target["url"])
-        label = str(target["label"])
+        url = target.url
+        label = target.label
         result_row: dict[str, Any] = {
             "run_at": run_at,
-            "target_id": target["id"],
-            "platform": target["platform"],
+            "target_id": target.id,
+            "platform": target.platform,
             "url": url,
             "label": label,
             "triggered_by": triggered_by,
