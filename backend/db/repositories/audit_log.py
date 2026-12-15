@@ -27,10 +27,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.audit_log import AuditLogRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, event_type, detail, ip_address, created_at"
+
 
 
 # ai: claude-sonnet-5 | 2026-09-27
@@ -49,9 +52,9 @@ class PostgresAuditLogRepository(_BaseRepo):
         )
         return cur.fetchone()["id"]
 
-    def get_recent(self, user_id: int, limit: int = 200) -> list[dict[str, Any]]:
+    def get_recent(self, user_id: int, limit: int = 200) -> list[AuditLogRow]:
         cur = self._execute(
-            "SELECT * FROM audit_log WHERE user_id = %s ORDER BY created_at DESC, id DESC LIMIT %s",
+            f"SELECT {_COLUMNS} FROM audit_log WHERE user_id = %s ORDER BY created_at DESC, id DESC LIMIT %s",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [AuditLogRow.from_db(r) for r in cur.fetchall()]

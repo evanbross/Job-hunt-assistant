@@ -291,7 +291,7 @@ def test_re_evaluating_career_results_scores_with_no_connection_open(
     repos = open_repositories(pg_dsn)
     try:
         set_current_user(repos["conn"].cursor(), user_id)
-        [row] = [r for r in repos["career_scan_results"].get_all(user_id) if r["id"] == result_id]
+        [row] = [r for r in repos["career_scan_results"].get_all(user_id) if r.id == result_id]
     finally:
         repos["conn"].close()
-    assert (row["match_score"], row["match_reasoning"]) == (77, "Good fit.")
+    assert (row.match_score, row.match_reasoning) == (77, "Good fit.")

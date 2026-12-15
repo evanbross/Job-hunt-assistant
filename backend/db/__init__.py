@@ -462,21 +462,21 @@ class Repositories(TypedDict):
     user_accounts: IUserAccountRepository  # ai: claude-opus-5-5 | 2026-12-13
     application_profile: Any
     application_answers: Any
-    audit_log: Any
+    audit_log: IAuditLogRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     task_failures: Any
     stages: IApplicationStageRepository  # ai: claude-opus-5-5 | 2026-12-13
     settings: Any
     system_settings: Any
     career_sites: ICareerSiteSourceRepository  # ai: claude-opus-5-5 | 2026-12-13
-    career_scan_results: Any
-    career_scan_failures: Any
+    career_scan_results: ICareerScanResultRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    career_scan_failures: ICareerScanFailureRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     career_scan_digest_log: Any
-    career_rejection_rules: Any
-    email_subject_rules: Any
+    career_rejection_rules: ICareerRejectionRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    email_subject_rules: IEmailSubjectRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     stage_statuses: Any
     job_status_history: Any
     browser_capture_queue: IBrowserCaptureQueueRepository  # ai: claude-sonnet-5-5 | 2026-12-13
-    import_repair_history: Any
+    import_repair_history: IImportRepairHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contacts: IContactRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     companies: Any
     company_aliases: Any
@@ -495,9 +495,9 @@ class Repositories(TypedDict):
     registration_invites: Any
     google_tokens: Any
     candidate_profiles: Any
-    cover_letter_phrases: Any
+    cover_letter_phrases: ICoverLetterPhraseRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     jd_health_targets: IJdHealthCheckTargetRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    jd_health_results: Any
+    jd_health_results: IJdHealthCheckResultRepository  # ai: claude-sonnet-5-5 | 2026-12-15
 
 
 def open_repositories(dsn: str) -> Repositories:

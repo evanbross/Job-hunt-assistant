@@ -23,9 +23,10 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.email_subject_rules import EmailSubjectRuleRow
 from backend.rows.penalty_rules import PenaltyRuleRow
 from routes.settings import settings_bp
-from tests.row_factories import penalty_rule_row
+from tests.row_factories import penalty_rule_row, row_of
 
 _TEST_USER_ID = 1
 
@@ -68,9 +69,9 @@ class FakeEmailSubjectRulesRepo:
         self.rows[row_id] = {"id": row_id, **fields}
         return row_id
 
-    def get_by_id(self, user_id: int, rule_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, rule_id: int) -> EmailSubjectRuleRow | None:
         row = self.rows.get(rule_id)
-        return dict(row) if row else None
+        return row_of(EmailSubjectRuleRow, **row) if row else None
 
     def update(self, user_id: int, rule_id: int, fields: dict[str, Any]) -> None:
         self.rows[rule_id].update(fields)

@@ -20,7 +20,9 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.cover_letter_phrases import CoverLetterPhraseRow
 from routes.cover_letter import cover_letter_bp
+from tests.row_factories import row_of
 
 _TEST_USER_ID = 1
 
@@ -43,9 +45,9 @@ class FakePhrasesRepo:
         self.rows[row_id] = {"id": row_id, **fields}
         return row_id
 
-    def get_by_id(self, user_id: int, phrase_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, phrase_id: int) -> CoverLetterPhraseRow | None:
         row = self.rows.get(phrase_id)
-        return dict(row) if row else None
+        return row_of(CoverLetterPhraseRow, **row) if row else None
 
     def update(self, user_id: int, phrase_id: int, fields: dict[str, Any]) -> None:
         self.rows[phrase_id].update(fields)

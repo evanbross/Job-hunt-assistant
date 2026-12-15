@@ -29,8 +29,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.email_subject_rules import EmailSubjectRuleRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, pattern, enabled, rule_type"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
@@ -40,28 +45,28 @@ class PostgresEmailSubjectRuleRepository(_BaseRepo):
         {"id", "pattern", "enabled", "rule_type"}
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[EmailSubjectRuleRow]:
         cur = self._execute(
-            "SELECT * FROM ack_patterns WHERE user_id = %s ORDER BY rule_type DESC, pattern",
+            f"SELECT {_COLUMNS} FROM ack_patterns WHERE user_id = %s ORDER BY rule_type DESC, pattern",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [EmailSubjectRuleRow.from_db(r) for r in cur.fetchall()]
 
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[EmailSubjectRuleRow]:
         cur = self._execute(
-            "SELECT * FROM ack_patterns WHERE user_id = %s AND enabled = 1"
+            f"SELECT {_COLUMNS} FROM ack_patterns WHERE user_id = %s AND enabled = 1"
             " ORDER BY rule_type DESC, pattern",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [EmailSubjectRuleRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, rule_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, rule_id: int) -> EmailSubjectRuleRow | None:
         cur = self._execute(
-            "SELECT * FROM ack_patterns WHERE id = %s AND user_id = %s",
+            f"SELECT {_COLUMNS} FROM ack_patterns WHERE id = %s AND user_id = %s",
             (rule_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return EmailSubjectRuleRow.from_db(row) if row else None
 
     def insert(self, user_id: int, row: dict[str, Any]) -> int:
         unknown = set(row.keys()) - self._ALLOWED_COLUMNS

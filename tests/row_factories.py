@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.career_sites import CareerSiteSourceRow
@@ -345,3 +345,25 @@ def interaction_row(**fields: Any) -> InteractionRow:
         "created_at": "2026-01-01T00:00:00+00:00",
     }
     return InteractionRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+_DEFAULTS_BY_ANNOTATION: dict[str, Any] = {"int": 0, "str": "", "bool": False, "float": 0.0}
+
+
+def row_of[RowT](row_class: type[RowT], **fields: Any) -> RowT:
+    """A *row_class* row built from *fields*, every other field filled with a
+    neutral default (None where the field admits it) -- for test fakes that keep
+    their rows as small dicts and hand the class back."""
+    values: dict[str, Any] = {}
+    for field in dataclasses.fields(cast("Any", row_class)):
+        annotation = str(field.type)
+        if "None" in annotation.split(" | "):
+            values[field.name] = None
+        elif annotation.startswith("list["):
+            values[field.name] = []
+        elif annotation == "datetime":
+            values[field.name] = datetime(2026, 1, 1, tzinfo=UTC)
+        else:
+            values[field.name] = _DEFAULTS_BY_ANNOTATION[annotation]
+    return row_class(**{**values, **fields})

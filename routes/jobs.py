@@ -102,6 +102,7 @@ from backend.email.email_parser import (
 )
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
 from backend.job_queue_company_summary import company_summaries
+from backend.rows.import_repair_history import ImportRepairHistoryRow
 from backend.rows.jobs import JobRow
 from backend.rows.stages import StageRow
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
@@ -2470,12 +2471,12 @@ def _record_repair_history(
     run_at: str,
     totals_by_source: dict[str, int],
     warning_counts: dict[tuple[str, str], int],
-) -> dict[tuple[str, str], dict]:
+) -> dict[tuple[str, str], ImportRepairHistoryRow]:
     """Insert one append-only row per (source, warning_code) observed this run —
     for every combination seen, not just ones that cross the pattern threshold —
     so a source dropping below the threshold doesn't erase its history. Returns
     each pair's most recent prior row (before this run) for trend comparison."""
-    previous: dict[tuple[str, str], dict] = {}
+    previous: dict[tuple[str, str], ImportRepairHistoryRow] = {}
     for source, code in warning_counts:
         prior_rows = repos["import_repair_history"].get_for_source(
             user_id, source, code, limit=1
@@ -2500,10 +2501,10 @@ def _record_repair_history(
     return previous
 
 
-def _repair_trend_label(current_percent: float, previous_row: dict | None) -> str:
+def _repair_trend_label(current_percent: float, previous_row: ImportRepairHistoryRow | None) -> str:
     if previous_row is None:
         return "new"
-    delta = current_percent - float(previous_row["percent"])
+    delta = current_percent - float(previous_row.percent)
     if abs(delta) < 0.5:
         return "flat"
     arrow = "↓" if delta < 0 else "↑"
@@ -2511,7 +2512,7 @@ def _repair_trend_label(current_percent: float, previous_row: dict | None) -> st
 
 
 def _write_repair_findings_doc(
-    findings: list[dict], previous: dict[tuple[str, str], dict]
+    findings: list[dict], previous: dict[tuple[str, str], ImportRepairHistoryRow]
 ) -> None:
     """Persist detected patterns to docs/ so a coding agent can pick them up as a
     signal that a specific source's parser/scraper needs a permanent fix."""

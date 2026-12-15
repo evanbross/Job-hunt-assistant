@@ -29,8 +29,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.import_repair_history import ImportRepairHistoryRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, run_at, source, warning_code, count, total, percent"
+
 
 
 # ai: claude-opus-4-8 | 2026-07-01
@@ -65,24 +70,24 @@ class PostgresImportRepairHistoryRepository(_BaseRepo):
         )
         return cur.fetchone()["id"]
 
-    def get_recent(self, user_id: int, limit: int = 500) -> list[dict[str, Any]]:
+    def get_recent(self, user_id: int, limit: int = 500) -> list[ImportRepairHistoryRow]:
         cur = self._execute(
-            "SELECT * FROM import_repair_history WHERE user_id = %s"
+            f"SELECT {_COLUMNS} FROM import_repair_history WHERE user_id = %s"
             " ORDER BY run_at DESC, id DESC LIMIT %s",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ImportRepairHistoryRow.from_db(r) for r in cur.fetchall()]
 
     def get_for_source(
         self, user_id: int, source: str, warning_code: str, limit: int = 100
-    ) -> list[dict[str, Any]]:
+    ) -> list[ImportRepairHistoryRow]:
         cur = self._execute(
-            "SELECT * FROM import_repair_history"
+            f"SELECT {_COLUMNS} FROM import_repair_history"
             " WHERE user_id = %s AND source = %s AND warning_code = %s"
             " ORDER BY run_at DESC, id DESC LIMIT %s",
             (user_id, source, warning_code, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ImportRepairHistoryRow.from_db(r) for r in cur.fetchall()]
 
     def delete_all(self, user_id: int) -> None:
         self._execute("DELETE FROM import_repair_history WHERE user_id = %s", (user_id,))

@@ -29,8 +29,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.jd_health_check_results import JdHealthCheckResultRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, run_at, target_id, platform, url, label, success, error_message, extracted_title, extracted_company, text_length, confidence_level, triggered_by"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
@@ -54,21 +59,21 @@ class PostgresJdHealthCheckResultRepository(_BaseRepo):
         }
     )
 
-    def get_recent(self, user_id: int, limit: int = 200) -> list[dict[str, Any]]:
+    def get_recent(self, user_id: int, limit: int = 200) -> list[JdHealthCheckResultRow]:
         cur = self._execute(
-            "SELECT * FROM jd_health_check_results WHERE user_id = %s"
+            f"SELECT {_COLUMNS} FROM jd_health_check_results WHERE user_id = %s"
             " ORDER BY run_at DESC, id DESC LIMIT %s",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JdHealthCheckResultRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_target(self, user_id: int, target_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    def get_by_target(self, user_id: int, target_id: int, limit: int = 50) -> list[JdHealthCheckResultRow]:
         cur = self._execute(
-            "SELECT * FROM jd_health_check_results"
+            f"SELECT {_COLUMNS} FROM jd_health_check_results"
             " WHERE user_id = %s AND target_id = %s ORDER BY run_at DESC, id DESC LIMIT %s",
             (user_id, target_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JdHealthCheckResultRow.from_db(r) for r in cur.fetchall()]
 
     def get_last_run_at(self, user_id: int) -> str | None:
         cur = self._execute(

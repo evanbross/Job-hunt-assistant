@@ -273,7 +273,7 @@ def get_jd_health_check_results() -> ResponseReturnValue:
             rows = repos["jd_health_results"].get_by_target(user_id, target_id, limit=limit)
         else:
             rows = repos["jd_health_results"].get_recent(user_id, limit=limit)
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 @jd_health_check_bp.route("/jd-health-check/run", methods=["POST"])

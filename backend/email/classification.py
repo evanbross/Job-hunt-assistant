@@ -17,13 +17,14 @@ from datetime import UTC, datetime
 
 from backend.db import IJobRepository
 from backend.email.gmail_client import GmailClient, NotAuthenticatedError
+from backend.rows.email_subject_rules import EmailSubjectRuleRow
 from backend.rows.jobs import JobRow
 from backend.utils.utils import ACTIVE_JOB_STATUSES
 
 logger = logging.getLogger(__name__)
 
 
-def get_subject_rule_match(subject: str, rules: list[dict]) -> str | None:
+def get_subject_rule_match(subject: str, rules: list[EmailSubjectRuleRow]) -> str | None:
     """Check *subject* against enabled email subject rules from the DB.
 
     Returns 'whitelist', 'blacklist', or None. Whitelist takes immediate
@@ -33,8 +34,8 @@ def get_subject_rule_match(subject: str, rules: list[dict]) -> str | None:
     lower = subject.lower()
     matched_blacklist = False
     for rule in rules:
-        if rule.get("pattern", "").lower() in lower:
-            if rule.get("rule_type") == "whitelist":
+        if (rule.pattern or "").lower() in lower:
+            if rule.rule_type == "whitelist":
                 return "whitelist"
             matched_blacklist = True
     return "blacklist" if matched_blacklist else None

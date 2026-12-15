@@ -730,7 +730,7 @@ def get_phrase_book() -> ResponseReturnValue:
     """List all saved cover-letter phrase-book entries."""
     with get_repos() as repos:
         rows = repos["cover_letter_phrases"].get_all(current_user_id())
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -809,7 +809,9 @@ def create_phrase_book_entry() -> ResponseReturnValue:
         )
         row = repos["cover_letter_phrases"].get_by_id(user_id, row_id)
         repos["conn"].commit()
-    return jsonify(row), 201
+    if row is None:
+        return jsonify({"error": "Phrase not found"}), 404
+    return jsonify(row.to_json()), 201
 
 
 @cover_letter_bp.route("/phrase-book/<int:phrase_id>", methods=["PUT"])
@@ -830,7 +832,9 @@ def update_phrase_book_entry(phrase_id: int) -> ResponseReturnValue:
         repos["cover_letter_phrases"].update(user_id, phrase_id, fields)
         row = repos["cover_letter_phrases"].get_by_id(user_id, phrase_id)
         repos["conn"].commit()
-    return jsonify(row)
+    if row is None:
+        return jsonify({"error": "Phrase not found"}), 404
+    return jsonify(row.to_json())
 
 
 @cover_letter_bp.route("/phrase-book/<int:phrase_id>", methods=["DELETE"])

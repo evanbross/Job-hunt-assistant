@@ -23,9 +23,11 @@ import pytest
 from flask import Flask
 
 from backend.db import DuplicateCareerSiteUrlError
+from backend.rows.career_rejection_rules import CareerRejectionRuleRow
+from backend.rows.career_scan_results import CareerScanResultRow
 from backend.rows.career_sites import CareerSiteSourceRow
 from routes.career_sites import career_sites_bp
-from tests.row_factories import career_site_source_row
+from tests.row_factories import career_site_source_row, row_of
 
 _TEST_USER_ID = 1
 
@@ -81,9 +83,9 @@ class FakeRejectionRulesRepo:
         self.rows[row_id] = {"id": row_id, **fields}
         return row_id
 
-    def get_by_id(self, user_id: int, rule_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, rule_id: int) -> CareerRejectionRuleRow | None:
         row = self.rows.get(rule_id)
-        return dict(row) if row else None
+        return row_of(CareerRejectionRuleRow, **row) if row else None
 
     def update(self, user_id: int, rule_id: int, fields: dict[str, Any]) -> None:
         self.rows[rule_id].update(fields)
@@ -93,9 +95,9 @@ class FakeScanResultsRepo:
     def __init__(self) -> None:
         self.rows: dict[int, dict[str, Any]] = {9: {"id": 9, "tracking_status": "New"}}
 
-    def get_by_id(self, user_id: int, row_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, row_id: int) -> CareerScanResultRow | None:
         row = self.rows.get(row_id)
-        return dict(row) if row else None
+        return row_of(CareerScanResultRow, **row) if row else None
 
     def update(self, user_id: int, row_id: int, fields: dict[str, Any]) -> None:
         self.rows[row_id].update(fields)

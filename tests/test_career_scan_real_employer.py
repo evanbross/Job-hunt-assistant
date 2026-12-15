@@ -167,8 +167,8 @@ def test_promoted_job_uses_the_real_employer_not_the_boards_own_name(
 
         scan_result = repos["career_scan_results"].get_by_job_url(user_id, _JOB_URL)
         assert scan_result is not None
-        assert scan_result["company"] == "Conga"
-        assert scan_result["site_name"] == "Insight Partners"
+        assert scan_result.company == "Conga"
+        assert scan_result.site_name == "Insight Partners"
 
 
 class _FakeScannerReturningNoCompany:
