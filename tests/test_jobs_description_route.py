@@ -46,6 +46,7 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.application_stage_statuses import StageStatusRow
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.rows.resumes import ResumeRow
@@ -178,17 +179,17 @@ class FakeJobStatusHistoryRepo:
 
 # ai: claude-sonnet-5 | 2026-07-22
 class FakeStageStatusesRepo:
-    def get_all(self) -> list[dict[str, Any]]:
+    def get_all(self) -> list[StageStatusRow]:
         return [
-            {"key": "applied", "is_terminal": False},
-            {"key": "waiting_call", "is_terminal": False},
-            {"key": "waiting_second", "is_terminal": False},
-            {"key": "eval_test", "is_terminal": False},
-            {"key": "req_closed", "is_terminal": True},
-            {"key": "rejected", "is_terminal": True},
-            {"key": "ghosted", "is_terminal": True},
-            {"key": "job_filled", "is_terminal": True},
-            {"key": "skipped", "is_terminal": True},
+            row_of(StageStatusRow, key="applied", is_terminal=False),
+            row_of(StageStatusRow, key="waiting_call", is_terminal=False),
+            row_of(StageStatusRow, key="waiting_second", is_terminal=False),
+            row_of(StageStatusRow, key="eval_test", is_terminal=False),
+            row_of(StageStatusRow, key="req_closed", is_terminal=True),
+            row_of(StageStatusRow, key="rejected", is_terminal=True),
+            row_of(StageStatusRow, key="ghosted", is_terminal=True),
+            row_of(StageStatusRow, key="job_filled", is_terminal=True),
+            row_of(StageStatusRow, key="skipped", is_terminal=True),
         ]
 
 
