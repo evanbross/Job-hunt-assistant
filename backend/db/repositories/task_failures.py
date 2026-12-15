@@ -9,10 +9,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.task_failures import TaskFailureRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, task_name, task_id, error_type, error_message, failed_at"
+
 
 
 # ai: claude-opus-5-5 | 2026-11-09
@@ -31,10 +34,10 @@ class PostgresTaskFailureRepository(_BaseRepo):
         )
         return cur.fetchone()["id"]
 
-    def get_recent(self, user_id: int, limit: int = 100) -> list[dict[str, Any]]:
+    def get_recent(self, user_id: int, limit: int = 100) -> list[TaskFailureRow]:
         cur = self._execute(
             "SELECT id, task_name, task_id, error_type, error_message, failed_at FROM task_failures"
             " WHERE user_id = %s ORDER BY failed_at DESC, id DESC LIMIT %s",
             (user_id, limit),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [TaskFailureRow.from_db(r) for r in cur.fetchall()]

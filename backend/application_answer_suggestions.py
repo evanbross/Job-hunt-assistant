@@ -38,12 +38,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
 from backend.ai_provider import AIMessage, AIProviderClient, json_object_from_reply
+from backend.rows.application_answers import ApplicationAnswerRow
 from backend.settings_service import get_setting_bool
 from backend.utils.utils import get_repos
 
@@ -207,7 +208,7 @@ def suggest_application_answers(
 
 
 def select_facts(
-    question: FormQuestion, profile: Mapping[str, Any], saved_answers: list[dict[str, Any]]
+    question: FormQuestion, profile: Mapping[str, Any], saved_answers: Sequence[ApplicationAnswerRow]
 ) -> QuestionFacts:
     """The facts this one question may be given, chosen without the model:
     profile fields whose topic the question text names, and the few saved
@@ -225,8 +226,8 @@ def select_facts(
     asked = _content_words(text)
     scored: list[tuple[float, dict[str, str]]] = []
     for saved in saved_answers:
-        saved_question = str(saved.get("question_text") or "")
-        saved_answer = str(saved.get("answer_text") or "").strip()
+        saved_question = saved.question_text
+        saved_answer = saved.answer_text.strip()
         if not saved_answer or is_never_suggested(saved_question):
             continue
         similarity = _similarity(asked, _content_words(saved_question))

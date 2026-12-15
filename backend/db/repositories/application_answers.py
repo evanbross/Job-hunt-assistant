@@ -34,10 +34,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Any
+
+from backend.rows.application_answers import ApplicationAnswerRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 
 def normalize_question(question_text: str) -> str:
@@ -61,7 +61,8 @@ class QuestionTakenError(ValueError):
 # first), so callers -- the Application Profile tab and the extension -- see
 # every wording that answer matches.
 _SELECT_WITH_ALIASES = """
-    SELECT a.*,
+    SELECT a.id, a.question_text, a.question_normalized, a.answer_text, a.platform,
+           a.updated_at, a.use_count, a.last_used_at,
            COALESCE(
                json_agg(json_build_object('id', al.id, 'question_text', al.question_text)
                         ORDER BY al.id) FILTER (WHERE al.id IS NOT NULL),
@@ -77,22 +78,22 @@ _SELECT_WITH_ALIASES = """
 # uniqueness is now composite (user_id, question_normalized) — see
 # application_answers_user_question_normalized_key in backend/db/schema.py.
 class PostgresApplicationAnswerRepository(_BaseRepo):
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[ApplicationAnswerRow]:
         cur = self._execute(
             _SELECT_WITH_ALIASES
             + " WHERE a.user_id = %s GROUP BY a.id ORDER BY a.updated_at DESC, a.id DESC",
             [user_id],
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ApplicationAnswerRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-opus-5-5 | 2026-11-17
-    def get(self, user_id: int, answer_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int, answer_id: int) -> ApplicationAnswerRow | None:
         cur = self._execute(
             _SELECT_WITH_ALIASES + " WHERE a.user_id = %s AND a.id = %s GROUP BY a.id",
             [user_id, answer_id],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ApplicationAnswerRow.from_db(row) if row else None
 
     # ai: claude-opus-5-5 | 2026-11-17 -- a question matching one of an answer's
     # aliases updates that answer instead of starting a second one for the same
@@ -105,7 +106,7 @@ class PostgresApplicationAnswerRepository(_BaseRepo):
         question_text: str,
         answer_text: str,
         platform: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> ApplicationAnswerRow:
         question_text = question_text.strip()
         question_normalized = normalize_question(question_text)
         cur = self._execute(
@@ -153,7 +154,7 @@ class PostgresApplicationAnswerRepository(_BaseRepo):
         question_text: str,
         answer_text: str,
         platform: str | None,
-    ) -> dict[str, Any]:
+    ) -> ApplicationAnswerRow:
         """Edit one answer in place, its question wording included. Raises
         AnswerNotFoundError, or QuestionTakenError when the new wording is
         already another answer's question or alias (merge them instead)."""
@@ -201,7 +202,7 @@ class PostgresApplicationAnswerRepository(_BaseRepo):
         keep_id: int,
         merge_ids: Sequence[int],
         answer_text: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> ApplicationAnswerRow:
         """Fold merge_ids into keep_id: their questions and aliases become
         keep_id's aliases, their usage adds to its own, and they are deleted.
         answer_text, if given, replaces keep_id's answer. Raises

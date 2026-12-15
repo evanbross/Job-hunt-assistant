@@ -24,6 +24,7 @@ import routes.cover_letter as cover_letter_module
 from backend.resume.resume_prompt import MAX_RESUME_PROMPT_CHARS, resume_prompt_text
 from backend.rows.candidate_profiles import CandidateProfileRow
 from backend.rows.jobs import JobRow
+from backend.rows.resumes import ResumeRow
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from routes.cover_letter import cover_letter_bp, job_and_resume_prompt_blocks
 from tests.row_factories import job_row, row_of
@@ -58,11 +59,11 @@ class FakeResumeRepo:
     def __init__(self, content: str | None = RESUME_TEXT) -> None:
         self._content = content
 
-    def get_latest(self, user_id: int) -> dict[str, Any] | None:
+    def get_latest(self, user_id: int) -> ResumeRow | None:
         assert user_id == _FAKE_USER_ID
         if self._content is None:
             return None
-        return {"id": 1, "filename": "resume.pdf", "content": self._content}
+        return row_of(ResumeRow, id=1, filename="resume.pdf", content=self._content)
 
 
 # ai: claude-sonnet-5 | 2026-08-11
@@ -196,7 +197,7 @@ def test_prompt_blocks_fall_back_to_snippet_and_omit_missing_sections() -> None:
     assert EMAIL_SNIPPET in job_block
     assert resume_block == ""
 
-    job_block, resume_block = job_and_resume_prompt_blocks(job_row(), {"content": RESUME_TEXT})
+    job_block, resume_block = job_and_resume_prompt_blocks(job_row(), row_of(ResumeRow, content=RESUME_TEXT))
     assert job_block == ""
     assert RESUME_TEXT in resume_block
 
@@ -208,7 +209,7 @@ def test_prompt_blocks_keep_the_end_of_a_two_page_resume() -> None:
     the why-fit / why-company prompts."""
     oldest_role = "Boston Technologies, Founding Engineer, FIX bridges to bank APIs"
     two_page_resume = "x" * 7_000 + "\n" + oldest_role
-    _, resume_block = job_and_resume_prompt_blocks(job_row(), {"content": two_page_resume})
+    _, resume_block = job_and_resume_prompt_blocks(job_row(), row_of(ResumeRow, content=two_page_resume))
     assert oldest_role in resume_block
 
 

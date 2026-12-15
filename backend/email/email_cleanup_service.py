@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from backend.db import IScannedEmailRepository
 from backend.email.gmail_client import GmailClient
+from backend.rows.scanned_emails import ScannedEmailWithJobsRow
 
 
 @dataclass(frozen=True)
@@ -28,12 +28,12 @@ class EmailCleanupService:
     def hide_stale_or_read_emails(
         self,
         user_id: int,
-        displayed_emails: list[dict[str, Any]],
+        displayed_emails: list[ScannedEmailWithJobsRow],
     ) -> EmailCleanupResult:
         email_ids_to_hide: list[str] = []
 
         for email_row in displayed_emails:
-            email_id_value = str(email_row.get("email_id") or "").strip()
+            email_id_value = email_row.email_id.strip()
             if not email_id_value:
                 continue
 

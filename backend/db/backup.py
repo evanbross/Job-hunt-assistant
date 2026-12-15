@@ -570,8 +570,8 @@ def _cmd_status(_args: argparse.Namespace) -> int:
     if not runs:
         print("No backups recorded.")
     for run in runs:
-        detail = f"{run['size_bytes']} bytes" if run["status"] == SUCCEEDED else (run["error"] or "")
-        print(f"{run['started_at']}  {run['status']:<9}  {run['object_key']}  {detail}")
+        detail = f"{run.size_bytes} bytes" if run.status == SUCCEEDED else (run.error or "")
+        print(f"{run.started_at}  {run.status:<9}  {run.object_key}  {detail}")
     return 0
 
 

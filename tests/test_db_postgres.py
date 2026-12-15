@@ -847,11 +847,11 @@ def test_scanned_email_history_includes_all_child_jobs(pg_dsn: str) -> None:
         emails = repos["scanned_emails"].get_all_with_job_status(user_id)
 
         assert len(emails) == 1
-        assert emails[0]["job_count"] == 2
-        assert emails[0]["job_id"] == first_job_id
-        assert [job["id"] for job in emails[0]["jobs"]] == [first_job_id, second_job_id]
-        assert emails[0]["jobs"][0]["job_queue_status"] == "applied"
-        assert emails[0]["jobs"][1]["skip_reason"] == "duplicate"
+        assert emails[0].job_count == 2
+        assert emails[0].job_id == first_job_id
+        assert [job.id for job in emails[0].jobs] == [first_job_id, second_job_id]
+        assert emails[0].jobs[0].job_queue_status == "applied"
+        assert emails[0].jobs[1].skip_reason == "duplicate"
     finally:
         repos["conn"].close()
 
@@ -876,9 +876,9 @@ def test_scanned_email_get_by_id_returns_disposition(pg_dsn: str) -> None:
         scanned_email = repos["scanned_emails"].get_by_id(user_id, "email-noise-1")
 
         assert scanned_email is not None
-        assert scanned_email["email_id"] == "email-noise-1"
-        assert scanned_email["disposition"] == "noise"
-        assert scanned_email["email_date"] == "2026-05-11"
+        assert scanned_email.email_id == "email-noise-1"
+        assert scanned_email.disposition == "noise"
+        assert scanned_email.email_date == "2026-05-11"
         assert repos["scanned_emails"].get_by_id(user_id, "missing-email") is None
     finally:
         repos["conn"].close()

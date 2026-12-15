@@ -30,10 +30,11 @@ services depend on instead of concrete Postgres repository classes."""
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from backend.rows.application_answers import ApplicationAnswerRow
 from backend.rows.application_profile import ApplicationProfileRow
 from backend.rows.audit_log import AuditLogRow
 from backend.rows.browser_capture_queue import (
@@ -97,7 +98,10 @@ from backend.rows.outreach_templates import OutreachTemplateRow
 from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.rows.registration_invites import RegistrationInviteRow
 from backend.rows.relevance_feedback import RelevanceFeedbackRow
+from backend.rows.resumes import ResumeFileRow, ResumeRow
+from backend.rows.scanned_emails import ScannedEmailRow, ScannedEmailWithJobsRow
 from backend.rows.stages import StageRow
+from backend.rows.task_failures import TaskFailureRow
 from backend.rows.user_accounts import AdminAccountSummary, UserAccountRow
 
 from .job_queue_query import JobQueueQuery, RefreshCandidateKind
@@ -238,7 +242,7 @@ class IRelevanceFeedbackRepository(Protocol):
 @runtime_checkable
 class IScannedEmailRepository(Protocol):
     def has_been_scanned(self, user_id: int, email_id: str) -> bool: ...
-    def get_by_id(self, user_id: int, email_id: str) -> dict[str, Any] | None: ...
+    def get_by_id(self, user_id: int, email_id: str) -> ScannedEmailRow | None: ...
     def get_scanned_metadata(
         self, user_id: int, email_id: str
     ) -> dict[str, str | None] | None: ...
@@ -253,7 +257,7 @@ class IScannedEmailRepository(Protocol):
         raw_body: str | None = None,
         parser_error_msg: str | None = None,
     ) -> None: ...
-    def get_all_with_job_status(self, user_id: int) -> list[dict[str, Any]]: ...
+    def get_all_with_job_status(self, user_id: int) -> list[ScannedEmailWithJobsRow]: ...
     def set_hidden(self, user_id: int, email_id: str, hidden: bool) -> None: ...
     def set_hidden_many(self, user_id: int, email_ids: list[str], hidden: bool) -> None: ...
     def delete(self, user_id: int, email_id: str) -> None: ...
@@ -322,8 +326,8 @@ class IApplicationStageStatusRepository(Protocol):
 
 @runtime_checkable
 class IResumeRepository(Protocol):
-    def get_latest(self, user_id: int) -> dict[str, Any] | None: ...
-    def get_latest_file(self, user_id: int) -> dict[str, Any] | None: ...
+    def get_latest(self, user_id: int) -> ResumeRow | None: ...
+    def get_latest_file(self, user_id: int) -> ResumeFileRow | None: ...
     def insert(self, user_id: int, resume: dict[str, Any]) -> int: ...
     def delete_all(self, user_id: int) -> None: ...
 
@@ -336,7 +340,7 @@ class IApplicationProfileRepository(Protocol):
 
 @runtime_checkable
 class IApplicationAnswerRepository(Protocol):
-    def get_all(self, user_id: int) -> list[dict[str, Any]]: ...
+    def get_all(self, user_id: int) -> list[ApplicationAnswerRow]: ...
     def upsert(
         self,
         user_id: int,
@@ -344,7 +348,26 @@ class IApplicationAnswerRepository(Protocol):
         question_text: str,
         answer_text: str,
         platform: str | None = None,
-    ) -> dict[str, Any]: ...
+    ) -> ApplicationAnswerRow: ...
+    def get(self, user_id: int, answer_id: int) -> ApplicationAnswerRow | None: ...
+    def update(
+        self,
+        user_id: int,
+        answer_id: int,
+        *,
+        question_text: str,
+        answer_text: str,
+        platform: str | None,
+    ) -> ApplicationAnswerRow: ...
+    def merge(
+        self,
+        user_id: int,
+        keep_id: int,
+        merge_ids: Sequence[int],
+        answer_text: str | None = None,
+    ) -> ApplicationAnswerRow: ...
+    def delete_alias(self, user_id: int, alias_id: int) -> None: ...
+    def record_use(self, user_id: int, answer_ids: Sequence[int]) -> int: ...
     def delete(self, user_id: int, answer_id: int) -> None: ...
 
 
@@ -469,7 +492,7 @@ class ITaskFailureRepository(Protocol):
     def insert(
         self, user_id: int, task_name: str, task_id: str | None, error_type: str, error_message: str
     ) -> int: ...
-    def get_recent(self, user_id: int, limit: int = 100) -> list[dict[str, Any]]: ...
+    def get_recent(self, user_id: int, limit: int = 100) -> list[TaskFailureRow]: ...
 
 
 @runtime_checkable

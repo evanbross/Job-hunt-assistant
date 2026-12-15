@@ -87,7 +87,7 @@ class ScoringInputs:
     def load(cls, repos: Mapping[str, Any], user_id: int) -> ScoringInputs:
         resume_row = repos["resume"].get_latest(user_id)
         return cls(
-            resume_text=str(resume_row.get("content") or "") if resume_row else "",
+            resume_text=(resume_row.content or "") if resume_row else "",
             penalty_rules=repos["penalties"].get_enabled(user_id),
             fit_feedback=repos["jobs"].get_not_a_fit_with_feedback(user_id),
         )

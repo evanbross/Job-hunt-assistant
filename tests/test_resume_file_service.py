@@ -105,8 +105,8 @@ def test_replace_then_load_round_trips_the_original_bytes(pg_dsn: str) -> None:
         saved = service.replace(user_id, "My Resume.pdf", pdf, "extracted text")
         conn.commit()
 
-        assert saved["has_file"] is True
-        assert saved["file_size"] == len(pdf)
+        assert saved.has_file is True
+        assert saved.file_size == len(pdf)
         assert service.load_file(user_id) == (pdf, "My Resume.pdf")
     finally:
         conn.close()
@@ -178,8 +178,9 @@ def test_get_latest_never_loads_the_encrypted_file(pg_dsn: str) -> None:
         ResumeFileService(repo).replace(user_id, "r.pdf", make_pdf(), "the text")
 
         summary = repo.get_latest(user_id)
-        assert "file_encrypted" not in summary
-        assert summary["content"] == "the text"
+        assert summary is not None
+        assert not hasattr(summary, "file_encrypted")
+        assert summary.content == "the text"
     finally:
         conn.close()
 
@@ -191,7 +192,9 @@ def test_a_resume_with_no_stored_file_reports_has_file_false(pg_dsn: str) -> Non
         repo = PostgresResumeRepository(conn)
         repo.insert(user_id, {"filename": "old.pdf", "content": "t", "uploaded_at": "2026-01-01"})
 
-        assert repo.get_latest(user_id)["has_file"] is False
+        latest = repo.get_latest(user_id)
+        assert latest is not None
+        assert latest.has_file is False
         assert ResumeFileService(repo).load_file(user_id) is None
         assert ResumeFileService(repo).load_file(user_id + 999) is None
     finally:
@@ -216,7 +219,7 @@ def test_filenames_are_reduced_to_a_safe_basename(
         saved = ResumeFileService(PostgresResumeRepository(conn)).replace(
             user_id, submitted, make_pdf(), "t"
         )
-        assert saved["filename"] == stored
+        assert saved.filename == stored
     finally:
         conn.close()
 

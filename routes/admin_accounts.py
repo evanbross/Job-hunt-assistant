@@ -148,4 +148,4 @@ def account_task_failures(account_id: int) -> ResponseReturnValue:
             return _no_such_account()
     with get_repos(account_id) as account_repos:
         failures = account_repos["task_failures"].get_recent(account_id)
-    return jsonify({"failures": failures})
+    return jsonify({"failures": [failure.to_json() for failure in failures]})

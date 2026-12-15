@@ -196,7 +196,7 @@ def run_board_search_task(self, user_id: int) -> dict:
             penalty_repo = repos["penalties"]
 
             resume_row = resume_repo.get_latest(user_id)
-            resume_text = resume_row["content"] if resume_row else ""
+            resume_text = (resume_row.content or "") if resume_row else ""
             penalty_rules = penalty_repo.get_enabled(user_id)
             blocklist_rules = repos["career_rejection_rules"].get_enabled(user_id)
             fit_feedback = job_repo.get_not_a_fit_with_feedback(user_id)

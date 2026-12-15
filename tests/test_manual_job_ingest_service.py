@@ -32,13 +32,14 @@ import pytest
 from backend.db import DuplicateJobUrlError
 from backend.email.email_parser import KnownJobFields
 from backend.rows.jobs import DuplicateCandidate, JobRow
+from backend.rows.resumes import ResumeRow
 from backend.scanning.manual_job_ingest_service import (
     ManualJobIngestResult,
     ManualJobIngestService,
 )
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from backend.scoring.fit_scorer import ScoringInputs
-from tests.row_factories import job_row
+from tests.row_factories import job_row, row_of
 
 _TEST_USER_ID = 1
 
@@ -71,9 +72,9 @@ class StubJobRepo:
 
 
 class StubResumeRepo:
-    def get_latest(self, user_id: int) -> dict | None:
+    def get_latest(self, user_id: int) -> ResumeRow | None:
         assert user_id == _TEST_USER_ID
-        return {"content": "Python backend engineer"}
+        return row_of(ResumeRow, content="Python backend engineer")
 
 
 class StubPenaltyRepo:
