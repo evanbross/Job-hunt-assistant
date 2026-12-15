@@ -80,7 +80,7 @@ def _start(repos: dict, user_id: int, ids: dict[str, int], order: list[str], use
     template = repos["outreach_templates"].insert(user_id, "General", "Hi {first_name}", _NOW_ISO)
     first = ids[order[0]]
     repos["contacts"].stage_outreach_draft(user_id, first, "Hi there", _NOW_ISO)
-    start_batch(user_id, [ids[n] for n in order], template["id"], use_ai, repos, _NOW)
+    start_batch(user_id, [ids[n] for n in order], template.id, use_ai, repos, _NOW)
     return template
 
 

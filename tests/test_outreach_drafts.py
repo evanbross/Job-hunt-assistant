@@ -167,7 +167,7 @@ def test_claim_draft_for_page_marks_batch_steps(pg_dsn: str) -> None:
         staged_at = (_NOW - timedelta(minutes=1)).isoformat(timespec="seconds")
         assert repos["contacts"].stage_outreach_draft(user_id, ids["Jane Doe"], "Hi Jane", staged_at)
         repos["outreach_batches"].start(
-            user_id, template["id"], False,
+            user_id, template.id, False,
             current_contact_id=ids["Jane Doe"], remaining_contact_ids=[ids["Bob Roe"]],
             total_count=2, now=staged_at,
         )

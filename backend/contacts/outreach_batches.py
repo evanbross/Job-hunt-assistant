@@ -173,7 +173,7 @@ def outreach_batch_outcome(
             accepted=True,
             done=False,
             next_contact=contact,
-            template_draft=render_outreach_template(template["body"], contact),
+            template_draft=render_outreach_template(template.body, contact),  # ai: claude-sonnet-5-5 | 2026-12-14
             use_ai=batch["use_ai"],
             candidate_profile=candidate_profile,
             remaining_contact_ids=remaining,

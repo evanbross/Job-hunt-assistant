@@ -15,14 +15,17 @@ backend/contacts/outreach_drafts.py's render_outreach_template()."""
 from __future__ import annotations
 
 import logging
-from typing import Any
+from dataclasses import fields
 
 import psycopg2
 
+from ...rows.outreach_templates import OutreachTemplateRow
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 logger = logging.getLogger(__name__)
+
+# ai: claude-sonnet-5-5 | 2026-12-14
+_COLUMNS = ", ".join(field.name for field in fields(OutreachTemplateRow))
 
 # Matches backend/db/schema.py's outreach_templates table UNIQUE (user_id, title).
 OUTREACH_TEMPLATE_TITLE_UNIQUE = "outreach_templates_user_id_title_key"
@@ -40,43 +43,43 @@ class DuplicateOutreachTemplateTitleError(Exception):
 
 # ai: claude-opus-5-5 | 2026-10-21
 class PostgresOutreachTemplateRepository(_BaseRepo):
-    def list_for_user(self, user_id: int) -> list[dict[str, Any]]:
+    def list_for_user(self, user_id: int) -> list[OutreachTemplateRow]:
         cur = self._execute(
-            "SELECT id, title, body, created_at, updated_at FROM outreach_templates"
+            f"SELECT {_COLUMNS} FROM outreach_templates"
             " WHERE user_id = %s ORDER BY lower(title), id",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [OutreachTemplateRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, template_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, template_id: int) -> OutreachTemplateRow | None:
         cur = self._execute(
-            "SELECT id, title, body, created_at, updated_at FROM outreach_templates"
+            f"SELECT {_COLUMNS} FROM outreach_templates"
             " WHERE id = %s AND user_id = %s",
             (template_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return OutreachTemplateRow.from_db(row) if row else None
 
-    def insert(self, user_id: int, title: str, body: str, now: str) -> dict[str, Any]:
+    def insert(self, user_id: int, title: str, body: str, now: str) -> OutreachTemplateRow:
         # ON CONFLICT rather than catching UniqueViolation: nothing to roll
         # back, and the caller's transaction stays usable.
         cur = self._execute(
-            """
+            f"""
             INSERT INTO outreach_templates (user_id, title, body, created_at, updated_at)
             VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (user_id, title) DO NOTHING
-            RETURNING id, title, body, created_at, updated_at
+            RETURNING {_COLUMNS}
             """,
             (user_id, title, body, now, now),
         )
         row = cur.fetchone()
         if row is None:
             raise DuplicateOutreachTemplateTitleError(title)
-        return _row_to_dict(row)
+        return OutreachTemplateRow.from_db(row)
 
     def update(
         self, user_id: int, template_id: int, title: str, body: str, now: str
-    ) -> dict[str, Any] | None:
+    ) -> OutreachTemplateRow | None:
         """None when the template doesn't exist or belongs to another user.
         UPDATE has no ON CONFLICT, so a title clash is caught inside a
         savepoint -- rolling back only this statement, not the caller's
@@ -84,10 +87,10 @@ class PostgresOutreachTemplateRepository(_BaseRepo):
         self._execute("SAVEPOINT outreach_template_update")
         try:
             cur = self._execute(
-                """
+                f"""
                 UPDATE outreach_templates SET title = %s, body = %s, updated_at = %s
                 WHERE id = %s AND user_id = %s
-                RETURNING id, title, body, created_at, updated_at
+                RETURNING {_COLUMNS}
                 """,
                 (title, body, now, template_id, user_id),
             )
@@ -99,7 +102,7 @@ class PostgresOutreachTemplateRepository(_BaseRepo):
             raise DuplicateOutreachTemplateTitleError(title) from exc
         self._execute("RELEASE SAVEPOINT outreach_template_update")
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return OutreachTemplateRow.from_db(row) if row else None
 
     def delete(self, user_id: int, template_id: int) -> bool:
         cur = self._execute(

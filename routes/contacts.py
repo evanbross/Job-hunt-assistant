@@ -857,7 +857,7 @@ def delete_contact_email(email_id: int) -> ResponseReturnValue:
 def list_outreach_templates() -> ResponseReturnValue:
     with get_repos() as repos:
         templates = repos["outreach_templates"].list_for_user(current_user_id())
-    return jsonify({"templates": templates})
+    return jsonify({"templates": [template.to_json() for template in templates]})  # ai: claude-sonnet-5-5 | 2026-12-14
 
 
 # ai: claude-opus-5-5 | 2026-10-21
@@ -875,7 +875,7 @@ def create_outreach_template() -> ResponseReturnValue:
         except DuplicateOutreachTemplateTitleError:
             return jsonify({"error": f'You already have a template titled "{body.title}"'}), 409
         repos["conn"].commit()
-    return jsonify(template), 201
+    return jsonify(template.to_json()), 201  # ai: claude-sonnet-5-5 | 2026-12-14
 
 
 # ai: claude-opus-5-5 | 2026-10-21
@@ -897,7 +897,7 @@ def update_outreach_template(template_id: int) -> ResponseReturnValue:
         if template is None:
             return jsonify({"error": "Template not found"}), 404
         repos["conn"].commit()
-    return jsonify(template)
+    return jsonify(template.to_json())  # ai: claude-sonnet-5-5 | 2026-12-14
 
 
 # ai: claude-opus-5-5 | 2026-10-21
@@ -937,7 +937,7 @@ def build_outreach_draft(contact_id: int, template_id: int) -> ResponseReturnVal
             except CandidateProfileMissingError:
                 pass  # optional context: the AI personalizes from the template alone
     # Connection released before the AI call
-    draft = render_outreach_template(template["body"], contact)
+    draft = render_outreach_template(template.body, contact)  # ai: claude-sonnet-5-5 | 2026-12-14
     if not body.use_ai:
         return jsonify({"draft": draft})
 
