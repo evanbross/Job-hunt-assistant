@@ -18,10 +18,10 @@ list -- and the place monitoring reads a backup's age from."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+
+from backend.rows.backup_runs import BackupRunRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 SUCCEEDED = "succeeded"
 FAILED = "failed"
@@ -58,10 +58,10 @@ class PostgresBackupRunRepository(_BaseRepo):
         )
         return cur.fetchone()["at"]
 
-    def recent(self, limit: int = 20) -> list[dict[str, Any]]:
+    def recent(self, limit: int = 20) -> list[BackupRunRow]:
         cur = self._execute(
             "SELECT id, object_key, schema_hash, status, started_at, finished_at, size_bytes,"
             " sha256, error FROM backup_runs ORDER BY started_at DESC, id DESC LIMIT %s",
             (limit,),
         )
-        return [_row_to_dict(row) for row in cur.fetchall()]
+        return [BackupRunRow.from_db(row) for row in cur.fetchall()]

@@ -458,13 +458,13 @@ class Repositories(TypedDict):
     sources: IEmailSourceRepository  # ai: claude-sonnet-5-5 | 2026-12-13
     penalties: IPenaltyRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     feedback: IRelevanceFeedbackRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    scanned_emails: Any
-    resume: Any
+    scanned_emails: IScannedEmailRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    resume: IResumeRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     user_accounts: IUserAccountRepository  # ai: claude-opus-5-5 | 2026-12-13
     application_profile: IApplicationProfileRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    application_answers: Any
+    application_answers: IApplicationAnswerRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     audit_log: IAuditLogRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    task_failures: Any
+    task_failures: ITaskFailureRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     stages: IApplicationStageRepository  # ai: claude-opus-5-5 | 2026-12-13
     settings: Any
     system_settings: Any

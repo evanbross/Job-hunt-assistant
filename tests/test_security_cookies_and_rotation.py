@@ -297,8 +297,9 @@ def test_rotate_all_reencrypts_every_kind_of_ciphertext_and_only_those(
         assert get_setting("anthropic_api_key", ids["user_id"], repos) == "sk-user-secret"
         assert get_setting("google_oauth_client_config", None, repos) == '{"installed": {}}'
         assert get_setting("email_lookback_days", ids["user_id"], repos) == "10"
-        assert repos["resume"].get_latest_file(ids["user_id"])["file_encrypted"] is not None
-        assert crypto.decrypt_bytes(repos["resume"].get_latest_file(ids["user_id"])["file_encrypted"]) == b"%PDF-resume"
+        resume_file = repos["resume"].get_latest_file(ids["user_id"])
+        assert resume_file is not None and resume_file.file_encrypted is not None
+        assert crypto.decrypt_bytes(resume_file.file_encrypted) == b"%PDF-resume"
         google_token = repos["google_tokens"].get(ids["user_id"])
         assert google_token is not None
         assert crypto.decrypt_secret(google_token.token_encrypted)
@@ -343,7 +344,9 @@ def _resume_file(pg_dsn: str, user_id: int) -> str:
     conn = get_connection(pg_dsn)
     try:
         set_current_user(conn.cursor(), user_id)
-        return PostgresResumeRepository(conn).get_latest_file(user_id)["file_encrypted"]
+        stored = PostgresResumeRepository(conn).get_latest_file(user_id)
+        assert stored is not None and stored.file_encrypted is not None
+        return stored.file_encrypted
     finally:
         conn.close()
 

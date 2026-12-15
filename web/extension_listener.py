@@ -129,7 +129,7 @@ def get_resume_file_bytes(user_id: int) -> tuple[bytes, str] | None:
 # ai: claude-sonnet-5 | 2026-08-13
 def _get_application_answers_for_listener(user_id: int) -> list[dict]:
     with get_repos(user_id) as repos:
-        return repos["application_answers"].get_all(user_id)
+        return [answer.to_json() for answer in repos["application_answers"].get_all(user_id)]
 
 
 # ai: claude-opus-5-5 | 2026-11-17
@@ -150,7 +150,7 @@ def learn_application_answers(
             for question_text, answer_text in answers
         ]
         repos["conn"].commit()
-    return saved
+    return [answer.to_json() for answer in saved]
 
 
 # ai: claude-opus-5-5 | 2026-11-17

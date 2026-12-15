@@ -21,7 +21,9 @@ from backend.db.repositories.application_answers import (
     AnswerNotFoundError,
     QuestionTakenError,
 )
+from backend.rows.application_answers import ApplicationAnswerRow
 from backend.rows.application_profile import ApplicationProfileRow
+from backend.rows.resumes import ResumeRow
 from backend.utils.utils import get_repos
 from routes.application_profile import application_profile_bp
 from tests.row_factories import row_of
@@ -75,9 +77,9 @@ class FakeResumeRepo:
     def __init__(self, row: dict[str, Any] | None = None) -> None:
         self.row = row
 
-    def get_latest(self, user_id: int) -> dict[str, Any] | None:
+    def get_latest(self, user_id: int) -> ResumeRow | None:
         assert user_id == _FAKE_USER_ID
-        return self.row
+        return row_of(ResumeRow, **self.row) if self.row is not None else None
 
 
 class FakeApplicationAnswerRepo:
@@ -85,13 +87,13 @@ class FakeApplicationAnswerRepo:
         self.rows = rows or []
         self._next_id = len(self.rows) + 1
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[ApplicationAnswerRow]:
         assert user_id == _FAKE_USER_ID
-        return list(self.rows)
+        return [row_of(ApplicationAnswerRow, **row) for row in self.rows]
 
     def upsert(
         self, user_id: int, *, question_text: str, answer_text: str, platform: str | None = None
-    ) -> dict[str, Any]:
+    ) -> ApplicationAnswerRow:
         assert user_id == _FAKE_USER_ID
         row = {
             "id": self._next_id,
@@ -101,7 +103,7 @@ class FakeApplicationAnswerRepo:
         }
         self._next_id += 1
         self.rows.append(row)
-        return row
+        return row_of(ApplicationAnswerRow, **row)
 
     def delete(self, user_id: int, answer_id: int) -> None:
         assert user_id == _FAKE_USER_ID

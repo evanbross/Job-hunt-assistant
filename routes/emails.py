@@ -172,24 +172,18 @@ def get_scanned_emails() -> ResponseReturnValue:
         emails = [
             e
             for e in emails
-            if any(
-                job.get("job_queue_status") in ("applied", "skipped")
-                for job in e.get("jobs") or []
-            )
-            or e.get("job_status") in ("applied", "skipped")
+            if any(job.job_queue_status in ("applied", "skipped") for job in e.jobs)
+            or e.job_status in ("applied", "skipped")
         ]
     elif filter_param == "potential":
         emails = [
             e
             for e in emails
-            if any(
-                job.get("job_queue_status") in ("pending_review", "triage", "possible_duplicate")
-                for job in e.get("jobs") or []
-            )
-            or e.get("job_status") in ("pending_review", "triage", "possible_duplicate")
+            if any(job.job_queue_status in ("pending_review", "triage", "possible_duplicate") for job in e.jobs)
+            or e.job_status in ("pending_review", "triage", "possible_duplicate")
         ]
 
-    return jsonify(emails)
+    return jsonify([email.to_json() for email in emails])
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -279,7 +273,7 @@ def move_scanned_emails() -> ResponseReturnValue:
             for eid in email_ids:
                 base_eid = eid.split(":")[0]
                 status_info = scanned_repo.get_by_id(user_id, base_eid)
-                if status_info and status_info.get("disposition") == "noise":
+                if status_info and status_info.disposition == "noise":
                     logger.info(
                         "Skipping move of email %s because it is marked as 'noise'",
                         base_eid,
@@ -339,7 +333,7 @@ def clean_displayed_emails() -> ResponseReturnValue:
             displayed_emails = [
                 email_row
                 for email_row in scanned_repo.get_all_with_job_status(user_id)
-                if str(email_row.get("email_id") or "") in visible_email_ids
+                if email_row.email_id in visible_email_ids
             ]
             cleanup_service = EmailCleanupService(scanned_repo, gmail)
             try:
@@ -441,7 +435,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
 
         subject_rules = repos["email_subject_rules"].get_enabled(user_id)
         resume_row = repos["resume"].get_latest(user_id)
-        resume_text = resume_row["content"] if resume_row else ""
+        resume_text = (resume_row.content or "") if resume_row else ""
         penalty_rules = repos["penalties"].get_enabled(user_id)
         fit_feedback = job_repo.get_not_a_fit_with_feedback(user_id)
         repos["conn"].commit()

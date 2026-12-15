@@ -195,7 +195,7 @@ def scan_resume_for_employers() -> ResponseReturnValue:
     user_id = current_user_id()
     with get_repos() as repos:
         resume = repos["resume"].get_latest(user_id)
-    resume_text = (resume or {}).get("content") or ""
+    resume_text = (resume.content if resume else "") or ""
     if not resume_text.strip():
         return jsonify({"error": "No resume on file to scan. Upload one first."}), 409
 
@@ -209,7 +209,7 @@ def scan_resume_for_employers() -> ResponseReturnValue:
 def list_application_answers() -> ResponseReturnValue:
     with get_repos() as repos:
         answers = repos["application_answers"].get_all(current_user_id())
-    return jsonify(answers)
+    return jsonify([answer.to_json() for answer in answers])
 
 
 @application_profile_bp.route("/application-answers", methods=["POST"])
@@ -227,7 +227,7 @@ def upsert_application_answer() -> ResponseReturnValue:
             platform=body.platform,
         )
         repos["conn"].commit()
-    return jsonify(answer), 201
+    return jsonify(answer.to_json()), 201
 
 
 # ai: claude-opus-5-5 | 2026-11-17
@@ -257,7 +257,7 @@ def update_application_answer(answer_id: int) -> ResponseReturnValue:
                 {"error": "Another saved answer already has that question. Merge the two instead."}
             ), 409
         repos["conn"].commit()
-    return jsonify(answer)
+    return jsonify(answer.to_json())
 
 
 # ai: claude-opus-5-5 | 2026-11-17
@@ -278,7 +278,7 @@ def merge_application_answers() -> ResponseReturnValue:
         except AnswerNotFoundError:
             return jsonify({"error": "One of those saved answers no longer exists"}), 404
         repos["conn"].commit()
-    return jsonify(answer)
+    return jsonify(answer.to_json())
 
 
 # ai: claude-opus-5-5 | 2026-11-17

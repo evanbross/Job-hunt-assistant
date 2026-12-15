@@ -29,8 +29,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.resumes import ResumeFileRow, ResumeRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
@@ -54,28 +55,28 @@ class PostgresResumeRepository(_BaseRepo):
     # should only be read by get_latest_file. has_file tells the UI whether a
     # stored file exists without loading it.
     _SUMMARY_COLUMNS = (
-        "id, user_id, filename, content, uploaded_at, file_size, file_sha256,"
+        "id, filename, content, uploaded_at, file_size, file_sha256,"
         " (file_encrypted IS NOT NULL) AS has_file"
     )
 
-    def get_latest(self, user_id: int) -> dict[str, Any] | None:
+    def get_latest(self, user_id: int) -> ResumeRow | None:
         cur = self._execute(
             f"SELECT {self._SUMMARY_COLUMNS} FROM resume"
             " WHERE user_id = %s ORDER BY uploaded_at DESC LIMIT 1",
             [user_id],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ResumeRow.from_db(row) if row else None
 
     # ai: claude-sonnet-5 | 2026-09-26
-    def get_latest_file(self, user_id: int) -> dict[str, Any] | None:
+    def get_latest_file(self, user_id: int) -> ResumeFileRow | None:
         cur = self._execute(
             "SELECT filename, file_encrypted FROM resume"
             " WHERE user_id = %s ORDER BY uploaded_at DESC LIMIT 1",
             [user_id],
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ResumeFileRow.from_db(row) if row else None
 
     def insert(self, user_id: int, resume: dict[str, Any]) -> int:
         unknown = set(resume.keys()) - self._ALLOWED_COLUMNS

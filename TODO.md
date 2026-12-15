@@ -301,10 +301,9 @@ then commit, push and merge.
       `import_repair_history`, `jd_health_check_results`, `audit_log`; then
       `registration_invites`, `application_profile`, `company_aliases`,
       `job_status_history`, `contact_emails`, `job_sightings`, `google_tokens`,
-      `candidate_profiles`.
-- [ ] Remaining: `scanned_emails` (`get_all_with_job_status`), `resumes` (`has_file`,
-      `get_latest_file`), `application_answers` (aliases aggregate), `task_failures`,
-      `backup_runs`, one `application_stages` conversion, 3 in `jobs`, and the
+      `candidate_profiles`; then `task_failures`, `backup_runs`, `application_answers`,
+      `resumes`, `scanned_emails`.
+- [ ] Remaining: one `application_stages` conversion, 3 in `jobs`, and the
       dict-typed repositories (`settings`, `system_settings`, `companies`, `title_rules`,
       `stage_statuses`, `career_scan_digest_log`, `lead_follow_up_digest_log`).
 

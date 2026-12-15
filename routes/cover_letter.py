@@ -56,6 +56,7 @@ from backend.cover_letter.phrase_book import format_phrase_book_section
 from backend.cover_letter.resume_tailor import ResumeTailoringGenerator
 from backend.resume.resume_prompt import resume_prompt_text
 from backend.rows.jobs import JobRow
+from backend.rows.resumes import ResumeRow
 from backend.scoring.jd_enrichment import job_description_text
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from backend.utils.utils import (
@@ -75,7 +76,7 @@ cover_letter_bp = Blueprint("cover_letter", __name__)
 
 
 # ai: claude-fable-5 | 2026-07-13
-def job_and_resume_prompt_blocks(job: JobRow, resume_row: dict | None) -> tuple[str, str]:  # ai: claude-opus-5-5 | 2026-12-13
+def job_and_resume_prompt_blocks(job: JobRow, resume_row: ResumeRow | None) -> tuple[str, str]:  # ai: claude-opus-5-5 | 2026-12-13
     """Build the job-description and resume prompt sections shared by the
     pitch/chat routes in this blueprint.
 
@@ -87,7 +88,7 @@ def job_and_resume_prompt_blocks(job: JobRow, resume_row: dict | None) -> tuple[
     job_description = job_description_text(job)
     # ai: claude-opus-5-5 | 2026-10-30 — was a local [:4000] that cut a two-page
     # resume off mid-career, so pitches never saw the older roles.
-    resume_text = resume_prompt_text(resume_row["content"] if resume_row else None)
+    resume_text = resume_prompt_text(resume_row.content if resume_row else None)
     job_block = (
         f"\nJOB DESCRIPTION:\n{job_description[:MAX_JD_PROMPT_CHARS]}\n" if job_description else ""  # ai: claude-opus-5-5 | 2026-10-30
     )
@@ -102,7 +103,7 @@ def generate_cover_letter(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
         resume_row = repos["resume"].get_latest(current_user_id())
-        resume_text = resume_row["content"] if resume_row else None
+        resume_text = resume_row.content if resume_row else None
         phrases = repos["cover_letter_phrases"].get_all(current_user_id())
     # Connection released before AI generation
 
@@ -615,7 +616,7 @@ def generate_resume_tailor(job_id: int) -> ResponseReturnValue:
         if not job:
             return jsonify({"error": "Job not found"}), 404
         resume_row = repos["resume"].get_latest(current_user_id())
-        resume_text = resume_row["content"] if resume_row else None
+        resume_text = resume_row.content if resume_row else None
     # Connection released before AI generation
 
     try:

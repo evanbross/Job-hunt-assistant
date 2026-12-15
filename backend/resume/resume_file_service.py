@@ -20,12 +20,13 @@ import hashlib
 import logging
 import os
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import cast
 
 import pymupdf
 
 from backend.crypto import decrypt_bytes, encrypt_bytes
 from backend.db.interfaces import IResumeRepository
+from backend.rows.resumes import ResumeRow
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ class ResumeFileService:
     def __init__(self, resumes: IResumeRepository) -> None:
         self._resumes = resumes
 
-    def replace(self, user_id: int, filename: str, pdf_bytes: bytes, text: str) -> dict[str, Any]:
+    def replace(self, user_id: int, filename: str, pdf_bytes: bytes, text: str) -> ResumeRow:
         """Make this upload the user's only resume. The caller commits, so the
         delete and insert are one transaction."""
         validate_pdf_upload(pdf_bytes)
@@ -97,6 +98,6 @@ class ResumeFileService:
         """The user's original PDF and filename, or None if they have none
         (including a resume uploaded before files were stored)."""
         stored = self._resumes.get_latest_file(user_id)
-        if stored is None or not stored.get("file_encrypted"):
+        if stored is None or not stored.file_encrypted:
             return None
-        return decrypt_bytes(stored["file_encrypted"]), str(stored.get("filename") or "resume.pdf")
+        return decrypt_bytes(stored.file_encrypted), str(stored.filename or "resume.pdf")

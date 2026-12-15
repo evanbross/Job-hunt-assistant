@@ -1009,11 +1009,11 @@ def upload_resume() -> ResponseReturnValue:
     return (
         jsonify(
             {
-                "id": resume["id"],
-                "filename": resume["filename"],
-                "uploaded_at": resume["uploaded_at"],
+                "id": resume.id,
+                "filename": resume.filename,
+                "uploaded_at": resume.uploaded_at,
                 "char_count": len(text),
-                "has_file": resume["has_file"],
+                "has_file": resume.has_file,
             }
         ),
         201,
@@ -1028,10 +1028,10 @@ def get_resume() -> ResponseReturnValue:
         return jsonify(None)
     return jsonify(
         {
-            "id": resume["id"],
-            "filename": resume["filename"],
-            "uploaded_at": resume["uploaded_at"],
-            "char_count": len(resume.get("content", "")),
-            "has_file": resume["has_file"],
+            "id": resume.id,
+            "filename": resume.filename,
+            "uploaded_at": resume.uploaded_at,
+            "char_count": len(resume.content or ""),
+            "has_file": resume.has_file,
         }
     )

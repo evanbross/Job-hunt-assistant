@@ -27,15 +27,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
-from ..base import _BaseRepo
-from ..connection import _row_to_dict
+from backend.rows.scanned_emails import (
+    EmailJobRow,
+    ScannedEmailRow,
+    ScannedEmailWithJobsRow,
+)
 
+from ..base import _BaseRepo
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
 # user_id parameter (multi-tenancy migration). scanned_emails' PK is now
 # composite (user_id, email_id) — see backend/db/schema.py's migrate_schema().
+# Every column the row class declares.
+_COLUMNS = "email_id, sender_email, email_subject, scanned_at, disposition, email_date, raw_body, parser_error_msg, hidden"
+
+
 class PostgresScannedEmailRepository(_BaseRepo):
     def has_been_scanned(self, user_id: int, email_id: str) -> bool:
         cur = self._execute(
@@ -44,13 +53,13 @@ class PostgresScannedEmailRepository(_BaseRepo):
         )
         return cur.fetchone() is not None
 
-    def get_by_id(self, user_id: int, email_id: str) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, email_id: str) -> ScannedEmailRow | None:
         cur = self._execute(
-            "SELECT * FROM scanned_emails WHERE user_id = %s AND email_id = %s",
+            f"SELECT {_COLUMNS} FROM scanned_emails WHERE user_id = %s AND email_id = %s",
             (user_id, email_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row is not None else None
+        return ScannedEmailRow.from_db(row) if row is not None else None
 
     def get_scanned_metadata(
         self, user_id: int, email_id: str
@@ -103,7 +112,7 @@ class PostgresScannedEmailRepository(_BaseRepo):
             ),
         )
 
-    def get_all_with_job_status(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all_with_job_status(self, user_id: int) -> list[ScannedEmailWithJobsRow]:
         cur = self._execute(
             """
             SELECT
@@ -140,65 +149,56 @@ class PostgresScannedEmailRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        rows = [_row_to_dict(row) for row in cur.fetchall()]
-        emails_by_id: dict[str, dict[str, Any]] = {}
-        ordered_email_ids: list[str] = []
+        jobs_by_email: dict[str, list[EmailJobRow]] = {}
+        emails: dict[str, Mapping[str, Any]] = {}  # insertion order is the query's
+        for row in cur.fetchall():
+            email_id = str(row["email_id"])
+            emails.setdefault(email_id, row)
+            jobs = jobs_by_email.setdefault(email_id, [])
+            if row["child_job_id"] is not None:
+                jobs.append(
+                    EmailJobRow(
+                        id=row["child_job_id"],
+                        dedup_key=row["child_dedup_key"],
+                        company=row["child_company"],
+                        job_title=row["child_job_title"],
+                        url=row["child_url"],
+                        job_queue_status=row["child_job_status"],
+                        fit_score=row["child_fit_score"],
+                        skip_reason=row["child_skip_reason"],
+                        certainty_level=row["child_certainty_level"],
+                        certainty_score=row["child_certainty_score"],
+                        duplicate_hint=row["child_duplicate_hint"],
+                        found_at=row["child_found_at"],
+                    )
+                )
 
-        for email_job_row in rows:
-            email_id = str(email_job_row["email_id"])
-            if email_id not in emails_by_id:
-                emails_by_id[email_id] = {
-                    "email_id": email_job_row["email_id"],
-                    "sender_email": email_job_row["sender_email"],
-                    "email_subject": email_job_row["email_subject"],
-                    "scanned_at": email_job_row["scanned_at"],
-                    "email_date": email_job_row["email_date"],
-                    "disposition": email_job_row["disposition"],
-                    "raw_body": email_job_row["raw_body"],
-                    "parser_error_msg": email_job_row["parser_error_msg"],
-                    "hidden": email_job_row["hidden"],
-                    "job_id": None,
-                    "company": None,
-                    "job_title": None,
-                    "job_status": None,
-                    "fit_score": None,
-                    "skip_reason": None,
-                    "job_count": 0,
-                    "jobs": [],
-                }
-                ordered_email_ids.append(email_id)
-
-            child_job_id = email_job_row.get("child_job_id")
-            if child_job_id is None:
-                continue
-
-            child_job = {
-                "id": child_job_id,
-                "dedup_key": email_job_row["child_dedup_key"],
-                "company": email_job_row["child_company"],
-                "job_title": email_job_row["child_job_title"],
-                "url": email_job_row["child_url"],
-                "job_queue_status": email_job_row["child_job_status"],
-                "fit_score": email_job_row["child_fit_score"],
-                "skip_reason": email_job_row["child_skip_reason"],
-                "certainty_level": email_job_row["child_certainty_level"],
-                "certainty_score": email_job_row["child_certainty_score"],
-                "duplicate_hint": email_job_row["child_duplicate_hint"],
-                "found_at": email_job_row["child_found_at"],
-            }
-            email_record = emails_by_id[email_id]
-            email_record["jobs"].append(child_job)
-            email_record["job_count"] = len(email_record["jobs"])
-
-            if email_record["job_id"] is None:
-                email_record["job_id"] = child_job["id"]
-                email_record["company"] = child_job["company"]
-                email_record["job_title"] = child_job["job_title"]
-                email_record["job_status"] = child_job["job_queue_status"]
-                email_record["fit_score"] = child_job["fit_score"]
-                email_record["skip_reason"] = child_job["skip_reason"]
-
-        return [emails_by_id[email_id] for email_id in ordered_email_ids]
+        result: list[ScannedEmailWithJobsRow] = []
+        for email_id, row in emails.items():
+            jobs = jobs_by_email[email_id]
+            first = jobs[0] if jobs else None
+            result.append(
+                ScannedEmailWithJobsRow(
+                    email_id=row["email_id"],
+                    sender_email=row["sender_email"],
+                    email_subject=row["email_subject"],
+                    scanned_at=row["scanned_at"],
+                    email_date=row["email_date"],
+                    disposition=row["disposition"],
+                    raw_body=row["raw_body"],
+                    parser_error_msg=row["parser_error_msg"],
+                    hidden=row["hidden"],
+                    job_id=first.id if first else None,
+                    company=first.company if first else None,
+                    job_title=first.job_title if first else None,
+                    job_status=first.job_queue_status if first else None,
+                    fit_score=first.fit_score if first else None,
+                    skip_reason=first.skip_reason if first else None,
+                    job_count=len(jobs),
+                    jobs=jobs,
+                )
+            )
+        return result
 
     def set_hidden(self, user_id: int, email_id: str, hidden: bool) -> None:
         self._execute(

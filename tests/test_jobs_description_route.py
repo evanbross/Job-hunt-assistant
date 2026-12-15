@@ -48,10 +48,11 @@ from flask import Flask
 
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.rows.penalty_rules import PenaltyRuleRow
+from backend.rows.resumes import ResumeRow
 from backend.rows.stages import StageRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
 from routes.jobs import jobs_bp
-from tests.row_factories import job_row, stage_row
+from tests.row_factories import job_row, row_of, stage_row
 
 
 def make_fake_get_repos(repos: dict) -> Any:
@@ -126,9 +127,9 @@ class FakeJobsRepo:
 
 
 class FakeResumeRepo:
-    def get_latest(self, user_id: int) -> dict[str, str]:
+    def get_latest(self, user_id: int) -> ResumeRow:
         assert user_id == _TEST_USER_ID
-        return {"content": "Senior backend engineer"}
+        return row_of(ResumeRow, content="Senior backend engineer")
 
 
 class FakePenaltyRepo:

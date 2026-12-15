@@ -38,11 +38,13 @@ from backend.application_answer_suggestions import (
 )
 from backend.db import PostgresUserAccountRepository, get_connection
 from backend.db.row_level_security import set_current_user
+from backend.rows.application_answers import ApplicationAnswerRow
 from backend.settings_service import set_setting
 from backend.utils.utils import get_repos
 from routes.settings import settings_bp
 from tests.db_roles import runtime_database_url
 from tests.login_session import sign_in
+from tests.row_factories import row_of
 
 
 class FakeAIClient:
@@ -281,11 +283,11 @@ def test_a_free_text_answer_must_be_built_from_the_selected_facts(answer: str, e
 
 def test_saved_answers_are_matched_by_wording_and_capped() -> None:
     saved = [
-        {"question_text": "What is your notice period?", "answer_text": "2 weeks"},
-        {"question_text": "Notice period required", "answer_text": "two weeks"},
-        {"question_text": "How much notice do you need to give?", "answer_text": "14 days"},
-        {"question_text": "What are your salary expectations?", "answer_text": _SALARY},
-        {"question_text": "Gender", "answer_text": "Male"},
+        row_of(ApplicationAnswerRow, question_text="What is your notice period?", answer_text="2 weeks"),
+        row_of(ApplicationAnswerRow, question_text="Notice period required", answer_text="two weeks"),
+        row_of(ApplicationAnswerRow, question_text="How much notice do you need to give?", answer_text="14 days"),
+        row_of(ApplicationAnswerRow, question_text="What are your salary expectations?", answer_text=_SALARY),
+        row_of(ApplicationAnswerRow, question_text="Gender", answer_text="Male"),
     ]
 
     facts = select_facts(FormQuestion(id="q1", question="Notice period?"), {}, saved)

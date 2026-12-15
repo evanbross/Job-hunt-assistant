@@ -132,7 +132,7 @@ def run_re_evaluate_task(self, user_id: int) -> dict:
                 if j.job_queue_status not in ACTIVE_JOB_STATUSES
             ]
             resume_row = resume_repo.get_latest(user_id)
-            resume_text: str = resume_row["content"] if resume_row else ""
+            resume_text: str = (resume_row.content or "") if resume_row else ""
             penalty_rules: list[PenaltyRuleRow] = penalties_repo.get_enabled(user_id)
             fit_feedback = jobs_repo.get_not_a_fit_with_feedback(user_id)  # ai: claude-sonnet-5-5 | 2026-12-13
 
@@ -494,7 +494,7 @@ def fit_chat(job_id: int) -> ResponseReturnValue:
 
     messages = body.messages
 
-    resume_text = resume_prompt_text(str(resume.get("content") or "") if resume else None)  # ai: claude-opus-5-5 | 2026-10-30
+    resume_text = resume_prompt_text(str(resume.content or "") if resume else None)  # ai: claude-opus-5-5 | 2026-10-30
 
     system_prompt = (
         "You are helping a senior software engineer review an AI-generated job fit percentage. "
@@ -598,7 +598,7 @@ def re_evaluate_job_fit(job_id: int) -> ResponseReturnValue:
             return jsonify({"error": "Job not found"}), 404
 
         resume_row = repos["resume"].get_latest(user_id)
-        resume_text = resume_row["content"] if resume_row else ""
+        resume_text = (resume_row.content or "") if resume_row else ""
         penalty_rules = repos["penalties"].get_enabled(user_id)
         fit_feedback = repos["jobs"].get_not_a_fit_with_feedback(user_id)
     # Connection released before AI scoring
@@ -675,7 +675,7 @@ def save_job_description(job_id: int) -> ResponseReturnValue:
         repos["conn"].commit()
 
         resume_row = repos["resume"].get_latest(user_id)
-        resume_text = resume_row["content"] if resume_row else ""
+        resume_text = (resume_row.content or "") if resume_row else ""
         penalty_rules = repos["penalties"].get_enabled(user_id)
         fit_feedback = repos["jobs"].get_not_a_fit_with_feedback(user_id)
     # Connection released before AI scoring

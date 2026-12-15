@@ -309,7 +309,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                 return dict(state)
 
             resume_row = repos["resume"].get_latest(user_id)
-            resume_text = resume_row["content"] if resume_row else ""
+            resume_text = (resume_row.content or "") if resume_row else ""
             penalty_rules = repos["penalties"].get_enabled(user_id)
             fit_feedback = repos["jobs"].get_not_a_fit_with_feedback(user_id)
             # Load all known jobs once for duplicate detection.

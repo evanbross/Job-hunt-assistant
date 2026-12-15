@@ -2018,7 +2018,7 @@ def _run_rescan_broken_imports(user_id: int, progress: TaskProgress[RescanImport
             candidates = _rescan_import_candidates(user_id, repos)
             known_jobs = repos["jobs"].get_duplicate_candidates(user_id)  # ai: claude-opus-5-5 | 2026-12-08 -- duplicate checks only
             resume_row = repos["resume"].get_latest(user_id)
-            resume_text = str(resume_row.get("content") or "") if resume_row else ""
+            resume_text = str(resume_row.content or "") if resume_row else ""
             penalty_rules = repos["penalties"].get_enabled(user_id)
             fit_feedback = repos["jobs"].get_not_a_fit_with_feedback(user_id)
 
