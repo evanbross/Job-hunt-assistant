@@ -366,7 +366,7 @@ def unknown_stage_status_response(status: str, repos: Repositories) -> ResponseR
     normalize_stage_status) isn't a row in application_stage_statuses, else
     None. That table is the only list of valid stage statuses; every route that
     records a stage checks against it through here."""
-    valid_keys = {s["key"] for s in repos["stage_statuses"].get_all()}
+    valid_keys = {s.key for s in repos["stage_statuses"].get_all()}
     if status in valid_keys:
         return None
     return jsonify({"error": f"Invalid status. Must be one of: {', '.join(sorted(valid_keys))}"}), 400

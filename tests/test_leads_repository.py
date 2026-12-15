@@ -345,12 +345,12 @@ def test_update_identity_only_changes_hand_added_contacts(pg_dsn: str) -> None:
 def test_lead_stage_statuses_are_seeded_with_terminal_flags(pg_dsn: str) -> None:
     conn = get_connection(pg_dsn)
     try:
-        statuses = {s["key"]: s for s in PostgresApplicationStageStatusRepository(conn).get_all()}
-        ordered = [s["key"] for s in PostgresApplicationStageStatusRepository(conn).get_all()]
+        statuses = {s.key: s for s in PostgresApplicationStageStatusRepository(conn).get_all()}
+        ordered = [s.key for s in PostgresApplicationStageStatusRepository(conn).get_all()]
         assert ordered[:4] == ["recruiter_reached_out", "recruiter_screen", "submitted_to_client", "applied"]
         assert ordered.index("code_eval") < ordered.index("offer") < ordered.index("counter_offer")
         assert ordered.index("counter_offer") < ordered.index("accepted_offer") < ordered.index("rejected")
-        terminal = {key for key, s in statuses.items() if s["is_terminal"]}
+        terminal = {key for key, s in statuses.items() if s.is_terminal}
         assert {"accepted_offer", "withdrew", "declined_offer", "req_closed"} <= terminal
         assert not {"offer", "counter_offer", "recruiter_screen"} & terminal
     finally:

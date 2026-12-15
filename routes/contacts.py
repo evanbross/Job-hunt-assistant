@@ -378,7 +378,7 @@ def list_contacts() -> ResponseReturnValue:
         contacts = repos["contacts"].list_with_outreach(user_id)
         # ai: gpt-5 | 2026-10-03
         terminal_statuses = {
-            status["key"] for status in repos["stage_statuses"].get_all() if status["is_terminal"]
+            status.key for status in repos["stage_statuses"].get_all() if status.is_terminal
         }
         company_relevance = repos["jobs"].get_outreach_company_relevance(
             user_id, ACTIVE_JOB_STATUSES, terminal_statuses
@@ -503,7 +503,7 @@ def bulk_set_recruiter() -> ResponseReturnValue:
 def get_companies_report() -> ResponseReturnValue:
     with get_repos() as repos:
         companies = repos["companies"].report(current_user_id())
-    return jsonify({"companies": companies})
+    return jsonify({"companies": [company.to_json() for company in companies]})
 
 
 # ai: claude-sonnet-5 | 2026-09-28
@@ -529,7 +529,7 @@ def update_company() -> ResponseReturnValue:
 def get_titles_report() -> ResponseReturnValue:
     with get_repos() as repos:
         titles = repos["title_rules"].titles_report(current_user_id())
-    return jsonify({"titles": titles})
+    return jsonify({"titles": [title.to_json() for title in titles]})
 
 
 # ai: claude-sonnet-5 | 2026-09-28

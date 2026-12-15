@@ -474,14 +474,14 @@ class Repositories(TypedDict):
     career_scan_digest_log: Any
     career_rejection_rules: ICareerRejectionRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     email_subject_rules: IEmailSubjectRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    stage_statuses: Any
+    stage_statuses: IApplicationStageStatusRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     job_status_history: IJobStatusHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     browser_capture_queue: IBrowserCaptureQueueRepository  # ai: claude-sonnet-5-5 | 2026-12-13
     import_repair_history: IImportRepairHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contacts: IContactRepository  # ai: claude-sonnet-5-5 | 2026-12-14
-    companies: Any
+    companies: ICompanyRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     company_aliases: ICompanyAliasRepository  # ai: claude-sonnet-5-5 | 2026-12-15
-    title_rules: Any
+    title_rules: ITitleRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     interactions: IInteractionRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     job_contacts: IJobContactRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     leads: ILeadRepository  # ai: claude-sonnet-5-5 | 2026-12-15

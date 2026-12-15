@@ -36,6 +36,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from backend.rows.application_answers import ApplicationAnswerRow
 from backend.rows.application_profile import ApplicationProfileRow
+from backend.rows.application_stage_statuses import StageStatusRow
 from backend.rows.audit_log import AuditLogRow
 from backend.rows.browser_capture_queue import (
     CaptureQueueLookup,
@@ -51,6 +52,7 @@ from backend.rows.career_sites import CareerSiteSourceRow, RecaptureDueSource
 from backend.rows.company_aliases import CompanyAliasRow
 from backend.rows.contact_emails import ContactEmailRow
 from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
+from backend.rows.contact_reports import CompanyReportRow, TitleReportRow
 from backend.rows.contacts import (
     CompanyContact,
     ContactRow,
@@ -320,7 +322,7 @@ class IUserAccountRepository(Protocol):
 
 @runtime_checkable
 class IApplicationStageStatusRepository(Protocol):
-    def get_all(self) -> list[dict[str, Any]]: ...
+    def get_all(self) -> list[StageStatusRow]: ...
     def terminal_keys(self) -> frozenset[str]: ...
 
 
@@ -627,7 +629,7 @@ class IContactRepository(Protocol):
 # ai: claude-sonnet-5 | 2026-09-28
 @runtime_checkable
 class ICompanyRepository(Protocol):
-    def report(self, user_id: int) -> list[dict[str, Any]]: ...
+    def report(self, user_id: int) -> list[CompanyReportRow]: ...
     def upsert(self, user_id: int, company_normalized: str, fields: dict[str, Any]) -> None: ...
 
 
@@ -642,7 +644,7 @@ class ICompanyAliasRepository(Protocol):
 # ai: claude-sonnet-5 | 2026-09-28
 @runtime_checkable
 class ITitleRuleRepository(Protocol):
-    def titles_report(self, user_id: int) -> list[dict[str, Any]]: ...
+    def titles_report(self, user_id: int) -> list[TitleReportRow]: ...
     def set_rule(self, user_id: int, normalized_title: str, recruiter_type: str | None) -> int: ...
     def undo_rule(self, user_id: int, normalized_title: str) -> int: ...
     def apply_all_rules(self, user_id: int) -> int: ...

@@ -303,9 +303,10 @@ then commit, push and merge.
       `job_status_history`, `contact_emails`, `job_sightings`, `google_tokens`,
       `candidate_profiles`; then `task_failures`, `backup_runs`, `application_answers`,
       `resumes`, `scanned_emails`.
-- [ ] Remaining: one `application_stages` conversion, 3 in `jobs`, and the
-      dict-typed repositories (`settings`, `system_settings`, `companies`, `title_rules`,
-      `stage_statuses`, `career_scan_digest_log`, `lead_follow_up_digest_log`).
+- [x] 2026-12-15, last batch: `stage_statuses`, `companies.report`, `title_rules.titles_report`.
+      Every repository now returns typed rows (the `jobs` repository's remaining
+      `_row_to_dict` calls feed its row classes). Left as is: `settings`/`system_settings`
+      (return strings) and the two digest logs (return bools).
 
 ## Performance
 

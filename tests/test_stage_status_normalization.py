@@ -103,4 +103,4 @@ def test_is_terminal_stage_status_matches_the_real_catalogs_is_terminal_flag(pg_
         conn.close()
     assert rows
     for row in rows:
-        assert is_terminal_stage_status(row["key"], terminal_keys) == bool(row["is_terminal"])
+        assert is_terminal_stage_status(row.key, terminal_keys) == bool(row.is_terminal)

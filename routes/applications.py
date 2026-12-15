@@ -757,7 +757,7 @@ def _closed_req_candidates(repos: Repositories, user_id: int) -> list[tuple[JobR
     jobs = repos["jobs"].get_all_ordered(user_id)
     all_stages = repos["stages"].get_all(user_id)
     terminal_keys = {
-        s["key"] for s in repos["stage_statuses"].get_all() if s.get("is_terminal")
+        s.key for s in repos["stage_statuses"].get_all() if s.is_terminal
     }
     stages_by_job_id: dict[int, list[StageRow]] = {}  # ai: claude-opus-5-5 | 2026-12-13
     for stage in all_stages:
@@ -1532,7 +1532,7 @@ def closed_req_scan_status() -> ResponseReturnValue:
 def get_stage_statuses() -> ResponseReturnValue:
     """Return all rows from the application_stage_statuses table, ordered by sort_order."""
     with get_repos() as repos:
-        return jsonify(repos["stage_statuses"].get_all())
+        return jsonify([status.to_json() for status in repos["stage_statuses"].get_all()])
 
 
 @applications_bp.route(

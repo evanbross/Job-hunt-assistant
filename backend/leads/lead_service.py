@@ -31,6 +31,7 @@ import config
 from backend.contacts.contact_emails import ContactEmailInput
 from backend.contacts.contact_identity import contact_identity_columns
 from backend.db import Repositories
+from backend.rows.application_stage_statuses import StageStatusRow
 from backend.settings_service import get_setting, get_setting_int
 from backend.utils.job_dates import (
     found_at_for_date,  # ai: claude-opus-5-5 | 2026-12-08
@@ -149,11 +150,11 @@ class LeadService:
     def __init__(self, repos: Repositories) -> None:
         self._repos = repos
 
-    def _stage_catalog(self) -> list[dict[str, Any]]:
+    def _stage_catalog(self) -> list[StageStatusRow]:
         return self._repos["stage_statuses"].get_all()
 
     def _validate_stage(self, stage: str) -> None:
-        if stage not in {s["key"] for s in self._stage_catalog()}:
+        if stage not in {s.key for s in self._stage_catalog()}:
             raise InvalidStageError(f"Unknown stage: {stage}")
 
     # ai: claude-opus-5-5 | 2026-11-18 -- takes AttentionRules (the account's own
