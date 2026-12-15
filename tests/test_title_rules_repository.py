@@ -65,13 +65,13 @@ def test_titles_report_groups_by_normalized_title_and_counts_flagged(pg_dsn: str
 
         assert len(report) == 1
         entry = report[0]
-        assert entry["normalized_title"] == "technical recruiter"
-        assert entry["title"] == "Technical Recruiter"
-        assert entry["contact_count"] == 2
-        assert entry["flagged_count"] == 1
-        assert entry["unflagged_count"] == 1
-        assert entry["rule_exists"] is False
-        assert entry["rule_recruiter_type"] is None
+        assert entry.normalized_title == "technical recruiter"
+        assert entry.title == "Technical Recruiter"
+        assert entry.contact_count == 2
+        assert entry.flagged_count == 1
+        assert entry.unflagged_count == 1
+        assert entry.rule_exists is False
+        assert entry.rule_recruiter_type is None
     finally:
         conn.close()
 
@@ -87,8 +87,8 @@ def test_titles_report_groups_blank_titles_as_no_title(pg_dsn: str) -> None:
 
         report = titles.titles_report(user_id)
 
-        assert report[0]["normalized_title"] == ""
-        assert report[0]["title"] == "(no title)"
+        assert report[0].normalized_title == ""
+        assert report[0].title == "(no title)"
     finally:
         conn.close()
 
@@ -123,9 +123,9 @@ def test_set_rule_applies_only_to_undecided_contacts(pg_dsn: str) -> None:
         assert by_name["Undecided"].recruiter_type == "unrated"
         assert by_name["Undecided"].decided_by == "title_rule"
 
-        report = {r["normalized_title"]: r for r in titles.titles_report(user_id)}
-        assert report["recruiter"]["rule_exists"] is True
-        assert report["recruiter"]["rule_recruiter_type"] == "unrated"
+        report = {r.normalized_title: r for r in titles.titles_report(user_id)}
+        assert report["recruiter"].rule_exists is True
+        assert report["recruiter"].rule_recruiter_type == "unrated"
     finally:
         conn.close()
 
@@ -146,8 +146,8 @@ def test_set_rule_with_none_dismisses_the_title(pg_dsn: str) -> None:
         assert contact.recruiter_type is None
         assert contact.decided_by == "title_rule"
         report = titles.titles_report(user_id)[0]
-        assert report["unflagged_count"] == 0, "a dismissed title must no longer count as unflagged"
-        assert report["flagged_count"] == 1
+        assert report.unflagged_count == 0, "a dismissed title must no longer count as unflagged"
+        assert report.flagged_count == 1
     finally:
         conn.close()
 
@@ -183,7 +183,7 @@ def test_undo_rule_resets_only_the_contacts_it_decided(pg_dsn: str) -> None:
         assert by_name["ByRule"].decided_by is None
         assert by_name["Manual"].recruiter_type == "low_reliability", "manual decision must survive an undo"
         assert by_name["Manual"].decided_by == "manual"
-        assert titles.titles_report(user_id)[0]["rule_exists"] is False
+        assert titles.titles_report(user_id)[0].rule_exists is False
     finally:
         conn.close()
 
@@ -240,9 +240,9 @@ def test_title_rules_are_scoped_to_the_owning_user(pg_dsn: str) -> None:
         assert other_contact.recruiter_type is None, (
             "other account's matching-title contact must not be decided by the owner's rule"
         )
-        assert titles.titles_report(other_id)[0]["rule_exists"] is False
+        assert titles.titles_report(other_id)[0].rule_exists is False
 
         set_current_user(conn.cursor(), owner_id)
-        assert titles.titles_report(owner_id)[0]["rule_exists"] is True
+        assert titles.titles_report(owner_id)[0].rule_exists is True
     finally:
         conn.close()

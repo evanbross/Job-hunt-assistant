@@ -24,11 +24,11 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any
 
 from backend.ai_provider import AIMessage, AIProviderClient, AIProviderError
 from backend.contacts.title_suggestion_rules import classify_title_tier1
 from backend.db import Repositories
+from backend.rows.contact_reports import TitleReportRow
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class TitleSuggestionPrep:
     see prepare_title_suggestions()."""
 
     suggestions: list[TitleSuggestion]
-    leftovers: list[dict[str, Any]]
+    leftovers: list[TitleReportRow]
     companies: dict[str, str]
 
 
@@ -79,16 +79,16 @@ def prepare_title_suggestions(
     candidates = [
         t
         for t in report
-        if t["normalized_title"] and not t["rule_exists"] and t["unflagged_count"] > 0
+        if t.normalized_title and not t.rule_exists and t.unflagged_count > 0
     ]
 
     suggestions: list[TitleSuggestion] = []
-    ambiguous: list[dict[str, Any]] = []
-    leftovers: list[dict[str, Any]] = []
+    ambiguous: list[TitleReportRow] = []
+    leftovers: list[TitleReportRow] = []
     for t in candidates:
-        verdict = classify_title_tier1(t["normalized_title"])
+        verdict = classify_title_tier1(t.normalized_title)
         if verdict == "flag":
-            suggestions.append(TitleSuggestion(t["normalized_title"], t["title"], "keyword match"))
+            suggestions.append(TitleSuggestion(t.normalized_title, t.title, "keyword match"))
         elif verdict == "skip":
             ambiguous.append(t)
         else:
@@ -96,20 +96,20 @@ def prepare_title_suggestions(
 
     if ambiguous:
         agency_titles = repos["title_rules"].titles_with_agency_company(
-            user_id, [t["normalized_title"] for t in ambiguous]
+            user_id, [t.normalized_title for t in ambiguous]
         )
         for t in ambiguous:
-            if t["normalized_title"] in agency_titles:
+            if t.normalized_title in agency_titles:
                 suggestions.append(
                     TitleSuggestion(
-                        t["normalized_title"], t["title"], "ambiguous title + recruiting agency"
+                        t.normalized_title, t.title, "ambiguous title + recruiting agency"
                     )
                 )
 
     companies: dict[str, str] = {}
     if use_ai and leftovers:
         companies = repos["title_rules"].representative_companies(
-            user_id, [t["normalized_title"] for t in leftovers]
+            user_id, [t.normalized_title for t in leftovers]
         )
 
     return TitleSuggestionPrep(suggestions=suggestions, leftovers=leftovers, companies=companies)
@@ -129,7 +129,7 @@ def finish_title_suggestions(
 
 
 def _classify_leftovers_via_ai(
-    user_id: int, leftovers: list[dict[str, Any]], companies: dict[str, str]
+    user_id: int, leftovers: list[TitleReportRow], companies: dict[str, str]
 ) -> tuple[list[TitleSuggestion], str | None]:
     client = AIProviderClient(user_id)
 
@@ -142,18 +142,18 @@ def _classify_leftovers_via_ai(
             logger.warning("Title suggestion AI batch failed: %s", exc)
             return suggestions, str(exc)
         for t in batch:
-            if labels.get(t["normalized_title"]) == "recruiter":
-                suggestions.append(TitleSuggestion(t["normalized_title"], t["title"], "AI suggested"))
+            if labels.get(t.normalized_title) == "recruiter":
+                suggestions.append(TitleSuggestion(t.normalized_title, t.title, "AI suggested"))
     return suggestions, None
 
 
 def _classify_batch(
-    client: AIProviderClient, batch: list[dict[str, Any]], companies: dict[str, str]
+    client: AIProviderClient, batch: list[TitleReportRow], companies: dict[str, str]
 ) -> dict[str, str]:
     lines = []
     for i, t in enumerate(batch, start=1):
-        company = companies.get(t["normalized_title"]) or "(unknown company)"
-        lines.append(f'{i}. "{t["title"]}" @ {company}')
+        company = companies.get(t.normalized_title) or "(unknown company)"
+        lines.append(f'{i}. "{t.title}" @ {company}')
     prompt = (
         "Classify each numbered job title (with an example employer) as a "
         "recruiting / talent-acquisition / sourcing role or not.\n"
@@ -170,7 +170,7 @@ def _classify_batch(
         json_response=True,
     )
     labels = _parse_label_array(raw, expected_count=len(batch))
-    return {t["normalized_title"]: label for t, label in zip(batch, labels, strict=True)}
+    return {t.normalized_title: label for t, label in zip(batch, labels, strict=True)}
 
 
 def _parse_label_array(raw: str, *, expected_count: int) -> list[str]:

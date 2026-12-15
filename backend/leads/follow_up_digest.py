@@ -140,7 +140,7 @@ def send_lead_follow_up_digest(user_id: int, now: datetime) -> bool:
         recipient = notification_recipient(
             user_id, "lead_follow_up_digest_notify_email", repos, fall_back_to_account=True
         )
-        stage_labels = {s["key"]: s["label"] for s in repos["stage_statuses"].get_all()}
+        stage_labels = {s.key: s.label for s in repos["stage_statuses"].get_all()}
         app_url = public_base_url(repos)
         repos["conn"].commit()
 

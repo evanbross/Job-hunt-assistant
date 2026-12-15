@@ -21,8 +21,10 @@ from flask import Flask
 from backend.ai_provider import AIProviderError
 from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTitleError
 from backend.db.interfaces import ContactSyncResult
+from backend.rows.application_stage_statuses import StageStatusRow
 from backend.rows.candidate_profiles import CandidateProfileRow
 from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
+from backend.rows.contact_reports import CompanyReportRow, TitleReportRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.interactions import InteractionRow
 from backend.rows.outreach_batches import OutreachBatchRow
@@ -119,8 +121,8 @@ class FakeJobsRepo:
 
 # ai: gpt-5 | 2026-10-02
 class FakeStageStatusesRepo:
-    def get_all(self) -> list[dict[str, object]]:
-        return [{"key": "rejected", "is_terminal": True}]
+    def get_all(self) -> list[StageStatusRow]:
+        return [row_of(StageStatusRow, key="rejected", is_terminal=True)]
 
 
 # ai: claude-opus-5-5 | 2026-11-11 -- was FakeContactOutreachRepo: logged outreach
@@ -302,8 +304,8 @@ class FakeTitleRuleRepo:
         self.applied_for_user_ids.append(user_id)
         return 0
 
-    def titles_report(self, user_id: int) -> list[dict[str, Any]]:
-        return [dict(row) for row in self.report_rows]
+    def titles_report(self, user_id: int) -> list[TitleReportRow]:
+        return [row_of(TitleReportRow, **row) for row in self.report_rows]
 
     def set_rule(self, user_id: int, normalized_title: str, recruiter_type: str | None) -> int:
         self.set_calls.append((user_id, normalized_title, recruiter_type))
@@ -390,8 +392,8 @@ class FakeCompanyRepo:
         self.report_rows = report or []
         self.upserts: list[tuple[int, str, dict[str, Any]]] = []
 
-    def report(self, user_id: int) -> list[dict[str, Any]]:
-        return [dict(row) for row in self.report_rows]
+    def report(self, user_id: int) -> list[CompanyReportRow]:
+        return [row_of(CompanyReportRow, **row) for row in self.report_rows]
 
     def upsert(self, user_id: int, company_normalized: str, fields: dict[str, Any]) -> None:
         self.upserts.append((user_id, company_normalized, fields))
@@ -773,7 +775,8 @@ def test_get_companies_report_returns_rows(monkeypatch: pytest.MonkeyPatch) -> N
 
     response = client.get("/api/contacts/companies")
     assert response.status_code == 200
-    assert response.get_json() == {"companies": [{"company_normalized": "acme", "contact_count": 2}]}
+    [company] = response.get_json()["companies"]
+    assert (company["company_normalized"], company["contact_count"]) == ("acme", 2)
 
 
 def test_update_company_only_writes_fields_that_were_sent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -831,9 +834,8 @@ def test_get_titles_report_returns_rows(monkeypatch: pytest.MonkeyPatch) -> None
 
     response = client.get("/api/contacts/titles")
     assert response.status_code == 200
-    assert response.get_json() == {
-        "titles": [{"normalized_title": "recruiter", "contact_count": 3}]
-    }
+    [title] = response.get_json()["titles"]
+    assert (title["normalized_title"], title["contact_count"]) == ("recruiter", 3)
 
 
 def test_set_title_rule_flags_a_title(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,6 +29,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.contact_reports import CompanyReportRow
+
 from ..base import _BaseRepo
 
 
@@ -42,7 +44,7 @@ class PostgresCompanyRepository(_BaseRepo):
 
     _EDITABLE_COLUMNS: frozenset[str] = frozenset({"is_agency", "workforce", "notes"})
 
-    def report(self, user_id: int) -> list[dict[str, Any]]:
+    def report(self, user_id: int) -> list[CompanyReportRow]:
         """One row per distinct company a contact belongs to, grouped in
         Python rather than SQL so picking "the first non-blank company_raw
         seen" and counting recruiters doesn't need fragile array-aggregate
@@ -61,33 +63,34 @@ class PostgresCompanyRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        grouped: dict[str, dict[str, Any]] = {}
+        # Per company: [company_raw, contact_count, recruiter_count, is_agency, workforce, notes].
+        grouped: dict[str, list[Any]] = {}
         for row in cur.fetchall():
-            key = row["company_normalized"]
-            entry = grouped.get(key)
-            if entry is None:
-                entry = {
-                    "company_normalized": key,
-                    "company_raw": "",
-                    "contact_count": 0,
-                    "recruiter_count": 0,
-                    "is_agency": bool(row["is_agency"]),
-                    "workforce": row["workforce"] or "unknown",
-                    "notes": row["notes"],
-                }
-                grouped[key] = entry
-            if not entry["company_raw"] and row["company_raw"]:
-                entry["company_raw"] = row["company_raw"]
-            entry["contact_count"] += 1
+            entry = grouped.setdefault(
+                row["company_normalized"],
+                ["", 0, 0, bool(row["is_agency"]), row["workforce"] or "unknown", row["notes"]],
+            )
+            if not entry[0] and row["company_raw"]:
+                entry[0] = row["company_raw"]
+            entry[1] += 1
             if row["recruiter_type"] is not None:
-                entry["recruiter_count"] += 1
+                entry[2] += 1
 
-        companies = [c for c in grouped.values() if c["recruiter_count"] > 0]
-        for c in companies:
-            if not c["company_raw"]:
-                c["company_raw"] = c["company_normalized"]
+        companies = [
+            CompanyReportRow(
+                company_normalized=key,
+                company_raw=raw or key,
+                contact_count=contact_count,
+                recruiter_count=recruiter_count,
+                is_agency=is_agency,
+                workforce=workforce,
+                notes=notes,
+            )
+            for key, (raw, contact_count, recruiter_count, is_agency, workforce, notes) in grouped.items()
+            if recruiter_count > 0
+        ]
         companies.sort(
-            key=lambda c: (-c["recruiter_count"], -c["contact_count"], c["company_normalized"])
+            key=lambda c: (-c.recruiter_count, -c.contact_count, c.company_normalized)
         )
         return companies
 

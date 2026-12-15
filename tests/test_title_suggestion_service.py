@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import pytest
 
@@ -20,6 +19,7 @@ from backend.contacts.title_suggestion_service import (
     finish_title_suggestions,
     prepare_title_suggestions,
 )
+from backend.rows.contact_reports import TitleReportRow
 
 
 def suggest_titles(user_id, repos, *, use_ai):
@@ -41,22 +41,22 @@ def _title_row(
     title: str | None = None,
     rule_exists: bool = False,
     unflagged_count: int = 1,
-) -> dict[str, Any]:
-    return {
-        "normalized_title": normalized_title,
-        "title": title or normalized_title,
-        "contact_count": unflagged_count,
-        "flagged_count": 0,
-        "unflagged_count": unflagged_count,
-        "rule_exists": rule_exists,
-        "rule_recruiter_type": None,
-    }
+) -> TitleReportRow:
+    return TitleReportRow(
+        normalized_title=normalized_title,
+        title=title or normalized_title,
+        contact_count=unflagged_count,
+        flagged_count=0,
+        unflagged_count=unflagged_count,
+        rule_exists=rule_exists,
+        rule_recruiter_type=None,
+    )
 
 
 class FakeTitleRuleRepo:
     def __init__(
         self,
-        report: list[dict[str, Any]],
+        report: list[TitleReportRow],
         agency_titles: set[str] | None = None,
         representative_companies: dict[str, str] | None = None,
     ) -> None:
@@ -64,7 +64,7 @@ class FakeTitleRuleRepo:
         self._agency_titles = agency_titles or set()
         self._representative_companies = representative_companies or {}
 
-    def titles_report(self, user_id: int) -> list[dict[str, Any]]:
+    def titles_report(self, user_id: int) -> list[TitleReportRow]:
         return self._report
 
     def titles_with_agency_company(self, user_id: int, normalized_titles: list[str]) -> set[str]:

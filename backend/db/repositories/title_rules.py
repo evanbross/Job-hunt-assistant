@@ -30,6 +30,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from backend.rows.contact_reports import TitleReportRow
+
 from ..base import _BaseRepo
 
 
@@ -44,7 +46,7 @@ class PostgresTitleRuleRepository(_BaseRepo):
     contacts with no existing decision (contacts.decided_by IS NULL), so a manual
     per-contact choice is never overwritten by a rule."""
 
-    def titles_report(self, user_id: int) -> list[dict[str, Any]]:
+    def titles_report(self, user_id: int) -> list[TitleReportRow]:
         cur = self._execute(
             """
             SELECT c.normalized_title, c.position, c.decided_by,
@@ -57,34 +59,32 @@ class PostgresTitleRuleRepository(_BaseRepo):
             """,
             (user_id,),
         )
-        grouped: dict[str, dict[str, Any]] = {}
+        # Per title: [title, contact_count, flagged_count, rule_exists, rule_recruiter_type].
+        grouped: dict[str, list[Any]] = {}
         for row in cur.fetchall():
-            key = row["normalized_title"]
-            entry = grouped.get(key)
-            if entry is None:
-                entry = {
-                    "normalized_title": key,
-                    "title": "",
-                    "contact_count": 0,
-                    "flagged_count": 0,
-                    "unflagged_count": 0,
-                    "rule_exists": row["rule_id"] is not None,
-                    "rule_recruiter_type": row["rule_recruiter_type"],
-                }
-                grouped[key] = entry
-            if not entry["title"] and row["position"]:
-                entry["title"] = row["position"]
-            entry["contact_count"] += 1
+            entry = grouped.setdefault(
+                row["normalized_title"],
+                ["", 0, 0, row["rule_id"] is not None, row["rule_recruiter_type"]],
+            )
+            if not entry[0] and row["position"]:
+                entry[0] = row["position"]
+            entry[1] += 1
             if row["decided_by"] is not None:
-                entry["flagged_count"] += 1
-            else:
-                entry["unflagged_count"] += 1
+                entry[2] += 1
 
-        titles = list(grouped.values())
-        for entry in titles:
-            if not entry["title"]:
-                entry["title"] = "(no title)"
-        titles.sort(key=lambda t: (-t["contact_count"], t["normalized_title"]))
+        titles = [
+            TitleReportRow(
+                normalized_title=key,
+                title=title or "(no title)",
+                contact_count=contact_count,
+                flagged_count=flagged_count,
+                unflagged_count=contact_count - flagged_count,
+                rule_exists=rule_exists,
+                rule_recruiter_type=rule_recruiter_type,
+            )
+            for key, (title, contact_count, flagged_count, rule_exists, rule_recruiter_type) in grouped.items()
+        ]
+        titles.sort(key=lambda t: (-t.contact_count, t.normalized_title))
         return titles
 
     def set_rule(self, user_id: int, normalized_title: str, recruiter_type: str | None) -> int:

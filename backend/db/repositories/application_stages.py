@@ -29,10 +29,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.application_stage_statuses import StageStatusRow
 from backend.rows.stages import StageRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
@@ -123,12 +123,16 @@ class PostgresApplicationStageRepository(_BaseRepo):
         )
 
 
+# Every column StageStatusRow declares.
+_STATUS_COLUMNS = "key, label, sort_order, ghost_eligible, is_terminal, color_bg, color_fg"
+
+
 class PostgresApplicationStageStatusRepository(_BaseRepo):
-    def get_all(self) -> list[dict[str, Any]]:
+    def get_all(self) -> list[StageStatusRow]:
         cur = self._execute(
-            "SELECT * FROM application_stage_statuses ORDER BY sort_order ASC, key ASC"
+            f"SELECT {_STATUS_COLUMNS} FROM application_stage_statuses ORDER BY sort_order ASC, key ASC"
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [StageStatusRow.from_db(r) for r in cur.fetchall()]
 
     # ai: claude-sonnet-5 | 2026-12-06
     def terminal_keys(self) -> frozenset[str]:
@@ -137,4 +141,4 @@ class PostgresApplicationStageStatusRepository(_BaseRepo):
         authoritative in the database (see schema.py's SEED_STAGE_STATUSES);
         callers pass this into stage_status_normalization.is_terminal_stage_status()
         rather than hardcoding a parallel copy of the terminal set."""
-        return frozenset(row["key"] for row in self.get_all() if row["is_terminal"])
+        return frozenset(row.key for row in self.get_all() if row.is_terminal)

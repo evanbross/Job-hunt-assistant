@@ -65,13 +65,13 @@ def test_report_only_includes_companies_with_a_recruiter_contact(pg_dsn: str) ->
 
         report = companies.report(user_id)
 
-        assert [c["company_normalized"] for c in report] == ["acme"]
-        assert report[0]["company_raw"] == "Acme Inc"
-        assert report[0]["contact_count"] == 1
-        assert report[0]["recruiter_count"] == 1
-        assert report[0]["is_agency"] is False
-        assert report[0]["workforce"] == "unknown"
-        assert report[0]["notes"] is None
+        assert [c.company_normalized for c in report] == ["acme"]
+        assert report[0].company_raw == "Acme Inc"
+        assert report[0].contact_count == 1
+        assert report[0].recruiter_count == 1
+        assert report[0].is_agency is False
+        assert report[0].workforce == "unknown"
+        assert report[0].notes is None
     finally:
         conn.close()
 
@@ -97,8 +97,8 @@ def test_report_sorts_by_recruiter_count_then_contact_count(pg_dsn: str) -> None
 
         report = companies.report(user_id)
 
-        assert [c["company_normalized"] for c in report] == ["big", "small"]
-        assert report[0]["recruiter_count"] == 2
+        assert [c.company_normalized for c in report] == ["big", "small"]
+        assert report[0].recruiter_count == 2
     finally:
         conn.close()
 
@@ -120,16 +120,16 @@ def test_upsert_sets_attributes_reflected_in_report(pg_dsn: str) -> None:
         conn.commit()
 
         report = companies.report(user_id)
-        assert report[0]["is_agency"] is True
-        assert report[0]["workforce"] == "offshore_hybrid"
-        assert report[0]["notes"] == "big shop"
+        assert report[0].is_agency is True
+        assert report[0].workforce == "offshore_hybrid"
+        assert report[0].notes == "big shop"
 
         # Second upsert overwrites in place rather than erroring or duplicating.
         companies.upsert(user_id, "acme", {"is_agency": False})
         conn.commit()
         report_after = companies.report(user_id)
-        assert report_after[0]["is_agency"] is False
-        assert report_after[0]["workforce"] == "offshore_hybrid", "unset fields must be left alone"
+        assert report_after[0].is_agency is False
+        assert report_after[0].workforce == "offshore_hybrid", "unset fields must be left alone"
     finally:
         conn.close()
 
@@ -167,12 +167,12 @@ def test_companies_are_scoped_to_the_owning_user(pg_dsn: str) -> None:
         conn.commit()
 
         other_report = companies.report(other_id)
-        assert other_report[0]["is_agency"] is False, (
+        assert other_report[0].is_agency is False, (
             "other account must not see the owner's is_agency flag for the same company name"
         )
 
         set_current_user(conn.cursor(), owner_id)
         owner_report = companies.report(owner_id)
-        assert owner_report[0]["is_agency"] is True
+        assert owner_report[0].is_agency is True
     finally:
         conn.close()

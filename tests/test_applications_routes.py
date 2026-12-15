@@ -20,7 +20,9 @@ from typing import Any
 import pytest
 from flask import Flask
 
+from backend.rows.application_stage_statuses import StageStatusRow
 from routes.applications import applications_bp
+from tests.row_factories import row_of
 
 _TEST_USER_ID = 1
 
@@ -64,10 +66,10 @@ class FakeStagesRepo:
 
 
 class FakeStageStatusesRepo:
-    def get_all(self) -> list[dict[str, Any]]:
+    def get_all(self) -> list[StageStatusRow]:
         return [
-            {"key": "applied", "is_terminal": False},
-            {"key": "recruiter_screen", "is_terminal": False},  # ai: claude-opus-5-5 | 2026-12-10
+            row_of(StageStatusRow, key="applied", is_terminal=False),
+            row_of(StageStatusRow, key="recruiter_screen", is_terminal=False),  # ai: claude-opus-5-5 | 2026-12-10
         ]
 
 

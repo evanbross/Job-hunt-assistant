@@ -1122,7 +1122,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
         # reappears in the Job Queue looking untriaged and never gets rechecked.
         stages = repos["stages"].get_by_job_id(user_id, job_id)
         terminal_keys = {
-            s["key"] for s in repos["stage_statuses"].get_all() if s.get("is_terminal")
+            s.key for s in repos["stage_statuses"].get_all() if s.is_terminal
         }
         latest_stage = stages[-1] if stages else None
         if latest_stage and normalize_stage_status(latest_stage.status) in terminal_keys:
@@ -1603,7 +1603,7 @@ def _non_terminal_jobs(user_id: int, repos: Repositories) -> list[JobRow]:  # ai
     """All jobs whose current stage/status is not a terminal one (rejected, ghosted, etc.)."""
     jobs = repos["jobs"].get_all_ordered(user_id)
     terminal_keys = {
-        s["key"] for s in repos["stage_statuses"].get_all() if s.get("is_terminal")
+        s.key for s in repos["stage_statuses"].get_all() if s.is_terminal
     }
     all_stages = repos["stages"].get_all(user_id)
     stages_by_job: dict[int, list[StageRow]] = {}  # ai: claude-opus-5-5 | 2026-12-13
