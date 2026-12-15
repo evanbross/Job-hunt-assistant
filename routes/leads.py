@@ -427,7 +427,7 @@ def create_interaction() -> ResponseReturnValue:
         if created is None:
             return jsonify({"error": "Contact or lead not found"}), 404
         repos["conn"].commit()
-    return jsonify(created), 201
+    return jsonify(created.to_json()), 201
 
 
 # ai: claude-opus-5-5 | 2026-11-11 -- also replaces PATCH /contact-outreach/<id>
@@ -447,7 +447,7 @@ def update_interaction(interaction_id: int) -> ResponseReturnValue:
         if updated is None:
             return jsonify({"error": "Interaction not found"}), 404
         repos["conn"].commit()
-    return jsonify(updated)
+    return jsonify(updated.to_json())
 
 
 # ai: claude-opus-5-5 | 2026-11-11 -- also replaces DELETE /contact-outreach/<id>
@@ -521,8 +521,8 @@ def import_call_notes(job_id: int) -> ResponseReturnValue:
         repos["conn"].commit()
         stages = repos["stages"].get_by_job_id(user_id, job_id)
     lead_context = {
-        "hiring company": lead["company"],
-        "role": lead["job_title"],
+        "hiring company": lead.company,
+        "role": lead.job_title,
         "current stage": stages[-1].status if stages else None,
     }
     # The connection is released: the provider call can take tens of seconds.
@@ -531,7 +531,7 @@ def import_call_notes(job_id: int) -> ResponseReturnValue:
     except (AIProviderError, ValueError) as exc:
         logger.warning("Call-notes extraction failed for job %s: %s", job_id, exc)
         return jsonify(
-            {"interaction": interaction, "proposal": None,
+            {"interaction": interaction.to_json(), "proposal": None,
              "ai_error": safe_error_message(exc, "The AI couldn't read those notes.")}
         ), 201
-    return jsonify({"interaction": interaction, "proposal": proposal.model_dump(), "ai_error": None}), 201
+    return jsonify({"interaction": interaction.to_json(), "proposal": proposal.model_dump(), "ai_error": None}), 201

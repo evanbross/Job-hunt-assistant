@@ -117,7 +117,7 @@ def test_outcome_sent_logs_outreach_and_stages_the_next_contact(pg_dsn: str) -> 
         # Jane's message was actually logged and her staged draft cleared;
         # Bob's draft is now staged for the extension to claim/paste.
         sent = repos["interactions"].list_for_contact(user_id, ids["Jane Doe"])
-        assert [(i["channel"], i["direction"], i["kind"]) for i in sent] == [("linkedin", "outbound", "message")]
+        assert [(i.channel, i.direction, i.kind) for i in sent] == [("linkedin", "outbound", "message")]
         jane = repos["contacts"].get_by_id(user_id, ids["Jane Doe"])
         assert jane.outreach_draft is None
         bob = repos["contacts"].get_by_id(user_id, ids["Bob Roe"])

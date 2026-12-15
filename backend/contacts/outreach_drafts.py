@@ -20,12 +20,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
 
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.contacts.contact_identity import linkedin_profile_slug
 from backend.db import Repositories
 from backend.rows.contacts import ContactRow
+from backend.rows.interactions import InteractionRow
 
 # A staged draft older than this is treated as abandoned, so it's never pasted
 # into a profile the user happens to open much later.
@@ -112,7 +112,7 @@ def claim_draft_for_page(
 # ai: claude-sonnet-5 | 2026-12-01
 def log_outreach_and_clear_draft(
     user_id: int, contact_id: int, channel: str, sent_at: str, repos: Repositories, now_iso: str
-) -> dict[str, Any] | None:
+) -> InteractionRow | None:
     """Logs one outbound message and un-stages that contact's draft, in the
     caller's transaction. Returns None (and changes nothing) if the contact
     doesn't exist or belongs to another user. Shared by routes/contacts.py's

@@ -26,6 +26,7 @@ from backend.db import (
 )
 from backend.db.row_level_security import set_current_user
 from backend.rows.contacts import StagedDraftContact
+from backend.rows.interactions import InteractionRow
 from tests.db_roles import runtime_database_url
 
 # ai: claude-sonnet-5 | 2026-07-25
@@ -66,7 +67,7 @@ def _new_user(conn: object, email: str = "owner@example.com") -> int:
 # interactions (contact_outreach was folded into it).
 def _log_outreach(
     conn: object, user_id: int, contact_id: int, sent_at: str, channel: str
-) -> dict[str, object] | None:
+) -> InteractionRow | None:
     return PostgresInteractionRepository(conn).add(
         user_id,
         {
@@ -301,7 +302,7 @@ def test_list_with_outreach_aggregates_outreach_log(pg_dsn: str) -> None:
             "2026-09-12T12:00:00+00:00",
         )
         assert first is not None
-        assert interactions.update(user_id, first["id"], {"response_received_at": "2026-09-03T08:00:00+00:00"})
+        assert interactions.update(user_id, first.id, {"response_received_at": "2026-09-03T08:00:00+00:00"})
         conn.commit()
 
         listed = {c.full_name: c for c in repo.list_with_outreach(user_id)}
@@ -339,10 +340,10 @@ def test_outreach_log_is_scoped_to_owning_user(pg_dsn: str) -> None:
         created = _log_outreach(conn, owner_id, contact_id, "2026-09-01", "email")
         assert created is not None
         set_current_user(conn.cursor(), other_id)
-        assert interactions.update(other_id, created["id"], {"response_received_at": "2026-09-02"}) is None
-        assert interactions.delete(other_id, created["id"]) is False
+        assert interactions.update(other_id, created.id, {"response_received_at": "2026-09-02"}) is None
+        assert interactions.delete(other_id, created.id) is False
         set_current_user(conn.cursor(), owner_id)
-        assert interactions.delete(owner_id, created["id"]) is True
+        assert interactions.delete(owner_id, created.id) is True
         assert repo.list_with_outreach(owner_id)[0].outreach == []
     finally:
         conn.close()
@@ -359,7 +360,7 @@ def test_deleting_a_contact_cascades_to_its_interactions(pg_dsn: str) -> None:
         assert created is not None
 
         conn.cursor().execute("DELETE FROM contacts WHERE id = %s", (contact_id,))
-        assert PostgresInteractionRepository(conn).get_by_id(user_id, created["id"]) is None
+        assert PostgresInteractionRepository(conn).get_by_id(user_id, created.id) is None
     finally:
         conn.close()
 

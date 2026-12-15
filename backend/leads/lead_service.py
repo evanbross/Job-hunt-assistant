@@ -164,7 +164,10 @@ class LeadService:
         since = (now - timedelta(days=OPEN_CONVERSATION_WINDOW_DAYS)).isoformat(timespec="seconds")
         return {
             "leads": self._lead_rows(user_id, rules),
-            "open_conversations": self._repos["leads"].list_open_conversations(user_id, since),
+            "open_conversations": [
+                conversation.to_json()
+                for conversation in self._repos["leads"].list_open_conversations(user_id, since)
+            ],
             "stale_after_days": rules.stale_after_days,
             "open_conversation_window_days": OPEN_CONVERSATION_WINDOW_DAYS,
         }
@@ -183,14 +186,16 @@ class LeadService:
         today = rules.today
         leads = []
         for row in self._repos["leads"].list_leads(user_id):
-            latest = row.pop("latest_stage_status")
-            stage = effective_status_from_latest(row.pop("job_status"), latest)  # ai: claude-opus-5-5 | 2026-12-13
+            # ai: claude-sonnet-5-5 | 2026-12-15
+            fields = row.to_json()
+            del fields["latest_stage_status"], fields["job_status"]  # folded into "stage" below
+            stage = effective_status_from_latest(row.job_status, row.latest_stage_status)  # ai: claude-opus-5-5 | 2026-12-13
             activity = [
                 d
                 for d in (
-                    _activity_date(row["last_interaction_at"]),
-                    _activity_date(row["latest_stage_date"]),
-                    _activity_date(row["found_at"]),
+                    _activity_date(row.last_interaction_at),
+                    _activity_date(row.latest_stage_date),
+                    _activity_date(fields["found_at"]),  # the ISO string, as the dict rows had it
                 )
                 if d is not None
             ]
@@ -199,11 +204,11 @@ class LeadService:
             is_closed = is_terminal_stage_status(stage, terminal_keys)
             is_stale = not is_closed and idle_days is not None and idle_days > rules.stale_after_days
             # ai: claude-opus-5-5 | 2026-11-18
-            follow_up = _activity_date(row["next_follow_up"])
+            follow_up = _activity_date(row.next_follow_up)
             follow_up_due = not is_closed and follow_up is not None and follow_up <= today
             leads.append(
                 {
-                    **row,
+                    **fields,
                     "stage": stage,
                     "is_closed": is_closed,
                     "last_activity_date": last_activity.isoformat() if last_activity else None,
@@ -223,11 +228,16 @@ class LeadService:
         if lead is None:
             return None
         stages = self._repos["stages"].get_by_job_id(user_id, job_id)
-        lead["stage"] = effective_application_status(lead.pop("job_status"), stages)
+        lead_fields = lead.to_json()  # ai: claude-sonnet-5-5 | 2026-12-15
+        del lead_fields["job_status"]  # folded into "stage"
+        lead_fields["stage"] = effective_application_status(lead.job_status, stages)
         return {
-            "lead": lead,
-            "people": self._repos["job_contacts"].list_for_job(user_id, job_id),
-            "interactions": self._repos["interactions"].list_for_job(user_id, job_id),
+            "lead": lead_fields,
+            "people": [person.to_json() for person in self._repos["job_contacts"].list_for_job(user_id, job_id)],
+            "interactions": [
+                interaction.to_json()
+                for interaction in self._repos["interactions"].list_for_job(user_id, job_id)
+            ],
             "stages": [stage.to_json() for stage in stages],  # ai: claude-opus-5-5 | 2026-12-13
             "sightings": self._repos["job_sightings"].list_for_job(user_id, job_id),  # ai: claude-opus-5-5 | 2026-11-15
         }
@@ -307,10 +317,15 @@ class LeadService:
             return None
         jobs = []
         for row in self._repos["job_contacts"].list_for_contact(user_id, contact_id):
-            latest = row.pop("latest_stage_status")
-            row["stage"] = effective_status_from_latest(row.pop("job_status"), latest)  # ai: claude-opus-5-5 | 2026-12-13
-            jobs.append(row)
+            # ai: claude-sonnet-5-5 | 2026-12-15
+            fields = row.to_json()
+            del fields["latest_stage_status"], fields["job_status"]  # folded into "stage"
+            fields["stage"] = effective_status_from_latest(row.job_status, row.latest_stage_status)  # ai: claude-opus-5-5 | 2026-12-13
+            jobs.append(fields)
         return {
             "jobs": jobs,
-            "interactions": self._repos["interactions"].list_for_contact(user_id, contact_id),
+            "interactions": [
+                interaction.to_json()
+                for interaction in self._repos["interactions"].list_for_contact(user_id, contact_id)
+            ],
         }

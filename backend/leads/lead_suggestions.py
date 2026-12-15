@@ -590,11 +590,11 @@ def _attach_to_existing_lead(user_id: int, repos: Repositories, job_id: int, con
     if repos["leads"].get_lead(user_id, job_id) is None:
         raise LeadNotFoundError(job_id)
     people = repos["job_contacts"].list_for_job(user_id, job_id)
-    if any(person["id"] == contact_id for person in people):
+    if any(person.id == contact_id for person in people):
         return
     repos["job_contacts"].link(
         user_id, job_id, contact_id, role="agency_recruiter",
-        is_primary=not any(person["is_primary"] for person in people), created_at=now_iso,
+        is_primary=not any(person.is_primary for person in people), created_at=now_iso,
     )
 
 

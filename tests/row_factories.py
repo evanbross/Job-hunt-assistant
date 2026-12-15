@@ -25,6 +25,7 @@ from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.email_sources import EmailSourceRow
 from backend.rows.extension_tokens import ExtensionTokenRow
+from backend.rows.interactions import InteractionRow
 from backend.rows.jd_health_check_targets import JdHealthCheckTargetRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.lead_suggestions import UnclassifiedSuggestion
@@ -333,3 +334,14 @@ def outreach_batch_row(**fields: Any) -> OutreachBatchRow:
         "updated_at": "2026-01-01T00:00:00+00:00",
     }
     return OutreachBatchRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def interaction_row(**fields: Any) -> InteractionRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "contact_id": 1, "job_id": None, "occurred_at": "2026-01-01T00:00:00+00:00",
+        "channel": "email", "direction": "outbound", "kind": "message", "summary": None,
+        "body_html": None, "source": "manual", "external_ref": None, "response_received_at": None,
+        "created_at": "2026-01-01T00:00:00+00:00",
+    }
+    return InteractionRow(**{**defaults, **fields})

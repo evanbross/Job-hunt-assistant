@@ -23,12 +23,14 @@ from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTit
 from backend.db.interfaces import ContactSyncResult
 from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
+from backend.rows.interactions import InteractionRow
 from backend.rows.outreach_batches import OutreachBatchRow
 from backend.rows.outreach_templates import OutreachTemplateRow
 from routes.contacts import contacts_bp
 from tests.row_factories import (
     contact_row,
     employment_history_row,
+    interaction_row,
     outreach_batch_row,
     outreach_contact,
 )
@@ -127,20 +129,19 @@ class FakeInteractionsRepo:
         self.contact_ids = contact_ids or set()
         self.added: list[tuple[int, str, str]] = []
 
-    def add(self, user_id: int, fields: dict[str, Any], created_at: str) -> dict[str, Any] | None:
+    def add(self, user_id: int, fields: dict[str, Any], created_at: str) -> InteractionRow | None:
         if fields.get("contact_id") not in self.contact_ids:
             return None
         assert (fields["direction"], fields["kind"]) == ("outbound", "message")
         self.added.append((fields["contact_id"], fields["occurred_at"], fields["channel"]))
-        return {
-            "id": 99,
-            "occurred_at": fields["occurred_at"],
-            "response_received_at": None,
-            "channel": fields["channel"],
-        }
+        return interaction_row(
+            id=99,
+            contact_id=fields["contact_id"],
+            occurred_at=fields["occurred_at"],
+            channel=fields["channel"],
+        )
 
 
-# ai: claude-sonnet-5 | 2026-10-15
 # ai: claude-sonnet-5-5 | 2026-12-15
 class FakeContactEmploymentHistoryRepo:
     def __init__(
@@ -1278,6 +1279,7 @@ def test_stop_outreach_batch(monkeypatch: pytest.MonkeyPatch) -> None:
     response = client.post("/api/contacts/outreach-batch/stop")
     assert response.status_code == 200
     assert response.get_json() == {"stopped": True}
+    assert batches.active is not None
     assert batches.active.remaining_contact_ids == []
 
     # Nothing left to stop the second time.

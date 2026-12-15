@@ -481,9 +481,9 @@ class Repositories(TypedDict):
     companies: Any
     company_aliases: Any
     title_rules: Any
-    interactions: Any
-    job_contacts: Any
-    leads: Any
+    interactions: IInteractionRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    job_contacts: IJobContactRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    leads: ILeadRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     lead_suggestions: ILeadSuggestionRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     lead_follow_up_digest_log: Any
     job_sightings: Any

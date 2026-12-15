@@ -636,10 +636,10 @@ def log_contact_outreach(contact_id: int) -> ResponseReturnValue:
     return (
         jsonify(
             {
-                "id": created["id"],
-                "sent_at": created["occurred_at"],
-                "response_received_at": created["response_received_at"],
-                "channel": created["channel"],
+                "id": created.id,
+                "sent_at": created.occurred_at,
+                "response_received_at": created.response_received_at,
+                "channel": created.channel,
             }
         ),
         201,
