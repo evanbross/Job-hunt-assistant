@@ -111,7 +111,7 @@ def test_delete_alias_reverts_backfilled_jobs(pg_dsn: str) -> None:
         conn.commit()
         assert jobs.get_by_id(user_id, job_id).company_normalized == normalize_company_name("Cash App")
 
-        aliases.delete(user_id, alias["id"])
+        aliases.delete(user_id, alias.id)
         conn.commit()
 
         job = jobs.get_by_id(user_id, job_id)

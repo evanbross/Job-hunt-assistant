@@ -49,7 +49,7 @@ def list_invites() -> ResponseReturnValue:
     with get_repos() as repos:
         invites = repos["registration_invites"].list_all()
         only = invite_only(repos)
-    return jsonify({"invites": invites, "invite_only": only})
+    return jsonify({"invites": [invite.to_json() for invite in invites], "invite_only": only})
 
 
 def _email_from_body() -> str | tuple[Response, int]:
@@ -82,7 +82,7 @@ def add_invite() -> ResponseReturnValue:
         record_event(repos, admin_id, REGISTRATION_INVITE_CREATED, {"email": email})
         repos["conn"].commit()
     logger.info("Registration invite added by user %s", admin_id)  # the email is in audit_log
-    return jsonify(invite), 201
+    return jsonify(invite.to_json()), 201
 
 
 @registration_invites_bp.route("/settings/system/registration-invites/revoke", methods=["POST"])

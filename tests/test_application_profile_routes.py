@@ -21,8 +21,10 @@ from backend.db.repositories.application_answers import (
     AnswerNotFoundError,
     QuestionTakenError,
 )
+from backend.rows.application_profile import ApplicationProfileRow
 from backend.utils.utils import get_repos
 from routes.application_profile import application_profile_bp
+from tests.row_factories import row_of
 
 # ai: claude-sonnet-5 | 2026-08-13
 
@@ -54,11 +56,11 @@ class FakeApplicationProfileRepo:
         self.row = row
         self.last_upsert_fields: dict[str, Any] | None = None
 
-    def get(self, user_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int) -> ApplicationProfileRow | None:
         assert user_id == _FAKE_USER_ID
-        return self.row
+        return row_of(ApplicationProfileRow, **self.row) if self.row is not None else None
 
-    def upsert(self, user_id: int, fields: dict[str, Any]) -> dict[str, Any]:
+    def upsert(self, user_id: int, fields: dict[str, Any]) -> ApplicationProfileRow:
         assert user_id == _FAKE_USER_ID
         # ai: claude-sonnet-5 | 2026-10-14 -- a snapshot independent of self.row,
         # which the route mutates in place after this returns (see
@@ -66,7 +68,7 @@ class FakeApplicationProfileRepo:
         # like it never received the raw JSON-encoded string.
         self.last_upsert_fields = dict(fields)
         self.row = {**(self.row or {"id": 1}), **fields}
-        return self.row
+        return row_of(ApplicationProfileRow, **self.row)
 
 
 class FakeResumeRepo:

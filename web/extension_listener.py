@@ -113,7 +113,8 @@ def _handle_listener_capture(user_id: int, body: dict) -> tuple[dict, int]:
 # ai: claude-sonnet-5 | 2026-08-13
 def _get_application_profile_for_listener(user_id: int) -> dict | None:
     with get_repos(user_id) as repos:
-        return repos["application_profile"].get(user_id)
+        profile = repos["application_profile"].get(user_id)
+        return profile.to_json() if profile else None
 
 
 # ai: claude-sonnet-5 | 2026-08-13

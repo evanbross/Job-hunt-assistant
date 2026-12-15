@@ -179,7 +179,8 @@ def suggest_application_answers(
             return SuggestionResult(suggestions=[], disabled=True)
         if not askable:
             return SuggestionResult(suggestions=[])
-        profile = repos["application_profile"].get(user_id) or {}
+        profile_row = repos["application_profile"].get(user_id)
+        profile = profile_row.to_json() if profile_row else {}
         saved_answers = repos["application_answers"].get_all(user_id)[:_MAX_SAVED_ANSWERS]
     # The connection is released before the slow provider calls.
 

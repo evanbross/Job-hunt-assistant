@@ -23,6 +23,7 @@ import config
 from backend import tasks
 from backend.db import open_repositories
 from backend.db.row_level_security import set_current_user
+from backend.rows.job_sightings import JobSightingRow
 from tests.db_roles import runtime_database_url
 from tests.row_factories import career_site_source_row
 
@@ -72,7 +73,7 @@ def _capture() -> list[dict[str, Any]]:
     ]
 
 
-def _sightings(pg_dsn: str, user_id: int, job_id: int) -> list[dict[str, Any]]:
+def _sightings(pg_dsn: str, user_id: int, job_id: int) -> list[JobSightingRow]:
     repos = open_repositories(pg_dsn)
     try:
         set_current_user(repos["conn"].cursor(), user_id)
@@ -89,7 +90,7 @@ def test_capture_of_a_tracked_job_records_a_sighting(tracked: tuple[int, int], p
 
     assert result["skipped"] == 1 and result["queued"] == 0
     [sighting] = _sightings(pg_dsn, user_id, job_id)
-    assert (sighting["source"], sighting["channel"], sighting["capture_label"], sighting["url"]) == (
+    assert (sighting.source, sighting.channel, sighting.capture_label, sighting.url) == (
         "Browser Extension - Greenhouse", "extension", "Acme careers", _URL,
     )
 

@@ -90,13 +90,13 @@ def test_record_keeps_one_sighting_per_job_source_and_day(repos_and_user: Any) -
     repos["conn"].commit()
 
     listed = sightings.list_for_job(user_id, job_id)
-    assert [(s["source"], s["seen_at"][:10], s["channel"]) for s in listed] == [
+    assert [(s.source, s.seen_at[:10], s.channel) for s in listed] == [
         ("LinkedIn", "2026-11-15", "email"),
         ("Wellfound", "2026-11-14", "extension"),
         ("LinkedIn", "2026-11-14", "email"),
     ]
-    assert listed[0]["url"] == _URL and listed[0]["sender_email"] == "jobs@linkedin.com"
-    assert listed[2]["capture_label"] == "Digest A"
+    assert listed[0].url == _URL and listed[0].sender_email == "jobs@linkedin.com"
+    assert listed[2].capture_label == "Digest A"
     assert sightings.counts_by_job(user_id, [job_id, job_id + 999]) == {job_id: 3}
     assert sightings.counts_by_job(user_id, []) == {}
 
@@ -128,7 +128,7 @@ def test_insert_or_record_sighting_records_on_the_job_holding_the_url(repos_and_
     repos["conn"].commit()
 
     [sighting] = repos["job_sightings"].list_for_job(user_id, first_id)
-    assert (sighting["source"], sighting["capture_label"], sighting["sender_email"]) == (
+    assert (sighting.source, sighting.capture_label, sighting.sender_email) == (
         "Wellfound", "Second digest", "digest@x.test",
     )
     assert len(repos["jobs"].get_all_ordered(user_id)) == 1

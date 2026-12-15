@@ -17,9 +17,9 @@ from typing import Any, Literal
 import psycopg2
 
 from backend.contacts.contact_emails import email_preference_sql
+from backend.rows.contact_emails import ContactEmailRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 # ai: claude-opus-5-5 | 2026-11-22
 ONE_LINKEDIN_INDEX = "idx_contact_email_addresses_one_linkedin"
@@ -63,7 +63,7 @@ class DuplicateContactEmailError(Exception):
 
 # ai: claude-opus-5-5 | 2026-11-22
 class PostgresContactEmailRepository(_BaseRepo):
-    def _write_one(self, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+    def _write_one(self, sql: str, params: tuple[Any, ...]) -> ContactEmailRow | None:
         """Run one INSERT/UPDATE ... RETURNING inside a savepoint, so a uniqueness
         clash rolls back only this statement and the caller's transaction stays
         usable."""
@@ -75,7 +75,7 @@ class PostgresContactEmailRepository(_BaseRepo):
             reason = "linkedin" if exc.diag.constraint_name == ONE_LINKEDIN_INDEX else "address"
             raise DuplicateContactEmailError(reason) from exc
         self._execute("RELEASE SAVEPOINT contact_email_write")
-        return _row_to_dict(row) if row else None
+        return ContactEmailRow.from_db(row) if row else None
 
     def add(
         self,
@@ -86,7 +86,7 @@ class PostgresContactEmailRepository(_BaseRepo):
         email_type: str,
         custom_label: str | None,
         created_at: str,
-    ) -> dict[str, Any] | None:
+    ) -> ContactEmailRow | None:
         """None when the contact doesn't exist or belongs to another user (the
         INSERT ... SELECT matches no row)."""
         return self._write_one(
@@ -98,7 +98,7 @@ class PostgresContactEmailRepository(_BaseRepo):
 
     def replace(
         self, user_id: int, email_id: int, *, address: str, email_type: str, custom_label: str | None
-    ) -> dict[str, Any] | None:
+    ) -> ContactEmailRow | None:
         """Rewrite one address in full; None when it doesn't exist or belongs to
         another user."""
         return self._write_one(

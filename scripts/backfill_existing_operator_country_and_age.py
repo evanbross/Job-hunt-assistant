@@ -106,9 +106,9 @@ def main() -> None:
             return
 
         fields: dict[str, object] = {}
-        if profile.get("country") is None:
+        if profile.country is None:
             fields["country"] = "United States"
-        if profile.get("is_18_or_older") is None:
+        if profile.is_18_or_older is None:
             fields["is_18_or_older"] = True
 
         if not fields:

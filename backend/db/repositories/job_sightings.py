@@ -23,10 +23,10 @@ from __future__ import annotations
 from collections.abc import Collection
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+
+from backend.rows.job_sightings import JobSightingRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 
 # ai: claude-opus-5-5 | 2026-11-15
@@ -81,14 +81,14 @@ class PostgresJobSightingRepository(_BaseRepo):
         )
         return cur.fetchone() is not None
 
-    def list_for_job(self, user_id: int, job_id: int) -> list[dict[str, Any]]:
+    def list_for_job(self, user_id: int, job_id: int) -> list[JobSightingRow]:
         """Every sighting of one job, newest first."""
         cur = self._execute(
             f"SELECT {_FIELDS} FROM job_sightings WHERE user_id = %s AND job_id = %s"
             " ORDER BY seen_at DESC, id DESC",
             (user_id, job_id),
         )
-        return [_row_to_dict(row) for row in cur.fetchall()]
+        return [JobSightingRow.from_db(row) for row in cur.fetchall()]
 
     def counts_by_job(self, user_id: int, job_ids: Collection[int]) -> dict[int, int]:
         """Sighting count per job, for the jobs in *job_ids* that have any."""

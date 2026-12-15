@@ -100,7 +100,7 @@ def test_repository_add_replace_delete_and_duplicates(pg_dsn: str) -> None:
         home = repo.add(user_id, contact_id, address="rita@home.example", email_type="home",
                         custom_label=None, created_at=_TS)
         assert home is not None
-        assert (home["contact_id"], home["address"], home["email_type"], home["custom_label"]) == (
+        assert (home.contact_id, home.address, home.email_type, home.custom_label) == (
             contact_id, "rita@home.example", "home", None,
         )
         with pytest.raises(DuplicateContactEmailError) as dup:
@@ -115,23 +115,23 @@ def test_repository_add_replace_delete_and_duplicates(pg_dsn: str) -> None:
         assert second.value.reason == "linkedin"
 
         # The savepoint kept the transaction usable after both clashes.
-        replaced = repo.replace(user_id, home["id"], address="rita@side.example",
+        replaced = repo.replace(user_id, home.id, address="rita@side.example",
                                 email_type="custom", custom_label="Side gig")
-        assert replaced is not None and (replaced["email_type"], replaced["custom_label"]) == ("custom", "Side gig")
+        assert replaced is not None and (replaced.email_type, replaced.custom_label) == ("custom", "Side gig")
         with pytest.raises(DuplicateContactEmailError):
-            repo.replace(user_id, home["id"], address="rita@li.example", email_type="other", custom_label=None)
+            repo.replace(user_id, home.id, address="rita@li.example", email_type="other", custom_label=None)
         conn.commit()
 
         # Another user can't add to, change or remove this contact's addresses.
         other = _new_user(conn, "emails-other@example.com")
         assert repo.add(other, contact_id, address="x@y.example", email_type="home",
                         custom_label=None, created_at=_TS) is None
-        assert repo.replace(other, home["id"], address="x@y.example", email_type="home", custom_label=None) is None
-        assert repo.delete(other, home["id"]) is False
+        assert repo.replace(other, home.id, address="x@y.example", email_type="home", custom_label=None) is None
+        assert repo.delete(other, home.id) is False
 
         set_current_user(conn.cursor(), user_id)
-        assert repo.delete(user_id, home["id"]) is True
-        assert repo.delete(user_id, home["id"]) is False
+        assert repo.delete(user_id, home.id) is True
+        assert repo.delete(user_id, home.id) is False
         conn.commit()
     finally:
         conn.close()

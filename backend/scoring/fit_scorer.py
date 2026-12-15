@@ -171,12 +171,12 @@ class ScorerUserContext:
     @classmethod
     def load(cls, user_id: int) -> ScorerUserContext:
         with get_repos(user_id) as repos:
-            application_profile = repos["application_profile"].get(user_id) or {}
+            application_profile = repos["application_profile"].get(user_id)
             return cls(
                 timezone=get_setting("candidate_timezone", user_id, repos).strip(),
                 candidate_profile=get_candidate_profile(user_id, repos),  # ai: claude-sonnet-5 | 2026-09-01
                 us_citizenship=UsCitizenship.parse(
-                    application_profile.get("us_citizenship_status")
+                    application_profile.us_citizenship_status if application_profile else None
                 ),
                 citizenship_bonus_points=max(
                     0,

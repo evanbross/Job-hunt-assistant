@@ -16,24 +16,27 @@ routes are what guard it. Emails are stored normalized (backend/security/account
 
 from __future__ import annotations
 
-from typing import Any
+from backend.rows.registration_invites import RegistrationInviteRow
 
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "email, invited_by, created_at"
+
 
 _COLUMNS = "email, invited_by, created_at"
 
 
 class PostgresRegistrationInviteRepository(_BaseRepo):
-    def list_all(self) -> list[dict[str, Any]]:
+    def list_all(self) -> list[RegistrationInviteRow]:
         cur = self._execute(f"SELECT {_COLUMNS} FROM registration_invites ORDER BY created_at, email")
-        return [_row_to_dict(row) for row in cur.fetchall()]
+        return [RegistrationInviteRow.from_db(row) for row in cur.fetchall()]
 
     def exists(self, email: str) -> bool:
         cur = self._execute("SELECT 1 FROM registration_invites WHERE email = %s", (email,))
         return cur.fetchone() is not None
 
-    def add(self, email: str, invited_by: int) -> dict[str, Any] | None:
+    def add(self, email: str, invited_by: int) -> RegistrationInviteRow | None:
         """The new invite, or None if *email* is already invited."""
         cur = self._execute(
             f"""
@@ -44,7 +47,7 @@ class PostgresRegistrationInviteRepository(_BaseRepo):
             (email, invited_by),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return RegistrationInviteRow.from_db(row) if row else None
 
     def remove(self, email: str) -> bool:
         """Revoke an invite (or consume it on a completed registration). True if one

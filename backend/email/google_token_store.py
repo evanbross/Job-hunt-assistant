@@ -106,4 +106,4 @@ class GoogleTokenStore:
         row = self._tokens.get(user_id)
         if row is None:
             return None
-        return json.loads(decrypt_secret(row["token_encrypted"]))
+        return json.loads(decrypt_secret(row.token_encrypted))

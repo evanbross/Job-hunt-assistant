@@ -29,8 +29,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.job_status_history import JobStatusHistoryRow, RecentStatusChangeRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column the row class declares.
+_COLUMNS = "id, job_id, from_status, to_status, changed_at, trigger, extra_data"
+
 
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method gained a leading user_id
@@ -57,7 +62,7 @@ class PostgresJobStatusHistoryRepository(_BaseRepo):
 
     def get_recent(
         self, user_id: int, limit: int = 30, trigger: str | None = None
-    ) -> list[dict[str, Any]]:
+    ) -> list[RecentStatusChangeRow]:
         where_clause = "AND h.trigger = %s" if trigger else ""
         params: tuple[Any, ...] = (
             (user_id, trigger, limit) if trigger else (user_id, limit)
@@ -75,15 +80,15 @@ class PostgresJobStatusHistoryRepository(_BaseRepo):
             """,
             params,
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [RecentStatusChangeRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, history_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, history_id: int) -> JobStatusHistoryRow | None:
         cur = self._execute(
-            "SELECT * FROM job_status_history WHERE id = %s AND user_id = %s",
+            f"SELECT {_COLUMNS} FROM job_status_history WHERE id = %s AND user_id = %s",
             (history_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return JobStatusHistoryRow.from_db(row) if row else None
 
     def delete(self, user_id: int, history_id: int) -> None:
         self._execute(

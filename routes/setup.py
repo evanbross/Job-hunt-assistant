@@ -84,7 +84,7 @@ def setup_status() -> Any:
         viewer = repos["user_accounts"].get(user_id)  # ai: claude-opus-5-5 | 2026-12-13
         can_configure_google = viewer is not None and viewer.role == "admin"
 
-    profile_char_count = len(str((profile_row or {}).get("content") or "").strip())
+    profile_char_count = len((profile_row.content if profile_row else "").strip())
     profile_done = profile_char_count > 0
 
     return jsonify(

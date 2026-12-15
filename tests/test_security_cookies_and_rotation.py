@@ -299,7 +299,9 @@ def test_rotate_all_reencrypts_every_kind_of_ciphertext_and_only_those(
         assert get_setting("email_lookback_days", ids["user_id"], repos) == "10"
         assert repos["resume"].get_latest_file(ids["user_id"])["file_encrypted"] is not None
         assert crypto.decrypt_bytes(repos["resume"].get_latest_file(ids["user_id"])["file_encrypted"]) == b"%PDF-resume"
-        assert crypto.decrypt_secret(repos["google_tokens"].get(ids["user_id"])["token_encrypted"])
+        google_token = repos["google_tokens"].get(ids["user_id"])
+        assert google_token is not None
+        assert crypto.decrypt_secret(google_token.token_encrypted)
     finally:
         repos["conn"].close()
 

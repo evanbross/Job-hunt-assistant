@@ -231,7 +231,7 @@ class CandidateProfileFileSync:
                 # Row-locked so a learned rule being appended at this moment
                 # either lands first (and is then seen and backed up below) or waits.
                 row = repos["candidate_profiles"].get_for_update(user_id)
-                stored = "" if row is None else str(row["content"])
+                stored = "" if row is None else str(row.content)
                 if row is not None and _sha256(stored) != settings.last_synced_hash:
                     try:
                         backup_path = str(_write_backup(Path(comparison.status.path), stored))
@@ -279,8 +279,8 @@ class CandidateProfileFileSync:
 
         with get_repos(user_id) as repos:
             row = repos["candidate_profiles"].get(user_id)
-        stored = "" if row is None else str(row["content"])
-        stored_updated_at = "" if row is None else str(row["updated_at"])
+        stored = "" if row is None else str(row.content)
+        stored_updated_at = "" if row is None else str(row.updated_at)
         file_sha256 = _sha256(content)
 
         if row is not None and stored == content:

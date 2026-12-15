@@ -145,7 +145,7 @@ class CoverLetterStyleLearner:
                     self._user_id,
                 )
                 return False
-            updated = insert_learned_rule(str(row["content"]), rule)
+            updated = insert_learned_rule(str(row.content), rule)
             if updated is None:
                 return False
             repos["candidate_profiles"].upsert(

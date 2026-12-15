@@ -98,7 +98,7 @@ def _store(user_id: int, content: str, updated_at: str = OLD_TIMESTAMP) -> None:
 def _stored(user_id: int) -> str | None:
     with get_repos(user_id) as repos:
         row = repos["candidate_profiles"].get(user_id)
-    return None if row is None else str(row["content"])
+    return None if row is None else str(row.content)
 
 
 def _backups(profile_path: Path) -> list[Path]:

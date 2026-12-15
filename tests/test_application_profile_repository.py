@@ -23,6 +23,7 @@ from backend.db.repositories.application_answers import (
     QuestionTakenError,
 )
 from backend.db.row_level_security import set_current_user
+from backend.rows.application_profile import ApplicationProfileRow
 from backend.scoring.us_citizenship import UsCitizenship
 from web.extension_listener import (
     learn_application_answers,
@@ -33,6 +34,14 @@ from web.extension_listener import (
 # ai: claude-sonnet-5 | 2026-08-20 — every repo call below now takes a
 # leading user_id (multi-tenancy migration); each test creates its own
 # account rather than relying on a fixed id.
+
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def _profile(repo: PostgresApplicationProfileRepository, user_id: int) -> ApplicationProfileRow:
+    row = repo.get(user_id)
+    assert row is not None
+    return row
 
 
 def _make_user_id(conn) -> int:
@@ -68,19 +77,19 @@ def test_profile_upsert_creates_then_updates_single_row(pg_dsn: str) -> None:
             },
         )
         conn.commit()
-        assert created["legal_name"] == "Evan Ross"
-        assert created["city"] == "Mebane, NC"
-        assert created["work_authorized"] is True
-        assert created["requires_visa_sponsorship"] is False
+        assert created.legal_name == "Evan Ross"
+        assert created.city == "Mebane, NC"
+        assert created.work_authorized is True
+        assert created.requires_visa_sponsorship is False
 
         updated = repo.upsert(user_id, {"city": "Durham, NC"})
         conn.commit()
-        assert updated["id"] == created["id"]
-        assert updated["city"] == "Durham, NC"
+        assert updated.id == created.id
+        assert updated.city == "Durham, NC"
         # Fields not touched by the second upsert are preserved, not cleared.
-        assert updated["legal_name"] == "Evan Ross"
+        assert updated.legal_name == "Evan Ross"
 
-        assert repo.get(user_id)["city"] == "Durham, NC"
+        assert _profile(repo, user_id).city == "Durham, NC"
     finally:
         conn.close()
 
@@ -96,8 +105,8 @@ def test_profile_upsert_stores_previous_employers_against_real_schema(pg_dsn: st
 
         created = repo.upsert(user_id, {"previous_employers": '["Acme", "Widget Co"]'})
         conn.commit()
-        assert created["previous_employers"] == '["Acme", "Widget Co"]'
-        assert repo.get(user_id)["previous_employers"] == '["Acme", "Widget Co"]'
+        assert created.previous_employers == '["Acme", "Widget Co"]'
+        assert _profile(repo, user_id).previous_employers == '["Acme", "Widget Co"]'
     finally:
         conn.close()
 
@@ -129,9 +138,9 @@ def test_profile_upsert_is_scoped_per_user(pg_dsn: str) -> None:
         conn.commit()
 
         set_current_user(conn.cursor(), user_a)
-        assert repo.get(user_a)["legal_name"] == "User A"
+        assert _profile(repo, user_a).legal_name == "User A"
         set_current_user(conn.cursor(), user_b)
-        assert repo.get(user_b)["legal_name"] == "User B"
+        assert _profile(repo, user_b).legal_name == "User B"
     finally:
         conn.close()
 
@@ -527,7 +536,7 @@ def test_profile_upsert_stores_each_us_citizenship_level(pg_dsn: str, level: UsC
         repo.upsert(user_id, {"us_citizenship_status": level.value})
         conn.commit()
 
-        assert repo.get(user_id)["us_citizenship_status"] == level.value
+        assert _profile(repo, user_id).us_citizenship_status == level.value
     finally:
         conn.close()
 
