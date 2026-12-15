@@ -490,7 +490,7 @@ class Repositories(TypedDict):
     contact_employment_history: Any
     contact_emails: Any
     outreach_batches: Any
-    outreach_templates: Any
+    outreach_templates: IOutreachTemplateRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     extension_tokens: Any
     registration_invites: Any
     google_tokens: Any

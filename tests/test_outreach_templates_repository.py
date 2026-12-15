@@ -46,18 +46,18 @@ def test_insert_list_update_delete(pg_dsn: str) -> None:
         recruiters = repo.insert(user_id, "Recruiters", "Hi {first_name}", _NOW)
         repo.insert(user_id, "close coworkers", "Hey {first_name}", _NOW)
         conn.commit()
-        assert [t["title"] for t in repo.list_for_user(user_id)] == ["close coworkers", "Recruiters"]
-        assert repo.get_by_id(user_id, recruiters["id"]) == recruiters
+        assert [t.title for t in repo.list_for_user(user_id)] == ["close coworkers", "Recruiters"]
+        assert repo.get_by_id(user_id, recruiters.id) == recruiters
 
-        updated = repo.update(user_id, recruiters["id"], "Good recruiters", "Hello", _LATER)
+        updated = repo.update(user_id, recruiters.id, "Good recruiters", "Hello", _LATER)
         assert updated is not None
-        assert (updated["title"], updated["body"]) == ("Good recruiters", "Hello")
-        assert (updated["created_at"], updated["updated_at"]) == (_NOW, _LATER)
+        assert (updated.title, updated.body) == ("Good recruiters", "Hello")
+        assert (updated.created_at, updated.updated_at) == (_NOW, _LATER)
 
-        assert repo.delete(user_id, recruiters["id"]) is True
-        assert repo.delete(user_id, recruiters["id"]) is False
-        assert repo.update(user_id, recruiters["id"], "x", "y", _LATER) is None
-        assert [t["title"] for t in repo.list_for_user(user_id)] == ["close coworkers"]
+        assert repo.delete(user_id, recruiters.id) is True
+        assert repo.delete(user_id, recruiters.id) is False
+        assert repo.update(user_id, recruiters.id, "x", "y", _LATER) is None
+        assert [t.title for t in repo.list_for_user(user_id)] == ["close coworkers"]
     finally:
         conn.close()
 
@@ -77,10 +77,10 @@ def test_duplicate_title_raises_and_keeps_the_transaction_usable(pg_dsn: str) ->
         with pytest.raises(DuplicateOutreachTemplateTitleError):
             repo.insert(user_id, "Recruiters", "c", _NOW)
         with pytest.raises(DuplicateOutreachTemplateTitleError):
-            repo.update(user_id, coworkers["id"], "Recruiters", "b", _LATER)
+            repo.update(user_id, coworkers.id, "Recruiters", "b", _LATER)
         conn.commit()
 
-        assert [(t["title"], t["body"]) for t in repo.list_for_user(user_id)] == [
+        assert [(t.title, t.body) for t in repo.list_for_user(user_id)] == [
             ("Coworkers", "b"),
             ("Recruiters", "a"),
         ]
@@ -102,15 +102,15 @@ def test_templates_are_scoped_to_their_owner(pg_dsn: str) -> None:
 
         set_current_user(conn.cursor(), other_id)
         assert repo.list_for_user(other_id) == []
-        assert repo.get_by_id(other_id, template["id"]) is None
-        assert repo.update(other_id, template["id"], "Mine now", "x", _LATER) is None
-        assert repo.delete(other_id, template["id"]) is False
+        assert repo.get_by_id(other_id, template.id) is None
+        assert repo.update(other_id, template.id, "Mine now", "x", _LATER) is None
+        assert repo.delete(other_id, template.id) is False
         # Same title is fine for a different account.
         repo.insert(other_id, "Recruiters", "Hello", _NOW)
         conn.commit()
 
         set_current_user(conn.cursor(), owner_id)
-        assert repo.get_by_id(owner_id, template["id"]) == template
+        assert repo.get_by_id(owner_id, template.id) == template
     finally:
         conn.close()
 
@@ -128,7 +128,7 @@ def test_migration_copies_the_legacy_single_template_setting(pg_dsn: str) -> Non
 
         set_current_user(conn.cursor(), user_id)
         templates = PostgresOutreachTemplateRepository(conn).list_for_user(user_id)
-        assert [(t["title"], t["body"]) for t in templates] == [("General", "Hi {first_name}!")]
+        assert [(t.title, t.body) for t in templates] == [("General", "Hi {first_name}!")]
         assert PostgresUserSettingsRepository(conn).get(user_id, "linkedin_outreach_template") is None
     finally:
         conn.close()

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from io import BytesIO
 from typing import Any
 
@@ -21,6 +22,7 @@ from backend.ai_provider import AIProviderError
 from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTitleError
 from backend.db.interfaces import ContactSyncResult
 from backend.rows.contacts import ContactRow, OutreachContact
+from backend.rows.outreach_templates import OutreachTemplateRow
 from routes.contacts import contacts_bp
 from tests.row_factories import contact_row, outreach_contact
 
@@ -198,38 +200,38 @@ class FakeSettingsRepo:
         self.values[key] = value
 
 
-# ai: claude-opus-5-5 | 2026-10-21
+# ai: claude-sonnet-5-5 | 2026-12-14
 class FakeOutreachTemplatesRepo:
-    def __init__(self, rows: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, rows: list[OutreachTemplateRow] | None = None) -> None:
         self.rows = rows or []
 
-    def list_for_user(self, user_id: int) -> list[dict[str, Any]]:
-        return sorted((dict(row) for row in self.rows), key=lambda row: row["title"].lower())
+    def list_for_user(self, user_id: int) -> list[OutreachTemplateRow]:
+        return sorted(self.rows, key=lambda row: row.title.lower())
 
-    def get_by_id(self, user_id: int, template_id: int) -> dict[str, Any] | None:
-        return next((dict(row) for row in self.rows if row["id"] == template_id), None)
+    def get_by_id(self, user_id: int, template_id: int) -> OutreachTemplateRow | None:
+        return next((row for row in self.rows if row.id == template_id), None)
 
-    def insert(self, user_id: int, title: str, body: str, now: str) -> dict[str, Any]:
-        if any(row["title"] == title for row in self.rows):
+    def insert(self, user_id: int, title: str, body: str, now: str) -> OutreachTemplateRow:
+        if any(row.title == title for row in self.rows):
             raise DuplicateOutreachTemplateTitleError(title)
-        row = {"id": len(self.rows) + 1, "title": title, "body": body, "created_at": now, "updated_at": now}
+        row = OutreachTemplateRow(id=len(self.rows) + 1, title=title, body=body, created_at=now, updated_at=now)
         self.rows.append(row)
-        return dict(row)
+        return row
 
     def update(
         self, user_id: int, template_id: int, title: str, body: str, now: str
-    ) -> dict[str, Any] | None:
-        if any(row["title"] == title and row["id"] != template_id for row in self.rows):
+    ) -> OutreachTemplateRow | None:
+        if any(row.title == title and row.id != template_id for row in self.rows):
             raise DuplicateOutreachTemplateTitleError(title)
-        for row in self.rows:
-            if row["id"] == template_id:
-                row.update(title=title, body=body, updated_at=now)
-                return dict(row)
+        for index, row in enumerate(self.rows):
+            if row.id == template_id:
+                self.rows[index] = replace(row, title=title, body=body, updated_at=now)
+                return self.rows[index]
         return None
 
     def delete(self, user_id: int, template_id: int) -> bool:
         before = len(self.rows)
-        self.rows = [row for row in self.rows if row["id"] != template_id]
+        self.rows = [row for row in self.rows if row.id != template_id]
         return len(self.rows) < before
 
 
@@ -1028,8 +1030,8 @@ def test_log_outreach_for_unknown_contact_does_not_clear_a_draft(
 
 
 # ai: claude-opus-5-5 | 2026-10-21
-def _template(template_id: int, title: str, body: str) -> dict[str, Any]:
-    return {"id": template_id, "title": title, "body": body, "created_at": "t", "updated_at": "t"}
+def _template(template_id: int, title: str, body: str) -> OutreachTemplateRow:  # ai: claude-sonnet-5-5 | 2026-12-14
+    return OutreachTemplateRow(id=template_id, title=title, body=body, created_at="t", updated_at="t")
 
 
 # ai: claude-opus-5-5 | 2026-10-21
@@ -1056,7 +1058,7 @@ def test_outreach_templates_create_list_update_delete(monkeypatch: pytest.Monkey
     assert (updated.get_json()["title"], updated.get_json()["body"]) == ("Good recruiters", "Hello")
 
     assert client.delete(template_url).status_code == 200
-    assert [t["title"] for t in templates.rows] == ["close coworkers"]
+    assert [t.title for t in templates.rows] == ["close coworkers"]
     assert client.delete(template_url).status_code == 404
     assert client.put(template_url, json={"title": "x", "body": "y"}).status_code == 404
 
@@ -1072,7 +1074,7 @@ def test_outreach_template_duplicate_title_returns_409(monkeypatch: pytest.Monke
     assert client.put(
         "/api/outreach-templates/2", json={"title": "Recruiters", "body": "b"}
     ).status_code == 409
-    assert [(t["title"], t["body"]) for t in templates.rows] == [("Recruiters", "a"), ("Coworkers", "b")]
+    assert [(t.title, t.body) for t in templates.rows] == [("Recruiters", "a"), ("Coworkers", "b")]
 
 
 # ai: claude-opus-5-5 | 2026-10-21
