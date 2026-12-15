@@ -688,7 +688,7 @@ def run_scan_task(self, user_id: int, rescan_all: bool = False) -> dict:
                 confidence = parsed.get("certainty_level", "low")
 
                 # Override confidence to high if feedback marks sender as relevant
-                if feedback and feedback["is_relevant"] == 1:
+                if feedback and feedback.is_relevant == 1:
                     confidence = "high"
 
                 # Whitelist match: this subject is explicitly flagged as a job listing

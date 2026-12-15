@@ -24,8 +24,12 @@ from backend.rows.career_sites import CareerSiteSourceRow
 from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.email_sources import EmailSourceRow
+from backend.rows.extension_tokens import ExtensionTokenRow
+from backend.rows.jd_health_check_targets import JdHealthCheckTargetRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.lead_suggestions import UnclassifiedSuggestion
+from backend.rows.penalty_rules import PenaltyRuleRow
+from backend.rows.relevance_feedback import RelevanceFeedbackRow
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import UserAccountRow
 from backend.scoring.duplicate_matching import candidate_from_job_row
@@ -281,3 +285,39 @@ def employment_history_row(**fields: Any) -> ContactEmploymentHistoryRow:
         "captured_at": "2026-01-01T00:00:00+00:00",
     }
     return ContactEmploymentHistoryRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def penalty_rule_row(**fields: Any) -> PenaltyRuleRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "rule_text": "on-site", "penalty_points": 5, "enabled": 1, "scope": "any",
+    }
+    return PenaltyRuleRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def relevance_feedback_row(**fields: Any) -> RelevanceFeedbackRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "sender_email": "jobs@example.com", "subject_pattern": "", "is_relevant": 1,
+        "source_name": "Example", "created_at": "2026-01-01T00:00:00+00:00",
+    }
+    return RelevanceFeedbackRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def jd_health_target_row(**fields: Any) -> JdHealthCheckTargetRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "platform": "greenhouse", "label": "Example", "url": "https://example.com/jobs",
+        "enabled": 1, "created_at": "2026-01-01T00:00:00+00:00",
+    }
+    return JdHealthCheckTargetRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def extension_token_row(**fields: Any) -> ExtensionTokenRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "user_id": 1, "token_prefix": "jha_abcd", "label": "Laptop",
+        "created_at": "2026-01-01T00:00:00+00:00", "last_used_at": None, "expires_at": None,
+        "revoked_at": None,
+    }
+    return ExtensionTokenRow(**{**defaults, **fields})

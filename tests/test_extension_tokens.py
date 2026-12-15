@@ -48,13 +48,13 @@ def test_issue_returns_plaintext_once_and_stores_only_a_hash(pg_dsn: str) -> Non
         conn.commit()
 
         assert issued.plaintext.startswith(TOKEN_PREFIX)
-        assert "token_hash" not in issued.record
-        assert issued.plaintext not in issued.record.values()
-        assert issued.record["token_prefix"] == issued.plaintext[: len(issued.record["token_prefix"])]
-        assert issued.record["label"] == "Brave on desktop"
+        assert "token_hash" not in issued.record.to_json()
+        assert issued.plaintext not in issued.record.to_json().values()
+        assert issued.record.token_prefix == issued.plaintext[: len(issued.record.token_prefix)]
+        assert issued.record.label == "Brave on desktop"
 
         cur = conn.cursor()
-        cur.execute("SELECT token_hash FROM extension_tokens WHERE id = %s", (issued.record["id"],))
+        cur.execute("SELECT token_hash FROM extension_tokens WHERE id = %s", (issued.record.id,))
         assert cur.fetchone()["token_hash"] == hash_token(issued.plaintext)
     finally:
         conn.close()
@@ -107,9 +107,9 @@ def test_revoked_token_no_longer_authenticates(pg_dsn: str) -> None:
         issued = service.issue(user_id, "laptop")
         assert service.authenticate(issued.plaintext) is not None
 
-        assert service.revoke(user_id, issued.record["id"]) is True
+        assert service.revoke(user_id, issued.record.id) is True
         assert service.authenticate(issued.plaintext) is None
-        assert service.revoke(user_id, issued.record["id"]) is False
+        assert service.revoke(user_id, issued.record.id) is False
     finally:
         conn.close()
 
@@ -124,7 +124,7 @@ def test_revoke_all_ends_every_token_of_that_user_only(pg_dsn: str) -> None:
         laptop = service.issue(owner, "laptop")
         desktop = service.issue(owner, "desktop")
         already_revoked = service.issue(owner, "old")
-        service.revoke(owner, already_revoked.record["id"])
+        service.revoke(owner, already_revoked.record.id)
         others = service.issue(other, "theirs")
 
         assert service.revoke_all(owner) == 2
@@ -159,10 +159,10 @@ def test_one_user_cannot_revoke_or_list_another_users_tokens(pg_dsn: str) -> Non
         service = ExtensionTokenService(PostgresExtensionTokenRepository(conn))
         issued = service.issue(owner_id, "mine")
 
-        assert service.revoke(other_id, issued.record["id"]) is False
+        assert service.revoke(other_id, issued.record.id) is False
         assert service.authenticate(issued.plaintext) is not None
         assert service.list_for_user(other_id) == []
-        assert [t["label"] for t in service.list_for_user(owner_id)] == ["mine"]
+        assert [t.label for t in service.list_for_user(owner_id)] == ["mine"]
     finally:
         conn.close()
 
@@ -175,16 +175,16 @@ def test_last_used_is_recorded_but_not_rewritten_on_every_request(pg_dsn: str) -
         issued = service.issue(user_id, "laptop")
         start = datetime.now(UTC)
 
-        assert service.list_for_user(user_id)[0]["last_used_at"] is None
+        assert service.list_for_user(user_id)[0].last_used_at is None
         service.authenticate(issued.plaintext, now=start)
-        first_seen = service.list_for_user(user_id)[0]["last_used_at"]
+        first_seen = service.list_for_user(user_id)[0].last_used_at
         assert first_seen is not None
 
         service.authenticate(issued.plaintext, now=start + timedelta(seconds=10))
-        assert service.list_for_user(user_id)[0]["last_used_at"] == first_seen
+        assert service.list_for_user(user_id)[0].last_used_at == first_seen
 
         service.authenticate(issued.plaintext, now=start + timedelta(minutes=5))
-        assert service.list_for_user(user_id)[0]["last_used_at"] != first_seen
+        assert service.list_for_user(user_id)[0].last_used_at != first_seen
     finally:
         conn.close()
 
@@ -269,4 +269,4 @@ def test_app_authenticator_resolves_a_real_token_and_rejects_others(
         used = ExtensionTokenService(PostgresExtensionTokenRepository(conn)).list_for_user(user_id)
     finally:
         conn.close()
-    assert used[0]["last_used_at"] is not None
+    assert used[0].last_used_at is not None

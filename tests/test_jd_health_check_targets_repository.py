@@ -53,16 +53,16 @@ def test_insert_get_update_delete_round_trip(pg_dsn: str) -> None:
         assert len(repo.get_all(user_id)) == seeded_count + 1
         fetched = repo.get_by_id(user_id, target_id)
         assert fetched is not None
-        assert fetched["label"] == "Test Co (Greenhouse board)"
-        assert fetched["enabled"] == 1
+        assert fetched.label == "Test Co (Greenhouse board)"
+        assert fetched.enabled == 1
 
         repo.update(user_id, target_id, {"enabled": 0, "label": "Renamed"})
         conn.commit()
         updated = repo.get_by_id(user_id, target_id)
         assert updated is not None
-        assert updated["enabled"] == 0
-        assert updated["label"] == "Renamed"
-        assert all(row["id"] != target_id for row in repo.get_enabled(user_id))
+        assert updated.enabled == 0
+        assert updated.label == "Renamed"
+        assert all(row.id != target_id for row in repo.get_enabled(user_id))
 
         repo.delete(user_id, target_id)
         conn.commit()
@@ -81,7 +81,7 @@ def test_get_enabled_excludes_disabled_targets(pg_dsn: str) -> None:
         disabled_id = repo.insert(user_id, _target_row(label="Disabled", enabled=0))
         conn.commit()
 
-        enabled_ids = {row["id"] for row in repo.get_enabled(user_id)}
+        enabled_ids = {row.id for row in repo.get_enabled(user_id)}
         assert enabled_id in enabled_ids
         assert disabled_id not in enabled_ids
     finally:

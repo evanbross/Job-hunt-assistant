@@ -554,7 +554,7 @@ def rescan_email(email_id: str) -> ResponseReturnValue:
                 continue
 
         confidence = parsed.get("certainty_level", "low")
-        if feedback and feedback["is_relevant"] == 1:
+        if feedback and feedback.is_relevant == 1:
             confidence = "high"
         if subject_rule == "whitelist":
             confidence = "high"

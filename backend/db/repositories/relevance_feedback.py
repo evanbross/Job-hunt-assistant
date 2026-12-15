@@ -30,12 +30,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from backend.rows.relevance_feedback import RelevanceFeedbackRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 
-def _feedback_subject_matches(feedback_row: dict[str, Any], subject: str) -> bool:
-    pattern = str(feedback_row.get("subject_pattern") or "").strip()
+def _feedback_subject_matches(feedback_row: RelevanceFeedbackRow, subject: str) -> bool:
+    pattern = (feedback_row.subject_pattern or "").strip()
     if not pattern:
         return True
     pattern_words = {
@@ -52,6 +53,10 @@ def _sender_domain(sender_email: str) -> str:
     return match.group(1).lower() if match else ""
 
 
+# Every column but user_id: the fields of the row class.
+_COLUMNS = "id, sender_email, subject_pattern, is_relevant, source_name, created_at"
+
+
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
 # user_id parameter (multi-tenancy migration).
 class PostgresRelevanceFeedbackRepository(_BaseRepo):
@@ -66,21 +71,21 @@ class PostgresRelevanceFeedbackRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[RelevanceFeedbackRow]:
         cur = self._execute(
-            "SELECT * FROM relevance_feedback WHERE user_id = %s ORDER BY created_at DESC",
+            f"SELECT {_COLUMNS} FROM relevance_feedback WHERE user_id = %s ORDER BY created_at DESC",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [RelevanceFeedbackRow.from_db(r) for r in cur.fetchall()]
 
-    def find_match(self, user_id: int, sender_email: str, subject: str) -> dict[str, Any] | None:
+    def find_match(self, user_id: int, sender_email: str, subject: str) -> RelevanceFeedbackRow | None:
         cur = self._execute(
-            "SELECT * FROM relevance_feedback WHERE user_id = %s AND sender_email = %s"
+            f"SELECT {_COLUMNS} FROM relevance_feedback WHERE user_id = %s AND sender_email = %s"
             " ORDER BY created_at DESC",
             (user_id, sender_email),
         )
         for row in cur.fetchall():
-            feedback_row = _row_to_dict(row)
+            feedback_row = RelevanceFeedbackRow.from_db(row)
             if _feedback_subject_matches(feedback_row, subject):
                 return feedback_row
 
@@ -89,11 +94,11 @@ class PostgresRelevanceFeedbackRepository(_BaseRepo):
             return None
 
         cur = self._execute(
-            "SELECT * FROM relevance_feedback WHERE user_id = %s AND sender_email LIKE %s",
+            f"SELECT {_COLUMNS} FROM relevance_feedback WHERE user_id = %s AND sender_email LIKE %s",
             (user_id, f"%@{domain}"),
         )
         for row in cur.fetchall():
-            feedback_row = _row_to_dict(row)
+            feedback_row = RelevanceFeedbackRow.from_db(row)
             if _feedback_subject_matches(feedback_row, subject):
                 return feedback_row
 

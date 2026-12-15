@@ -1080,12 +1080,12 @@ def run_jd_health_check_task(
     failure_details: list[dict[str, str]] = []
 
     for i, target in enumerate(targets):
-        url = str(target["url"])
-        label = str(target["label"])
+        url = target.url
+        label = target.label
         result_row: dict[str, Any] = {
             "run_at": run_at,
-            "target_id": target["id"],
-            "platform": target["platform"],
+            "target_id": target.id,
+            "platform": target.platform,
             "url": url,
             "label": label,
             "triggered_by": triggered_by,

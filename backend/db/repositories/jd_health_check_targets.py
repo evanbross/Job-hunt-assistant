@@ -29,8 +29,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.jd_health_check_targets import JdHealthCheckTargetRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column but user_id: the fields of the row class.
+_COLUMNS = "id, platform, label, url, enabled, created_at"
 
 
 # ai: claude-sonnet-5 | 2026-08-21 — every method below gained a leading
@@ -47,29 +51,29 @@ class PostgresJdHealthCheckTargetRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[JdHealthCheckTargetRow]:
         cur = self._execute(
-            "SELECT * FROM jd_health_check_targets WHERE user_id = %s"
+            f"SELECT {_COLUMNS} FROM jd_health_check_targets WHERE user_id = %s"
             " ORDER BY platform, label",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JdHealthCheckTargetRow.from_db(r) for r in cur.fetchall()]
 
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[JdHealthCheckTargetRow]:
         cur = self._execute(
-            "SELECT * FROM jd_health_check_targets"
+            f"SELECT {_COLUMNS} FROM jd_health_check_targets"
             " WHERE user_id = %s AND enabled = 1 ORDER BY platform, label",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [JdHealthCheckTargetRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, target_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, target_id: int) -> JdHealthCheckTargetRow | None:
         cur = self._execute(
-            "SELECT * FROM jd_health_check_targets WHERE id = %s AND user_id = %s",
+            f"SELECT {_COLUMNS} FROM jd_health_check_targets WHERE id = %s AND user_id = %s",
             (target_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return JdHealthCheckTargetRow.from_db(row) if row else None
 
     def insert(self, user_id: int, target: dict[str, Any]) -> int:
         unknown = set(target.keys()) - self._ALLOWED_COLUMNS

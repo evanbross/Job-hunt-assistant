@@ -17,12 +17,15 @@ no-session ordering coverage, which is untouched by this file."""
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from flask import Flask
 
+from backend.rows.penalty_rules import PenaltyRuleRow
 from routes.settings import settings_bp
+from tests.row_factories import penalty_rule_row
 
 _TEST_USER_ID = 1
 
@@ -34,21 +37,22 @@ class FakeConnection:
 
 class FakePenaltiesRepo:
     def __init__(self) -> None:
-        self.rows: dict[int, dict[str, Any]] = {1: {"id": 1, "rule_text": "old", "penalty_points": 5}}
+        self.rows: dict[int, PenaltyRuleRow] = {
+            1: penalty_rule_row(id=1, rule_text="old", penalty_points=5)
+        }
         self._next_id = 2
 
     def insert(self, user_id: int, fields: dict[str, Any]) -> int:
         row_id = self._next_id
         self._next_id += 1
-        self.rows[row_id] = {"id": row_id, **fields}
+        self.rows[row_id] = penalty_rule_row(id=row_id, **fields)
         return row_id
 
-    def get_by_id(self, user_id: int, rule_id: int) -> dict[str, Any] | None:
-        row = self.rows.get(rule_id)
-        return dict(row) if row else None
+    def get_by_id(self, user_id: int, rule_id: int) -> PenaltyRuleRow | None:
+        return self.rows.get(rule_id)
 
     def update(self, user_id: int, rule_id: int, fields: dict[str, Any]) -> None:
-        self.rows[rule_id].update(fields)
+        self.rows[rule_id] = replace(self.rows[rule_id], **fields)
 
 
 class FakeEmailSubjectRulesRepo:

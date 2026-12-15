@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from backend.extension_auth.token_service import MAX_LABEL_LENGTH, ExtensionTokenService
 from backend.public_urls import extension_listener_url
+from backend.rows.extension_tokens import ExtensionTokenRow
 from backend.security.audit_log import (
     EXTENSION_TOKEN_CREATED,
     EXTENSION_TOKEN_REVOKED,
@@ -50,8 +51,8 @@ class ExtensionTokenCreate(BaseModel):
     expires_in_days: int | None = Field(default=None, ge=1, le=_MAX_EXPIRY_DAYS, strict=True)
 
 
-def _is_active(token: dict) -> bool:
-    return token["revoked_at"] is None
+def _is_active(token: ExtensionTokenRow) -> bool:
+    return token.revoked_at is None
 
 
 # ai: claude-sonnet-5 | 2026-09-26
@@ -61,7 +62,7 @@ def list_extension_tokens() -> ResponseReturnValue:
         tokens = ExtensionTokenService(repos["extension_tokens"]).list_for_user(current_user_id())
     # ai: claude-opus-5-5 | 2026-11-07 -- what to enter as the extension's Listener URL
     # on a hosted server (None on the desktop: see backend/public_urls.py)
-    return jsonify({"tokens": tokens, "listener_url": extension_listener_url()})
+    return jsonify({"tokens": [token.to_json() for token in tokens], "listener_url": extension_listener_url()})
 
 
 # ai: claude-sonnet-5 | 2026-09-26
@@ -92,8 +93,8 @@ def create_extension_token() -> ResponseReturnValue:
         record_event(repos, user_id, EXTENSION_TOKEN_CREATED, {"label": body.label})
         repos["conn"].commit()
 
-    logger.info("Extension token %s issued for user %s", issued.record["id"], user_id)
-    response = jsonify({"token": issued.plaintext, "record": issued.record})
+    logger.info("Extension token %s issued for user %s", issued.record.id, user_id)
+    response = jsonify({"token": issued.plaintext, "record": issued.record.to_json()})
     response.status_code = 201
     # The plaintext appears only in this response; keep it out of every cache.
     response.headers["Cache-Control"] = "no-store"

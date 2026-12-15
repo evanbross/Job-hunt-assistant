@@ -29,8 +29,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.penalty_rules import PenaltyRuleRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
+
+# Every column but user_id: the fields of the row class.
+_COLUMNS = "id, rule_text, penalty_points, enabled, scope"
 
 
 # ai: claude-sonnet-5 | 2026-08-20 — every method below gained a leading
@@ -46,25 +50,25 @@ class PostgresPenaltyRuleRepository(_BaseRepo):
         }
     )
 
-    def get_all(self, user_id: int) -> list[dict[str, Any]]:
+    def get_all(self, user_id: int) -> list[PenaltyRuleRow]:
         cur = self._execute(
-            "SELECT * FROM penalty_rules WHERE user_id = %s ORDER BY rule_text", (user_id,)
+            f"SELECT {_COLUMNS} FROM penalty_rules WHERE user_id = %s ORDER BY rule_text", (user_id,)
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [PenaltyRuleRow.from_db(r) for r in cur.fetchall()]
 
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[PenaltyRuleRow]:
         cur = self._execute(
-            "SELECT * FROM penalty_rules WHERE user_id = %s AND enabled = 1 ORDER BY rule_text",
+            f"SELECT {_COLUMNS} FROM penalty_rules WHERE user_id = %s AND enabled = 1 ORDER BY rule_text",
             (user_id,),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [PenaltyRuleRow.from_db(r) for r in cur.fetchall()]
 
-    def get_by_id(self, user_id: int, rule_id: int) -> dict[str, Any] | None:
+    def get_by_id(self, user_id: int, rule_id: int) -> PenaltyRuleRow | None:
         cur = self._execute(
-            "SELECT * FROM penalty_rules WHERE id = %s AND user_id = %s", (rule_id, user_id)
+            f"SELECT {_COLUMNS} FROM penalty_rules WHERE id = %s AND user_id = %s", (rule_id, user_id)
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return PenaltyRuleRow.from_db(row) if row else None
 
     def insert(self, user_id: int, rule: dict[str, Any]) -> int:
         unknown = set(rule.keys()) - self._ALLOWED_COLUMNS

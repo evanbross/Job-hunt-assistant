@@ -42,6 +42,7 @@ from flask import Flask
 
 from backend.db import DuplicateJobUrlError
 from backend.rows.jobs import JobRow
+from backend.rows.penalty_rules import PenaltyRuleRow
 from routes.jobs import jobs_bp
 from tests.row_factories import job_row
 
@@ -98,7 +99,7 @@ class FakeResumeRepo:
 
 # ai: claude-opus-5-5 | 2026-11-19
 class FakePenaltyRepo:
-    def get_enabled(self, user_id: int) -> list[dict[str, Any]]:
+    def get_enabled(self, user_id: int) -> list[PenaltyRuleRow]:
         return []
 
 

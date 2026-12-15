@@ -44,6 +44,7 @@ import config
 from backend.ai_provider import AIMessage, AIProviderClient
 from backend.resume.resume_prompt import resume_prompt_text
 from backend.rows.jobs import FitFeedbackRow
+from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from backend.scoring.us_citizenship import (
     REQUIREMENT_LABELS,
@@ -79,7 +80,7 @@ class ScoringInputs:
     """
 
     resume_text: str
-    penalty_rules: list[dict[str, Any]]
+    penalty_rules: list[PenaltyRuleRow]
     fit_feedback: list[FitFeedbackRow]  # ai: claude-sonnet-5-5 | 2026-12-13
 
     @classmethod
@@ -205,7 +206,7 @@ class FitScorer:
         company: str,
         email_body: str,
         resume_text: str,
-        penalty_rules: list[dict],
+        penalty_rules: list[PenaltyRuleRow],
         fit_feedback: list[FitFeedbackRow] | None = None,  # ai: claude-sonnet-5-5 | 2026-12-13
     ) -> ScoreResult:
         """
@@ -271,8 +272,8 @@ class FitScorer:
 
         full_body = email_body.lower()
         for rule in penalty_rules:
-            rule_text = str(rule.get("rule_text", "")).strip().lower()
-            scope = str(rule.get("scope") or "any").strip().lower()
+            rule_text = (rule.rule_text or "").strip().lower()
+            scope = (rule.scope or "any").strip().lower()
             haystack = scope_text.get(scope, scope_text["any"])
             if (
                 self._penalty_rule_matches(rule_text, haystack)
@@ -281,7 +282,7 @@ class FitScorer:
                     rule_text, job_title
                 )
             ):
-                pts = int(rule.get("penalty_points", 0))
+                pts = rule.penalty_points or 0
                 total_penalty += pts
                 penalties_applied.append(f"-{pts} for '{rule_text}'")
 
@@ -349,7 +350,7 @@ class FitScorer:
         self,
         context: ScorerUserContext,
         resume_text: str,
-        penalty_rules: list[dict],
+        penalty_rules: list[PenaltyRuleRow],
         fit_feedback: list[FitFeedbackRow],  # ai: claude-sonnet-5-5 | 2026-12-13
     ) -> str:
         tz = context.timezone  # ai: claude-opus-5-5 | 2026-11-20
@@ -367,7 +368,7 @@ class FitScorer:
 
         penalty_list = (
             "\n".join(
-                f"  - '{r['rule_text']}' → -{r['penalty_points']} pts"
+                f"  - '{r.rule_text}' → -{r.penalty_points} pts"
                 for r in penalty_rules
             )
             or "  (none configured)"

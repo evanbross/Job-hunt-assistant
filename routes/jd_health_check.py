@@ -100,7 +100,7 @@ def _submit_jd_health_check_run(user_id: int, triggered_by: str) -> str | None:
 def get_jd_health_check_targets() -> ResponseReturnValue:
     with get_repos() as repos:
         rows = repos["jd_health_targets"].get_all(current_user_id())
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 # ai: claude-sonnet-5 | 2026-09-29
@@ -222,7 +222,9 @@ def create_jd_health_check_target() -> ResponseReturnValue:
         )
         row = repos["jd_health_targets"].get_by_id(user_id, target_id)
         repos["conn"].commit()
-    return jsonify(row), 201
+    if row is None:
+        return jsonify({"error": "Target not found"}), 404
+    return jsonify(row.to_json()), 201
 
 
 @jd_health_check_bp.route("/jd-health-check/targets/<int:target_id>", methods=["PUT"])
@@ -244,7 +246,9 @@ def update_jd_health_check_target(target_id: int) -> ResponseReturnValue:
         repos["jd_health_targets"].update(user_id, target_id, fields)
         row = repos["jd_health_targets"].get_by_id(user_id, target_id)
         repos["conn"].commit()
-    return jsonify(row)
+    if row is None:
+        return jsonify({"error": "Target not found"}), 404
+    return jsonify(row.to_json())
 
 
 @jd_health_check_bp.route("/jd-health-check/targets/<int:target_id>", methods=["DELETE"])

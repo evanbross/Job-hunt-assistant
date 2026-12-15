@@ -455,8 +455,8 @@ class Repositories(TypedDict):
     conn: Any  # the pooled psycopg2 connection (get_connection)
     jobs: IJobRepository
     sources: IEmailSourceRepository  # ai: claude-sonnet-5-5 | 2026-12-13
-    penalties: Any
-    feedback: Any
+    penalties: IPenaltyRuleRepository  # ai: claude-sonnet-5-5 | 2026-12-15
+    feedback: IRelevanceFeedbackRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     scanned_emails: Any
     resume: Any
     user_accounts: IUserAccountRepository  # ai: claude-opus-5-5 | 2026-12-13
@@ -491,12 +491,12 @@ class Repositories(TypedDict):
     contact_emails: Any
     outreach_batches: Any
     outreach_templates: IOutreachTemplateRepository  # ai: claude-sonnet-5-5 | 2026-12-14
-    extension_tokens: Any
+    extension_tokens: IExtensionTokenRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     registration_invites: Any
     google_tokens: Any
     candidate_profiles: Any
     cover_letter_phrases: Any
-    jd_health_targets: Any
+    jd_health_targets: IJdHealthCheckTargetRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     jd_health_results: Any
 
 
