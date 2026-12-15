@@ -23,9 +23,15 @@ from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTit
 from backend.db.interfaces import ContactSyncResult
 from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
+from backend.rows.outreach_batches import OutreachBatchRow
 from backend.rows.outreach_templates import OutreachTemplateRow
 from routes.contacts import contacts_bp
-from tests.row_factories import contact_row, employment_history_row, outreach_contact
+from tests.row_factories import (
+    contact_row,
+    employment_history_row,
+    outreach_batch_row,
+    outreach_contact,
+)
 
 # ai: claude-sonnet-5 | 2026-07-25
 
@@ -241,11 +247,11 @@ class FakeOutreachTemplatesRepo:
 
 # ai: claude-sonnet-5 | 2026-12-01
 class FakeOutreachBatchesRepo:
-    def __init__(self, active: dict[str, Any] | None = None) -> None:
+    def __init__(self, active: OutreachBatchRow | None = None) -> None:
         self.active = active
 
-    def get_active(self, user_id: int) -> dict[str, Any] | None:
-        return dict(self.active) if self.active is not None else None
+    def get_active(self, user_id: int) -> OutreachBatchRow | None:
+        return self.active
 
     def start(
         self,
@@ -256,29 +262,26 @@ class FakeOutreachBatchesRepo:
         remaining_contact_ids: list[int],
         total_count: int,
         now: str,
-    ) -> dict[str, Any]:
+    ) -> OutreachBatchRow:
         if self.active is not None:
             raise DuplicateOutreachBatchError(f"User {user_id} already has an active outreach batch")
-        self.active = {
-            "id": 1,
-            "user_id": user_id,
-            "template_id": template_id,
-            "use_ai": use_ai,
-            "current_contact_id": current_contact_id,
-            "remaining_contact_ids": remaining_contact_ids,
-            "total_count": total_count,
-            "completed_count": 0,
-            "started_at": now,
-            "updated_at": now,
-        }
-        return dict(self.active)
+        self.active = outreach_batch_row(
+            user_id=user_id,
+            template_id=template_id,
+            use_ai=use_ai,
+            current_contact_id=current_contact_id,
+            remaining_contact_ids=remaining_contact_ids,
+            total_count=total_count,
+            started_at=now,
+            updated_at=now,
+        )
+        return self.active
 
     def truncate_remaining_or_delete(self, user_id: int, now: str) -> bool:
         if self.active is None:
             return False
-        if self.active.get("current_contact_id") is not None:
-            self.active["remaining_contact_ids"] = []
-            self.active["updated_at"] = now
+        if self.active.current_contact_id is not None:
+            self.active = replace(self.active, remaining_contact_ids=[], updated_at=now)
             return True
         self.active = None
         return True
@@ -1204,7 +1207,9 @@ def test_stage_outreach_draft(monkeypatch: pytest.MonkeyPatch) -> None:
 # ai: claude-sonnet-5 | 2026-12-01
 def test_stage_outreach_draft_refuses_while_a_batch_is_active(monkeypatch: pytest.MonkeyPatch) -> None:
     contacts = FakeContactsRepo([{"id": 1}])
-    batches = FakeOutreachBatchesRepo({"current_contact_id": 1, "remaining_contact_ids": []})
+    batches = FakeOutreachBatchesRepo(
+        outreach_batch_row(current_contact_id=1, remaining_contact_ids=[])
+    )
     client = _contacts_client(monkeypatch, contacts, outreach_batches=batches)
 
     response = client.post("/api/contacts/1/outreach-draft/stage", json={"draft": "Hi"})
@@ -1240,7 +1245,9 @@ def test_start_outreach_batch_unknown_first_contact_returns_404(monkeypatch: pyt
 # ai: claude-sonnet-5 | 2026-12-01
 def test_start_outreach_batch_conflicts_when_one_is_already_active(monkeypatch: pytest.MonkeyPatch) -> None:
     contacts = FakeContactsRepo([{"id": 1}])
-    batches = FakeOutreachBatchesRepo({"current_contact_id": 9, "remaining_contact_ids": []})
+    batches = FakeOutreachBatchesRepo(
+        outreach_batch_row(current_contact_id=9, remaining_contact_ids=[])
+    )
     client = _contacts_client(monkeypatch, contacts, outreach_batches=batches)
 
     response = client.post(
@@ -1263,13 +1270,15 @@ def test_start_outreach_batch_rejects_an_empty_contact_list(monkeypatch: pytest.
 
 # ai: claude-sonnet-5 | 2026-12-01
 def test_stop_outreach_batch(monkeypatch: pytest.MonkeyPatch) -> None:
-    batches = FakeOutreachBatchesRepo({"current_contact_id": 1, "remaining_contact_ids": [2]})
+    batches = FakeOutreachBatchesRepo(
+        outreach_batch_row(current_contact_id=1, remaining_contact_ids=[2])
+    )
     client = _contacts_client(monkeypatch, outreach_batches=batches)
 
     response = client.post("/api/contacts/outreach-batch/stop")
     assert response.status_code == 200
     assert response.get_json() == {"stopped": True}
-    assert batches.active["remaining_contact_ids"] == []
+    assert batches.active.remaining_contact_ids == []
 
     # Nothing left to stop the second time.
     assert client.post("/api/contacts/outreach-batch/stop").get_json() == {"stopped": True}
@@ -1290,7 +1299,7 @@ def test_get_outreach_batch_status(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.get("/api/contacts/outreach-batch").get_json() == {"active": None}
 
     batches = FakeOutreachBatchesRepo(
-        {"total_count": 3, "completed_count": 1, "current_contact_id": 5, "other_field": "ignored"}
+        outreach_batch_row(total_count=3, completed_count=1, current_contact_id=5)
     )
     client = _contacts_client(monkeypatch, outreach_batches=batches)
     response = client.get("/api/contacts/outreach-batch")

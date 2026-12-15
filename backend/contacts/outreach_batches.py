@@ -153,18 +153,18 @@ def outreach_batch_outcome(
             repos["contacts"].clear_outreach_draft(user_id, finished_contact_id)
     else:
         batch = repos["outreach_batches"].get_active(user_id)
-        if batch is None or batch["obt_claimed_contact_id"] != finished_contact_id:
+        if batch is None or batch.obt_claimed_contact_id != finished_contact_id:
             return NextBatchStep(accepted=False, done=False)
 
-    template = repos["outreach_templates"].get_by_id(user_id, batch["template_id"])
-    remaining = list(batch["remaining_contact_ids"])
+    template = repos["outreach_templates"].get_by_id(user_id, batch.template_id)
+    remaining = list(batch.remaining_contact_ids)
     while remaining:
         next_id = remaining.pop(0)
         contact = repos["contacts"].get_by_id(user_id, next_id)
         if contact is None or template is None:
             continue  # the contact (or the batch's template) was deleted mid-run -- skip it
         candidate_profile = ""
-        if batch["use_ai"]:
+        if batch.use_ai:
             try:
                 candidate_profile = get_candidate_profile(user_id, repos)
             except CandidateProfileMissingError:
@@ -174,10 +174,10 @@ def outreach_batch_outcome(
             done=False,
             next_contact=contact,
             template_draft=render_outreach_template(template.body, contact),  # ai: claude-sonnet-5-5 | 2026-12-14
-            use_ai=batch["use_ai"],
+            use_ai=batch.use_ai,
             candidate_profile=candidate_profile,
             remaining_contact_ids=remaining,
-            batch_id=batch["id"],
+            batch_id=batch.id,
         )
 
     repos["outreach_batches"].delete(user_id)
@@ -212,9 +212,9 @@ def stage_next_in_batch(
         batch = batches.get_active(user_id)
         still_claimed = (
             batch is not None
-            and batch["id"] == step.batch_id
-            and batch["obt_claimed_contact_id"] == finished_contact_id
-            and batch["current_contact_id"] is None
+            and batch.id == step.batch_id
+            and batch.obt_claimed_contact_id == finished_contact_id
+            and batch.current_contact_id is None
         )
         return None if still_claimed else AdvanceOutcome(accepted=False, done=False)
     repos["contacts"].stage_outreach_draft(user_id, next_contact_id, draft, now_iso)

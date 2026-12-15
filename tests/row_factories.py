@@ -28,6 +28,7 @@ from backend.rows.extension_tokens import ExtensionTokenRow
 from backend.rows.jd_health_check_targets import JdHealthCheckTargetRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
 from backend.rows.lead_suggestions import UnclassifiedSuggestion
+from backend.rows.outreach_batches import OutreachBatchRow
 from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.rows.relevance_feedback import RelevanceFeedbackRow
 from backend.rows.stages import StageRow
@@ -321,3 +322,14 @@ def extension_token_row(**fields: Any) -> ExtensionTokenRow:
         "revoked_at": None,
     }
     return ExtensionTokenRow(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def outreach_batch_row(**fields: Any) -> OutreachBatchRow:
+    defaults: dict[str, Any] = {
+        "id": 1, "user_id": 1, "template_id": 1, "use_ai": False, "current_contact_id": 1,
+        "remaining_contact_ids": [], "obt_claimed_contact_id": None, "total_count": 1,
+        "completed_count": 0, "started_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+    }
+    return OutreachBatchRow(**{**defaults, **fields})

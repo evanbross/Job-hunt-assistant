@@ -73,6 +73,7 @@ from backend.rows.lead_suggestions import (
 from backend.rows.outreach_templates import OutreachTemplateRow
 from backend.rows.penalty_rules import PenaltyRuleRow
 from backend.rows.relevance_feedback import RelevanceFeedbackRow
+from backend.rows.outreach_batches import OutreachBatchRow
 from backend.rows.stages import StageRow
 from backend.rows.user_accounts import AdminAccountSummary, UserAccountRow
 
@@ -761,10 +762,10 @@ class IOutreachBatchRepository(Protocol):
         remaining_contact_ids: list[int],
         total_count: int,
         now: str,
-    ) -> dict[str, Any]: ...
-    def get_active(self, user_id: int) -> dict[str, Any] | None: ...
+    ) -> OutreachBatchRow: ...
+    def get_active(self, user_id: int) -> OutreachBatchRow | None: ...
     # ai: claude-opus-5-5 | 2026-12-10
-    def claim_outcome(self, user_id: int, finished_contact_id: int, now: str) -> dict[str, Any] | None: ...
+    def claim_outcome(self, user_id: int, finished_contact_id: int, now: str) -> OutreachBatchRow | None: ...
     def finish_advance(
         self,
         user_id: int,

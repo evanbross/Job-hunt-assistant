@@ -124,7 +124,7 @@ def test_outcome_sent_logs_outreach_and_stages_the_next_contact(pg_dsn: str) -> 
         assert bob.outreach_draft == "Hi Bob"
 
         active = repos["outreach_batches"].get_active(user_id)
-        assert (active["current_contact_id"], active["completed_count"]) == (ids["Bob Roe"], 1)
+        assert (active.current_contact_id, active.completed_count) == (ids["Bob Roe"], 1)
     finally:
         conn.close()
 
@@ -158,7 +158,7 @@ def test_a_stale_or_duplicate_report_is_a_no_op(pg_dsn: str) -> None:
         assert step.accepted is False
         assert repos["interactions"].list_for_contact(user_id, ids["Bob Roe"]) == []
         # The batch is untouched -- still waiting on Jane.
-        assert repos["outreach_batches"].get_active(user_id)["current_contact_id"] == ids["Jane Doe"]
+        assert repos["outreach_batches"].get_active(user_id).current_contact_id == ids["Jane Doe"]
     finally:
         conn.close()
 
@@ -290,7 +290,7 @@ def test_a_duplicate_report_mid_step_logs_one_message_and_one_next_step(pg_dsn: 
         assert (won.accepted, lost.accepted) == (True, False)
         assert repos["contacts"].get_by_id(user_id, ids["Bob Roe"]).outreach_draft == "Second draft"
         active = repos["outreach_batches"].get_active(user_id)
-        assert (active["current_contact_id"], active["completed_count"]) == (ids["Bob Roe"], 1)
+        assert (active.current_contact_id, active.completed_count) == (ids["Bob Roe"], 1)
         # Once the step is finished, a third delivery is just stale.
         assert outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW).accepted is False
         assert _sent_count(repos, user_id, ids["Jane Doe"]) == 1

@@ -489,7 +489,7 @@ class Repositories(TypedDict):
     job_sightings: Any
     contact_employment_history: IContactEmploymentHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contact_emails: Any
-    outreach_batches: Any
+    outreach_batches: IOutreachBatchRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     outreach_templates: IOutreachTemplateRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     extension_tokens: IExtensionTokenRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     registration_invites: Any

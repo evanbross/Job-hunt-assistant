@@ -14,12 +14,11 @@ while one is active is a conflict, not a second row."""
 
 from __future__ import annotations
 
-from typing import Any
-
 from psycopg2.extras import Json
 
+from backend.rows.outreach_batches import OutreachBatchRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 # ai: claude-opus-5-5 | 2026-12-10
 _COLUMNS = (
@@ -44,7 +43,7 @@ class PostgresOutreachBatchRepository(_BaseRepo):
         remaining_contact_ids: list[int],
         total_count: int,
         now: str,
-    ) -> dict[str, Any]:
+    ) -> OutreachBatchRow:
         cur = self._execute(
             f"""
             INSERT INTO outreach_batches
@@ -62,15 +61,15 @@ class PostgresOutreachBatchRepository(_BaseRepo):
         row = cur.fetchone()
         if row is None:
             raise DuplicateOutreachBatchError(f"User {user_id} already has an active outreach batch")
-        return _row_to_dict(row)
+        return OutreachBatchRow.from_db(row)
 
-    def get_active(self, user_id: int) -> dict[str, Any] | None:
+    def get_active(self, user_id: int) -> OutreachBatchRow | None:
         cur = self._execute(f"SELECT {_COLUMNS} FROM outreach_batches WHERE user_id = %s", (user_id,))
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return OutreachBatchRow.from_db(row) if row else None
 
     # ai: claude-opus-5-5 | 2026-12-10
-    def claim_outcome(self, user_id: int, finished_contact_id: int, now: str) -> dict[str, Any] | None:
+    def claim_outcome(self, user_id: int, finished_contact_id: int, now: str) -> OutreachBatchRow | None:
         """Claims the outcome report for finished_contact_id, the step the batch
         is waiting on, and returns the batch as it now stands. The single
         conditional UPDATE is the claim: of two reports for the same step (a
@@ -90,7 +89,7 @@ class PostgresOutreachBatchRepository(_BaseRepo):
             (now, user_id, finished_contact_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return OutreachBatchRow.from_db(row) if row else None
 
     # ai: claude-opus-5-5 | 2026-12-10
     def finish_advance(

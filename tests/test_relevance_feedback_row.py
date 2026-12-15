@@ -55,6 +55,7 @@ def test_repository_returns_rows(pg_dsn: str) -> None:
         rows = feedback.get_all(user_id)
         assert [type(row) for row in rows] == [RelevanceFeedbackRow]
         match = feedback.find_match(user_id, "jobs@example.com", "Staff engineer opening")
+        assert match is not None
         assert match == rows[0]
         domain_match = feedback.find_match(user_id, "other@example.com", "Staff engineer opening")
         assert domain_match == rows[0]

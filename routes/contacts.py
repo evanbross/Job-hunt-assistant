@@ -1022,9 +1022,9 @@ def get_outreach_batch() -> ResponseReturnValue:
         None
         if batch is None
         else {
-            "total_count": batch["total_count"],
-            "completed_count": batch["completed_count"],
-            "current_contact_id": batch["current_contact_id"],
+            "total_count": batch.total_count,
+            "completed_count": batch.completed_count,
+            "current_contact_id": batch.current_contact_id,
         }
     )
     return jsonify({"active": active})
