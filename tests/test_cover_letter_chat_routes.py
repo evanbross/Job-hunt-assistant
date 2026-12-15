@@ -22,10 +22,11 @@ from flask import Flask
 
 import routes.cover_letter as cover_letter_module
 from backend.resume.resume_prompt import MAX_RESUME_PROMPT_CHARS, resume_prompt_text
+from backend.rows.candidate_profiles import CandidateProfileRow
 from backend.rows.jobs import JobRow
 from backend.scoring.jd_limits import MAX_JD_PROMPT_CHARS
 from routes.cover_letter import cover_letter_bp, job_and_resume_prompt_blocks
-from tests.row_factories import job_row
+from tests.row_factories import job_row, row_of
 
 JOB_DESCRIPTION = "Own the Kubernetes platform and mentor the SRE team."
 EMAIL_SNIPPET = "Short email snippet about the role."
@@ -73,9 +74,9 @@ class FakeCoverLetterPhraseRepo:
 # ai: claude-sonnet-5 | 2026-09-26 — the candidate profile is read from the
 # user's own candidate_profiles row (get_candidate_profile), not a file path.
 class FakeCandidateProfileRepo:
-    def get(self, user_id: int) -> dict[str, Any] | None:
+    def get(self, user_id: int) -> CandidateProfileRow | None:
         assert user_id == _FAKE_USER_ID
-        return {"content": PROFILE_TEXT, "updated_at": "2026-01-01T00:00:00+00:00"}
+        return row_of(CandidateProfileRow, content=PROFILE_TEXT, updated_at="2026-01-01T00:00:00+00:00")
 
 
 class FakeAIClient:
