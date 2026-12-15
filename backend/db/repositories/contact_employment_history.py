@@ -35,24 +35,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
+
 from ..base import _BaseRepo
-from ..connection import _row_to_dict
 
 _ALLOWED_COLUMNS: frozenset[str] = frozenset(
     {"company", "title", "start_date", "end_date", "source", "captured_at"}
 )
+# Every column but user_id: the fields of ContactEmploymentHistoryRow.
+_COLUMNS = "id, contact_id, company, title, start_date, end_date, source, captured_at"
 
 
 # ai: claude-sonnet-5 | 2026-10-15
 class PostgresContactEmploymentHistoryRepository(_BaseRepo):
-    def list_for_contact(self, user_id: int, contact_id: int) -> list[dict[str, Any]]:
+    def list_for_contact(self, user_id: int, contact_id: int) -> list[ContactEmploymentHistoryRow]:
         cur = self._execute(
-            "SELECT * FROM contact_employment_history"
+            f"SELECT {_COLUMNS} FROM contact_employment_history"  # noqa: S608 - constant
             " WHERE user_id = %s AND contact_id = %s"
             " ORDER BY start_date DESC NULLS LAST, id DESC",
             (user_id, contact_id),
         )
-        return [_row_to_dict(r) for r in cur.fetchall()]
+        return [ContactEmploymentHistoryRow.from_db(r) for r in cur.fetchall()]
 
     def add(
         self,
@@ -65,42 +68,42 @@ class PostgresContactEmploymentHistoryRepository(_BaseRepo):
         end_date: str | None,
         source: str,
         captured_at: str,
-    ) -> dict[str, Any] | None:
+    ) -> ContactEmploymentHistoryRow | None:
         """Returns None when the contact doesn't exist or belongs to another
         user (the INSERT ... SELECT matches no row) -- same guard as
         contact_outreach's add()."""
         cur = self._execute(
-            """
+            f"""
             INSERT INTO contact_employment_history
                 (user_id, contact_id, company, title, start_date, end_date, source, captured_at)
             SELECT %s, c.id, %s, %s, %s, %s, %s, %s FROM contacts c
             WHERE c.id = %s AND c.user_id = %s
-            RETURNING *
+            RETURNING {_COLUMNS}
             """,
             (user_id, company, title, start_date, end_date, source, captured_at, contact_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ContactEmploymentHistoryRow.from_db(row) if row else None
 
-    def update(self, user_id: int, entry_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+    def update(self, user_id: int, entry_id: int, fields: dict[str, Any]) -> ContactEmploymentHistoryRow | None:
         unknown = set(fields.keys()) - _ALLOWED_COLUMNS
         if unknown:
             raise ValueError(f"Attempt to update unknown columns: {unknown}")
         if not fields:
             cur = self._execute(
-                "SELECT * FROM contact_employment_history WHERE id = %s AND user_id = %s",
+                f"SELECT {_COLUMNS} FROM contact_employment_history WHERE id = %s AND user_id = %s",  # noqa: S608 - constant
                 (entry_id, user_id),
             )
             row = cur.fetchone()
-            return _row_to_dict(row) if row else None
+            return ContactEmploymentHistoryRow.from_db(row) if row else None
         set_clause = ", ".join(f"{col} = %s" for col in fields)
         cur = self._execute(
             f"UPDATE contact_employment_history SET {set_clause}"
-            " WHERE id = %s AND user_id = %s RETURNING *",  # noqa: S608 - fields validated against _ALLOWED_COLUMNS
+            f" WHERE id = %s AND user_id = %s RETURNING {_COLUMNS}",  # noqa: S608 - fields validated against _ALLOWED_COLUMNS
             (*fields.values(), entry_id, user_id),
         )
         row = cur.fetchone()
-        return _row_to_dict(row) if row else None
+        return ContactEmploymentHistoryRow.from_db(row) if row else None
 
     def delete(self, user_id: int, entry_id: int) -> bool:
         cur = self._execute(

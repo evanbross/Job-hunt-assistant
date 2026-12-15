@@ -21,10 +21,11 @@ from flask import Flask
 from backend.ai_provider import AIProviderError
 from backend.db import DuplicateOutreachBatchError, DuplicateOutreachTemplateTitleError
 from backend.db.interfaces import ContactSyncResult
+from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.outreach_templates import OutreachTemplateRow
 from routes.contacts import contacts_bp
-from tests.row_factories import contact_row, outreach_contact
+from tests.row_factories import contact_row, employment_history_row, outreach_contact
 
 # ai: claude-sonnet-5 | 2026-07-25
 
@@ -134,18 +135,19 @@ class FakeInteractionsRepo:
 
 
 # ai: claude-sonnet-5 | 2026-10-15
+# ai: claude-sonnet-5-5 | 2026-12-15
 class FakeContactEmploymentHistoryRepo:
     def __init__(
         self, contact_ids: set[int] | None = None, entry_ids: set[int] | None = None
     ) -> None:
         self.contact_ids = contact_ids or set()
         self.entry_ids = entry_ids or set()
-        self.rows: dict[int, dict[str, Any]] = {}
+        self.rows: dict[int, ContactEmploymentHistoryRow] = {}
         self.updates: list[tuple[int, dict[str, Any]]] = []
         self.deleted: list[int] = []
 
-    def list_for_contact(self, user_id: int, contact_id: int) -> list[dict[str, Any]]:
-        return [row for row in self.rows.values() if row.get("contact_id") == contact_id]
+    def list_for_contact(self, user_id: int, contact_id: int) -> list[ContactEmploymentHistoryRow]:
+        return [row for row in self.rows.values() if row.contact_id == contact_id]
 
     def add(
         self,
@@ -158,28 +160,30 @@ class FakeContactEmploymentHistoryRepo:
         end_date: str | None,
         source: str,
         captured_at: str,
-    ) -> dict[str, Any] | None:
+    ) -> ContactEmploymentHistoryRow | None:
         if contact_id not in self.contact_ids:
             return None
-        row = {
-            "id": 99,
-            "contact_id": contact_id,
-            "company": company,
-            "title": title,
-            "start_date": start_date,
-            "end_date": end_date,
-            "source": source,
-            "captured_at": captured_at,
-        }
+        row = employment_history_row(
+            id=99,
+            contact_id=contact_id,
+            company=company,
+            title=title,
+            start_date=start_date,
+            end_date=end_date,
+            source=source,
+            captured_at=captured_at,
+        )
         self.rows[99] = row
         return row
 
-    def update(self, user_id: int, entry_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+    def update(
+        self, user_id: int, entry_id: int, fields: dict[str, Any]
+    ) -> ContactEmploymentHistoryRow | None:
         if entry_id not in self.entry_ids:
             return None
         self.updates.append((entry_id, fields))
-        row = self.rows.setdefault(entry_id, {"id": entry_id})
-        row.update(fields)
+        row = replace(self.rows.get(entry_id) or employment_history_row(id=entry_id), **fields)
+        self.rows[entry_id] = row
         return row
 
     def delete(self, user_id: int, entry_id: int) -> bool:
@@ -570,12 +574,12 @@ def test_log_contact_outreach_unknown_contact_returns_404(monkeypatch: pytest.Mo
 # ai: claude-sonnet-5 | 2026-10-15
 def test_list_contact_employment_history(monkeypatch: pytest.MonkeyPatch) -> None:
     history = FakeContactEmploymentHistoryRepo()
-    history.rows[1] = {"id": 1, "contact_id": 1, "company": "Watchfire", "title": "Engineer"}
+    history.rows[1] = employment_history_row(id=1, contact_id=1, company="Watchfire", title="Engineer")
     client = _contacts_client(monkeypatch, employment_history=history)
 
     response = client.get("/api/contacts/1/employment-history")
     assert response.status_code == 200
-    assert response.get_json() == [{"id": 1, "contact_id": 1, "company": "Watchfire", "title": "Engineer"}]
+    assert response.get_json() == [history.rows[1].to_json()]
 
 
 def test_add_contact_employment_history(monkeypatch: pytest.MonkeyPatch) -> None:

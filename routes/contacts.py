@@ -731,7 +731,7 @@ class ContactEmploymentHistoryUpdate(BaseModel):
 def list_contact_employment_history(contact_id: int) -> ResponseReturnValue:
     with get_repos() as repos:
         rows = repos["contact_employment_history"].list_for_contact(current_user_id(), contact_id)
-    return jsonify(rows)
+    return jsonify([row.to_json() for row in rows])
 
 
 @contacts_bp.route("/contacts/<int:contact_id>/employment-history", methods=["POST"])
@@ -755,7 +755,7 @@ def add_contact_employment_history(contact_id: int) -> ResponseReturnValue:
         if created is None:
             return jsonify({"error": "Contact not found"}), 404
         repos["conn"].commit()
-    return jsonify(created), 201
+    return jsonify(created.to_json()), 201
 
 
 @contacts_bp.route("/contact-employment-history/<int:entry_id>", methods=["PATCH"])
@@ -771,7 +771,7 @@ def update_contact_employment_history(entry_id: int) -> ResponseReturnValue:
         if updated is None:
             return jsonify({"error": "Employment history entry not found"}), 404
         repos["conn"].commit()
-    return jsonify(updated)
+    return jsonify(updated.to_json())
 
 
 @contacts_bp.route("/contact-employment-history/<int:entry_id>", methods=["DELETE"])

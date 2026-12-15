@@ -487,7 +487,7 @@ class Repositories(TypedDict):
     lead_suggestions: ILeadSuggestionRepository  # ai: claude-sonnet-5-5 | 2026-12-14
     lead_follow_up_digest_log: Any
     job_sightings: Any
-    contact_employment_history: Any
+    contact_employment_history: IContactEmploymentHistoryRepository  # ai: claude-sonnet-5-5 | 2026-12-15
     contact_emails: Any
     outreach_batches: Any
     outreach_templates: IOutreachTemplateRepository  # ai: claude-sonnet-5-5 | 2026-12-14

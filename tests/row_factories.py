@@ -21,6 +21,7 @@ from typing import Any
 
 from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.career_sites import CareerSiteSourceRow
+from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import ContactRow, OutreachContact
 from backend.rows.email_sources import EmailSourceRow
 from backend.rows.jobs import CompanyHistoryRow, DuplicateCandidate, JobRow
@@ -265,3 +266,18 @@ def contact_row(**fields: Any) -> ContactRow:
 def outreach_contact(**fields: Any) -> OutreachContact:
     defaults: dict[str, Any] = {**_CONTACT_DEFAULTS, "emails": [], "outreach": [], "last_outbound_at": None}
     return OutreachContact(**{**defaults, **fields})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-15
+def employment_history_row(**fields: Any) -> ContactEmploymentHistoryRow:
+    defaults: dict[str, Any] = {
+        "id": 1,
+        "contact_id": 1,
+        "company": "Watchfire",
+        "title": "Engineer",
+        "start_date": None,
+        "end_date": None,
+        "source": "manual",
+        "captured_at": "2026-01-01T00:00:00+00:00",
+    }
+    return ContactEmploymentHistoryRow(**{**defaults, **fields})

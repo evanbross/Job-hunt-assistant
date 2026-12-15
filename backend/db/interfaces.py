@@ -41,6 +41,7 @@ from backend.rows.browser_capture_queue import (
     ClaimedCapture,
 )
 from backend.rows.career_sites import CareerSiteSourceRow, RecaptureDueSource
+from backend.rows.contact_employment_history import ContactEmploymentHistoryRow
 from backend.rows.contacts import (
     CompanyContact,
     ContactRow,
@@ -722,10 +723,10 @@ class IContactEmailRepository(Protocol):
     def upsert_linkedin(self, user_id: int, by_dedup_key: list[tuple[str, str]], created_at: str) -> None: ...
 
 
-# ai: claude-sonnet-5 | 2026-10-15
+# ai: claude-sonnet-5-5 | 2026-12-15
 @runtime_checkable
 class IContactEmploymentHistoryRepository(Protocol):
-    def list_for_contact(self, user_id: int, contact_id: int) -> list[dict[str, Any]]: ...
+    def list_for_contact(self, user_id: int, contact_id: int) -> list[ContactEmploymentHistoryRow]: ...
     def add(
         self,
         user_id: int,
@@ -737,8 +738,10 @@ class IContactEmploymentHistoryRepository(Protocol):
         end_date: str | None,
         source: str,
         captured_at: str,
-    ) -> dict[str, Any] | None: ...
-    def update(self, user_id: int, entry_id: int, fields: dict[str, Any]) -> dict[str, Any] | None: ...
+    ) -> ContactEmploymentHistoryRow | None: ...
+    def update(
+        self, user_id: int, entry_id: int, fields: dict[str, Any]
+    ) -> ContactEmploymentHistoryRow | None: ...
     def delete(self, user_id: int, entry_id: int) -> bool: ...
 
 
@@ -781,3 +784,4 @@ class IOutreachTemplateRepository(Protocol):
         self, user_id: int, template_id: int, title: str, body: str, now: str
     ) -> OutreachTemplateRow | None: ...
     def delete(self, user_id: int, template_id: int) -> bool: ...
+

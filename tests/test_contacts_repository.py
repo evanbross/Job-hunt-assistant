@@ -385,17 +385,17 @@ def test_employment_history_add_list_update_delete(pg_dsn: str) -> None:
             captured_at="2026-10-15T00:00:00+00:00",
         )
         assert created is not None
-        assert created["company"] == "Watchfire"
+        assert created.company == "Watchfire"
 
         rows = history_repo.list_for_contact(user_id, contact_id)
         assert len(rows) == 1
-        assert rows[0]["id"] == created["id"]
+        assert rows[0].id == created.id
 
-        updated = history_repo.update(user_id, created["id"], {"end_date": "2019"})
+        updated = history_repo.update(user_id, created.id, {"end_date": "2019"})
         assert updated is not None
-        assert updated["end_date"] == "2019"
+        assert updated.end_date == "2019"
 
-        assert history_repo.delete(user_id, created["id"]) is True
+        assert history_repo.delete(user_id, created.id) is True
         assert history_repo.list_for_contact(user_id, contact_id) == []
     finally:
         conn.close()
@@ -441,12 +441,12 @@ def test_employment_history_repo_is_scoped_to_owning_user(pg_dsn: str) -> None:
         assert created is not None
 
         set_current_user(conn.cursor(), other_id)
-        assert history_repo.update(other_id, created["id"], {"company": "x"}) is None
-        assert history_repo.delete(other_id, created["id"]) is False
+        assert history_repo.update(other_id, created.id, {"company": "x"}) is None
+        assert history_repo.delete(other_id, created.id) is False
         assert history_repo.list_for_contact(other_id, contact_id) == []
 
         set_current_user(conn.cursor(), owner_id)
-        assert history_repo.delete(owner_id, created["id"]) is True
+        assert history_repo.delete(owner_id, created.id) is True
     finally:
         conn.close()
 
@@ -472,7 +472,7 @@ def test_deleting_a_contact_cascades_to_its_employment_history(pg_dsn: str) -> N
         assert created is not None
 
         conn.cursor().execute("DELETE FROM contacts WHERE id = %s", (contact_id,))
-        assert history_repo.update(user_id, created["id"], {"company": "x"}) is None
+        assert history_repo.update(user_id, created.id, {"company": "x"}) is None
     finally:
         conn.close()
 
@@ -497,7 +497,7 @@ def test_employment_history_update_rejects_unknown_columns(pg_dsn: str) -> None:
         )
         assert created is not None
         with pytest.raises(ValueError, match="unknown columns"):
-            history_repo.update(user_id, created["id"], {"not_a_real_column": "x"})
+            history_repo.update(user_id, created.id, {"not_a_real_column": "x"})
     finally:
         conn.close()
 
@@ -531,10 +531,10 @@ def test_employment_history_company_and_title_are_not_null_at_the_db(pg_dsn: str
         assert created is not None
         conn.commit()  # persist the setup so the rollbacks below only undo the failed UPDATE
         with pytest.raises(psycopg2.errors.NotNullViolation):
-            history_repo.update(user_id, created["id"], {"company": None})
+            history_repo.update(user_id, created.id, {"company": None})
         conn.rollback()
         with pytest.raises(psycopg2.errors.NotNullViolation):
-            history_repo.update(user_id, created["id"], {"title": None})
+            history_repo.update(user_id, created.id, {"title": None})
     finally:
         conn.rollback()
         conn.close()
