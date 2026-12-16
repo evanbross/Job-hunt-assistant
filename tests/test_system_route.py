@@ -219,7 +219,6 @@ def test_folder_picker_destroys_its_tk_root_when_the_dialog_fails(
 ) -> None:
     _RecordingTkRoot.destroyed = 0
     monkeypatch.setattr("routes.system.is_hosted", lambda: False)
-    monkeypatch.setattr("routes.system._TKINTER_AVAILABLE", True)
     monkeypatch.setattr("routes.system._tk", _FakeTk, raising=False)
     monkeypatch.setattr("routes.system._filedialog", _FailingFileDialog, raising=False)
     app = Flask(__name__)

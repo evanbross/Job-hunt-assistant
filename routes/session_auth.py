@@ -423,6 +423,8 @@ def reset_password() -> ResponseReturnValue:
             400,
         )
 
+    # ai: claude-sonnet-5-5 | 2026-12-16 -- bound up front; only read when account is set
+    revoked_tokens = 0
     with get_repos() as repos:
         account = repos["user_accounts"].reset_password(
             body.token, generate_password_hash(body.password)

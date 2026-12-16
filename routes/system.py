@@ -42,10 +42,12 @@ from flask.typing import ResponseReturnValue
 try:
     import tkinter as _tk
     from tkinter import filedialog as _filedialog
-
-    _TKINTER_AVAILABLE = True
 except ImportError:
-    _TKINTER_AVAILABLE = False
+    # ai: claude-sonnet-5-5 | 2026-12-16 -- the names themselves say whether tkinter is
+    # there (None = absent), so the type checker can narrow them; a separate
+    # _TKINTER_AVAILABLE flag left them "possibly unbound" at the use site.
+    _tk = None
+    _filedialog = None
 
 import config
 from backend.app_mode import is_hosted
@@ -187,7 +189,7 @@ def select_folder() -> ResponseReturnValue:
     # hosted deployment saves documents as downloads, not into server folders.
     if is_hosted():
         return jsonify({"error": "Choosing a folder isn't available on a hosted server"}), 404
-    if not _TKINTER_AVAILABLE:
+    if _tk is None or _filedialog is None:
         return jsonify({"error": "tkinter is not available on this platform"}), 500
 
     body = request.get_json(silent=True) or {}

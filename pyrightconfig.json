@@ -7,7 +7,7 @@
     "config.py"
   ],
   "pythonVersion": "3.13",
-  "typeCheckingMode": "basic",
+  "typeCheckingMode": "standard",
   "reportUndefinedVariable": "error",
   "reportMissingImports": "error",
   "reportMissingModuleSource": "warning",

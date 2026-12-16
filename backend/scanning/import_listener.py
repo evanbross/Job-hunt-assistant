@@ -587,7 +587,11 @@ class JobImportListener:
         limiter = self._rate_limiter or get_rate_limiter()
 
         class ImportRequestHandler(BaseHTTPRequestHandler):
-            def log_message(self, message_format: str, *args: object) -> None:
+            # ai: claude-sonnet-5-5 | 2026-12-16 -- the base parameter is named `format`, which
+            # shadows the builtin; BaseHTTPRequestHandler only ever passes it positionally.
+            def log_message(  # pyright: ignore[reportIncompatibleMethodOverride]
+                self, message_format: str, *args: object
+            ) -> None:
                 logger.debug("Import listener: " + message_format, *args)
 
             def _authenticated_user_id(self) -> int | None:
