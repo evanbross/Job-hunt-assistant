@@ -26,3 +26,12 @@ function jhaLinkedInThreadId(url) {
     return null;
   }
 }
+
+// ai: claude-sonnet-5-5 | 2026-12-16
+// Any page of LinkedIn's messaging inbox, a thread or not (/messaging/ itself
+// opens the newest thread). The popup offers "Capture recent conversations" here.
+const JHA_LINKEDIN_MESSAGING_RE = /^https:\/\/(www\.)?linkedin\.com\/messaging(\/|\?|#|$)/i;
+
+function jhaIsLinkedInMessaging(url) {
+  return JHA_LINKEDIN_MESSAGING_RE.test(url || '');
+}

@@ -134,7 +134,7 @@ describe("linkedinMessagesRecorder", () => {
   it("ignores LinkedIn's other requests", async () => {
     const { window, respond } = loadRecorder();
     await respond(
-      "https://www.linkedin.com/voyager/api/voyagerMessagingGraphQL/graphql?queryId=messengerConversations.0927f00f",
+      "https://www.linkedin.com/voyager/api/voyagerMessagingGraphQL/graphql?queryId=messengerSeenReceipts.0927f00f",
       syncResponse([PITCH]),
     );
     await respond("https://www.linkedin.com/voyager/api/graphql?queryId=messengerMessages.x", syncResponse([PITCH]));
@@ -163,5 +163,86 @@ describe("linkedinMessagesRecorder", () => {
 
     await expect(res.json()).rejects.toThrow(SyntaxError); // the page sees what it would have anyway
     expect(window.__jhaLinkedInThread(THREAD)).toEqual({ error: "not_seen" });
+  });
+});
+
+// ai: claude-sonnet-5-5 | 2026-12-16
+// The inbox list (messengerConversations.*). Only its query name was seen live;
+// this response shape -- Conversation objects with conversationParticipants and
+// their messages nested inside, no `conversation` on each message -- is ASSUMED
+// to match the thread queries, and every id, name and message is invented.
+const LIST_URL = "https://www.linkedin.com/voyager/api/voyagerMessagingGraphQL/graphql?queryId=messengerConversations.05bbed34";
+
+function listedConversation(thread, participants, messages) {
+  return {
+    _type: "com.linkedin.messenger.Conversation",
+    entityUrn: `urn:li:msg_conversation:(urn:li:fsd_profile:${OWNER.id},${thread})`,
+    conversationParticipants: participants.map((who) => ({
+      _type: "com.linkedin.messenger.MessagingParticipant",
+      hostIdentityUrn: `urn:li:fsd_profile:${who.id}`,
+      participantType: { member: { firstName: { text: who.first }, lastName: { text: who.last } } },
+    })),
+    messages: {
+      elements: messages.map((m) => {
+        const { conversation, ...nested } = message(m);
+        return nested;
+      }),
+    },
+  };
+}
+
+function listResponse(...conversations) {
+  return { data: { messengerConversationsBySyncToken: { elements: conversations } } };
+}
+
+describe("linkedinMessagesRecorder inbox list", () => {
+  it("hands back every listed one-to-one conversation, most recently active first", async () => {
+    const { window, respond } = loadRecorder();
+    const older = "2-T2xkZXI=";
+    const newer = "2-TmV3ZXI=";
+    await respond(LIST_URL, listResponse(
+      listedConversation(older, [OWNER, RITA], [{ id: "a1", at: 1_000_000_000_000, from: RITA, text: "Older pitch", thread: older }]),
+      listedConversation(newer, [OWNER, GIL], [{ id: "b1", at: 1_700_000_000_000, from: GIL, text: "Newer pitch", thread: newer }]),
+    ));
+
+    const { threads, skipped } = window.__jhaLinkedInInbox();
+
+    expect(threads.map((t) => t.conversation_id)).toEqual([newer, older]);
+    expect(threads[0]).toMatchObject({ counterpart_name: "Gil Group", messages: [{ text: "Newer pitch", from_owner: false }] });
+    expect(skipped).toEqual({ group: 0, no_reply: 0 });
+  });
+
+  it("tells a group conversation from the listed participants even if only one has written", async () => {
+    const { window, respond } = loadRecorder();
+    const group = "2-R3JvdXBMaXN0";
+    await respond(LIST_URL, listResponse(
+      listedConversation(group, [OWNER, RITA, GIL], [{ id: "g1", at: 5, from: RITA, text: "Hi all", thread: group }]),
+    ));
+
+    expect(window.__jhaLinkedInThread(group)).toEqual({ error: "group" });
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 1, no_reply: 0 } });
+  });
+
+  it("counts conversations with nothing from the other person, and merges with a later thread load", async () => {
+    const { window, respond } = loadRecorder();
+    await respond(LIST_URL, listResponse(
+      listedConversation(THREAD, [OWNER, RITA], [{ id: "m2", at: 1_762_299_278_440, from: OWNER, text: "Tell me more" }]),
+    ));
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 1 } });
+
+    await respond(MESSAGES_URL, syncResponse([PITCH]));
+
+    const { threads } = window.__jhaLinkedInInbox();
+    expect(threads).toHaveLength(1);
+    expect(threads[0].messages.map((m) => m.text)).toEqual(["Hi Pat, a Staff role?", "Tell me more"]);
+  });
+
+  it("returns nothing before any list has loaded, and still passes the page its response", async () => {
+    const { window, respond } = loadRecorder();
+
+    const res = await respond(LIST_URL, listResponse());
+
+    expect(await res.json()).toEqual(listResponse());
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 0 } });
   });
 });

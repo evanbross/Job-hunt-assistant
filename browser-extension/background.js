@@ -1039,6 +1039,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // ai: claude-sonnet-5-5 | 2026-12-16 -- the popup's "Capture recent conversations".
+  if (message.action === 'captureLinkedInInbox') {
+    captureLinkedInInbox(message.tabId).then(sendResponse);
+    return true;
+  }
+
   // ai: claude-sonnet-5 | 2026-11-27 -- the popup's "Add as Job Board to Scan".
   if (message.action === 'addCareerSite') {
     addCareerSite(message.tabId).then(sendResponse);
@@ -1167,6 +1173,15 @@ async function captureLinkedInConversation(tabId) {
     return { ok: false, error: _LINKEDIN_CAPTURE_ERRORS[thread?.error] || _LINKEDIN_CAPTURE_ERRORS.no_recorder };
   }
 
+  return (await postLinkedInCapture(thread)).outcome;
+}
+
+// ai: claude-sonnet-5-5 | 2026-12-16
+// POSTs one captured thread to the listener. outcome is what the popup gets,
+// { ok: true, ...saved } or { ok: false, error }; stop says the same failure
+// would repeat for every other thread (signed out, or the app is unreachable).
+// Shared by the single-thread and inbox captures.
+async function postLinkedInCapture(thread) {
   try {
     const settings = await loadSettings();
     const res = await fetch(`${settings.listenerUrl}/linkedin-messages/capture`, {
@@ -1178,15 +1193,65 @@ async function captureLinkedInConversation(tabId) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return {
-        ok: false,
-        error: res.status === 401 ? JHA_AUTH_ERROR_MESSAGE : data.error || `Error ${res.status}`,
+        outcome: {
+          ok: false,
+          error: res.status === 401 ? JHA_AUTH_ERROR_MESSAGE : data.error || `Error ${res.status}`,
+        },
+        stop: res.status === 401,
       };
     }
-    return { ok: true, ...data };
+    return { outcome: { ok: true, ...data }, stop: false };
   } catch (err) {
     console.error('[JHA] capturing the LinkedIn conversation failed:', err?.message || err);
-    return { ok: false, error: 'Could not reach Job Hunt App. Is it running?' };
+    return { outcome: { ok: false, error: 'Could not reach Job Hunt App. Is it running?' }, stop: true };
   }
+}
+
+// ai: claude-sonnet-5-5 | 2026-12-16
+// Sends every conversation linkedinMessagesRecorder.js kept from the inbox page
+// to the suggested-leads inbox, newest first, one request each to the app's own
+// listener (a conversation the app refuses doesn't stop the rest). Only what
+// LinkedIn's page already loaded is sent -- nothing extra is requested from
+// LinkedIn, so scrolling the conversation list first loads more of it.
+const _LINKEDIN_INBOX_MAX_THREADS = 50;
+
+async function captureLinkedInInbox(tabId) {
+  let inbox;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!jhaIsLinkedInMessaging(tab.url)) return { ok: false, error: 'Open your LinkedIn messaging inbox first.' };
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: () => (window.__jhaLinkedInInbox ? window.__jhaLinkedInInbox() : { error: 'no_recorder' }),
+    });
+    inbox = result?.result;
+  } catch (err) {
+    console.error('[JHA] reading the LinkedIn inbox failed:', err?.message || err);
+    return { ok: false, error: "Couldn't read this LinkedIn tab." };
+  }
+  if (!inbox || inbox.error) return { ok: false, error: _LINKEDIN_CAPTURE_ERRORS.no_recorder };
+  if (inbox.threads.length === 0) {
+    return { ok: false, error: 'No capturable conversations have loaded yet. Reload the inbox, then try again.' };
+  }
+
+  const summary = {
+    ok: true, saved: 0, added: 0, failed: 0, skipped: inbox.skipped,
+    leftOver: Math.max(0, inbox.threads.length - _LINKEDIN_INBOX_MAX_THREADS),
+    limit: _LINKEDIN_INBOX_MAX_THREADS,
+  };
+  for (const thread of inbox.threads.slice(0, _LINKEDIN_INBOX_MAX_THREADS)) {
+    const { outcome, stop } = await postLinkedInCapture(thread);
+    if (outcome.ok) {
+      summary.saved += 1;
+      if (outcome.added) summary.added += 1;
+    } else if (stop) {
+      return outcome;
+    } else {
+      summary.failed += 1;
+    }
+  }
+  return summary;
 }
 
 // ─── Learned application answers ───────────────────────────────────────────

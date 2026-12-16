@@ -112,8 +112,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ai: claude-opus-5-5 | 2026-11-18
   // A LinkedIn conversation isn't a job page: offer to capture the thread for
   // the app's suggested-leads inbox instead of probing for jobs or a form.
-  if (jhaLinkedInThreadId(tab.url)) {
-    showLinkedInConversationCapture();
+  if (jhaIsLinkedInMessaging(tab.url)) {
+    showLinkedInConversationCapture(Boolean(jhaLinkedInThreadId(tab.url)));
     return;
   }
 
@@ -607,16 +607,55 @@ function hideStatus() {
 }
 
 // ai: claude-opus-5-5 | 2026-11-18
-function showLinkedInConversationCapture() {
+// ai: claude-sonnet-5-5 | 2026-12-16 -- the inbox button on any messaging page,
+// the single-thread one only on a thread.
+function showLinkedInConversationCapture(onThread) {
   document.getElementById('site-name').textContent = 'LinkedIn conversation';
   document.getElementById('site-desc').textContent =
-    'Saves the messages LinkedIn has loaded for this conversation to Leads › Suggested. ' +
-    'Scroll up in the thread first to include older ones.';
+    'Saves the messages LinkedIn has loaded to Leads › Suggested: this conversation, or every ' +
+    'conversation the inbox list has loaded so far. Scroll the thread or the list first to include more.';
   document.getElementById('send-btn').style.display = 'none';
   document.getElementById('add-career-site-btn').style.display = 'none';
-  const btn = document.getElementById('capture-conversation-btn');
-  btn.style.display = 'flex';
-  btn.addEventListener('click', handleCaptureConversation);
+  if (onThread) {
+    const btn = document.getElementById('capture-conversation-btn');
+    btn.style.display = 'flex';
+    btn.addEventListener('click', handleCaptureConversation);
+  }
+  const inboxBtn = document.getElementById('capture-inbox-btn');
+  inboxBtn.style.display = 'flex';
+  inboxBtn.addEventListener('click', handleCaptureInbox);
+}
+
+// ai: claude-sonnet-5-5 | 2026-12-16
+async function handleCaptureInbox() {
+  const btn = document.getElementById('capture-inbox-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div>Capturing…';
+  hideStatus();
+  let result;
+  try {
+    result = await chrome.runtime.sendMessage({ action: 'captureLinkedInInbox', tabId: activeTabId });
+  } catch (err) {
+    result = { ok: false, error: String(err?.message || err) };
+  }
+  btn.disabled = false;
+  btn.textContent = 'Capture recent conversations';
+  if (!result?.ok) {
+    showStatus(result?.error || 'Could not capture the inbox.', 'error');
+  } else {
+    showStatus(`${result.failed ? '' : '✓ '}${captureInboxText(result)}`, result.failed ? 'error' : 'success');
+  }
+}
+
+// What background.js's inbox capture summary means to the user.
+function captureInboxText({ saved, added, failed, skipped, leftOver, limit }) {
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const parts = [`Saved ${plural(saved, 'conversation')} to Leads › Suggested (${added} new).`];
+  if (failed) parts.push(`${plural(failed, 'conversation')} could not be saved.`);
+  const left = (skipped?.group || 0) + (skipped?.no_reply || 0);
+  if (left) parts.push(`Left out ${left}: group conversations and ones with nothing from the other person.`);
+  if (leftOver) parts.push(`${plural(leftOver, 'older conversation')} not sent (${limit} per capture, newest first).`);
+  return parts.join(' ');
 }
 
 async function handleCaptureConversation() {

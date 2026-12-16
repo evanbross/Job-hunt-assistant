@@ -26,6 +26,7 @@ function openPopup(url, captureResponse) {
   const sendMessage = vi.fn(async (message) => {
     if (message.action === "getStashedAnswers") return [];
     if (message.action === "captureLinkedInConversation") return captureResponse;
+    if (message.action === "captureLinkedInInbox") return captureResponse; // ai: claude-sonnet-5-5 | 2026-12-16
     return undefined;
   });
   const executeScript = vi.fn(async () => []);
@@ -98,5 +99,54 @@ describe("Capture this conversation", () => {
     const { $, executeScript } = openPopup("https://www.linkedin.com/jobs/view/123/", undefined);
     await vi.waitFor(() => expect(executeScript).toHaveBeenCalled());
     expect($("capture-conversation-btn").style.display).toBe("none");
+  });
+});
+
+// ai: claude-sonnet-5-5 | 2026-12-16
+describe("Capture recent conversations", () => {
+  const INBOX_URL = "https://www.linkedin.com/messaging/";
+  const SUMMARY = { ok: true, saved: 4, added: 3, failed: 0, skipped: { group: 1, no_reply: 1 }, leftOver: 0, limit: 50 };
+
+  it("is offered on the inbox, without the single-thread button, and reports the summary", async () => {
+    const { $, sendMessage, executeScript } = openPopup(INBOX_URL, SUMMARY);
+    await vi.waitFor(() => expect($("capture-inbox-btn").style.display).toBe("flex"));
+    expect($("capture-conversation-btn").style.display).toBe("none");
+    expect($("send-btn").style.display).toBe("none");
+    expect(executeScript).not.toHaveBeenCalled();
+
+    $("capture-inbox-btn").click();
+
+    await vi.waitFor(() => expect($("status-row").textContent).toBe(
+      "✓ Saved 4 conversations to Leads › Suggested (3 new). Left out 2: group conversations and ones with nothing from the other person.",
+    ));
+    expect(sendMessage).toHaveBeenCalledWith({ action: "captureLinkedInInbox", tabId: 3 });
+    expect($("status-row").className).toBe("status-row success");
+  });
+
+  it("is offered next to the single-thread button on a thread", async () => {
+    const { $ } = openPopup(THREAD_URL, SUMMARY);
+    await vi.waitFor(() => expect($("capture-inbox-btn").style.display).toBe("flex"));
+    expect($("capture-conversation-btn").style.display).toBe("flex");
+  });
+
+  it("flags conversations that failed and ones past the cap as an error, not a success", async () => {
+    const { $ } = openPopup(INBOX_URL, { ...SUMMARY, failed: 1, leftOver: 3, skipped: { group: 0, no_reply: 0 } });
+    await vi.waitFor(() => expect($("capture-inbox-btn").style.display).toBe("flex"));
+
+    $("capture-inbox-btn").click();
+
+    await vi.waitFor(() => expect($("status-row").textContent).toBe(
+      "Saved 4 conversations to Leads › Suggested (3 new). 1 conversation could not be saved. 3 older conversations not sent (50 per capture, newest first).",
+    ));
+    expect($("status-row").className).toBe("status-row error");
+  });
+
+  it("shows why the inbox capture failed", async () => {
+    const { $ } = openPopup(INBOX_URL, { ok: false, error: "Reload the LinkedIn tab, then capture again." });
+    await vi.waitFor(() => expect($("capture-inbox-btn").style.display).toBe("flex"));
+
+    $("capture-inbox-btn").click();
+
+    await vi.waitFor(() => expect($("status-row").textContent).toBe("Reload the LinkedIn tab, then capture again."));
   });
 });
