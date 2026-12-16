@@ -149,4 +149,16 @@ describe("Capture recent conversations", () => {
 
     await vi.waitFor(() => expect($("status-row").textContent).toBe("Reload the LinkedIn tab, then capture again."));
   });
+
+  // ai: claude-sonnet-5-5 | 2026-12-16
+  it("lists each reason conversations were left out, only the ones that apply", async () => {
+    const { $ } = openPopup(INBOX_URL, { ...SUMMARY, skipped: { group: 0, no_reply: 5, unidentified: 8 } });
+    await vi.waitFor(() => expect($("capture-inbox-btn").style.display).toBe("flex"));
+
+    $("capture-inbox-btn").click();
+
+    await vi.waitFor(() => expect($("status-row").textContent).toBe(
+      "✓ Saved 4 conversations to Leads › Suggested (3 new). Left out 13: ones with nothing from the other person and ones LinkedIn hadn't given a name or profile link for.",
+    ));
+  });
 });

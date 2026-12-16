@@ -655,8 +655,17 @@ function captureInboxText({ saved, added, failed, failedReasons, skipped, leftOv
     const why = Object.entries(failedReasons || {}).map(([reason, count]) => `${reason} (${count})`).join('; ');
     parts.push(`${plural(failed, 'conversation')} could not be saved${why ? `: ${why}` : ''}.`);
   }
-  const left = (skipped?.group || 0) + (skipped?.no_reply || 0);
-  if (left) parts.push(`Left out ${left}: group conversations and ones with nothing from the other person.`);
+  const leftOutReasons = [
+    [skipped?.group, 'group conversations'],
+    [skipped?.no_reply, 'ones with nothing from the other person'],
+    [skipped?.unidentified, "ones LinkedIn hadn't given a name or profile link for"],
+  ].filter(([count]) => count);
+  if (leftOutReasons.length) {
+    const left = leftOutReasons.reduce((sum, [count]) => sum + count, 0);
+    const names = leftOutReasons.map(([, reason]) => reason);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    parts.push(`Left out ${left}: ${list}.`);
+  }
   if (leftOver) parts.push(`${plural(leftOver, 'older conversation')} not sent (${limit} per capture, newest first).`);
   return parts.join(' ');
 }

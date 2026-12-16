@@ -1145,6 +1145,7 @@ const _LINKEDIN_CAPTURE_ERRORS = {
   not_seen: 'Reload this conversation, then capture again.',
   no_reply: 'There is nothing from the other person in this conversation yet.',
   group: 'Only one-to-one conversations can be captured, not group ones.',
+  unidentified: "LinkedIn hasn't loaded this person's name yet. Reload this conversation, then capture again.",
 };
 
 async function captureLinkedInConversation(tabId) {

@@ -180,7 +180,7 @@ function listedConversation(thread, participants, messages) {
     conversationParticipants: participants.map((who) => ({
       _type: "com.linkedin.messenger.MessagingParticipant",
       hostIdentityUrn: `urn:li:fsd_profile:${who.id}`,
-      participantType: { member: { firstName: { text: who.first }, lastName: { text: who.last } } },
+      participantType: { member: { profileUrl: `https://www.linkedin.com/in/${who.id}`, firstName: { text: who.first }, lastName: { text: who.last } } },
     })),
     messages: {
       elements: messages.map((m) => {
@@ -209,7 +209,7 @@ describe("linkedinMessagesRecorder inbox list", () => {
 
     expect(threads.map((t) => t.conversation_id)).toEqual([newer, older]);
     expect(threads[0]).toMatchObject({ counterpart_name: "Gil Group", messages: [{ text: "Newer pitch", from_owner: false }] });
-    expect(skipped).toEqual({ group: 0, no_reply: 0 });
+    expect(skipped).toEqual({ group: 0, no_reply: 0, unidentified: 0 });
   });
 
   it("tells a group conversation from the listed participants even if only one has written", async () => {
@@ -220,7 +220,7 @@ describe("linkedinMessagesRecorder inbox list", () => {
     ));
 
     expect(window.__jhaLinkedInThread(group)).toEqual({ error: "group" });
-    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 1, no_reply: 0 } });
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 1, no_reply: 0, unidentified: 0 } });
   });
 
   it("counts conversations with nothing from the other person, and merges with a later thread load", async () => {
@@ -228,7 +228,7 @@ describe("linkedinMessagesRecorder inbox list", () => {
     await respond(LIST_URL, listResponse(
       listedConversation(THREAD, [OWNER, RITA], [{ id: "m2", at: 1_762_299_278_440, from: OWNER, text: "Tell me more" }]),
     ));
-    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 1 } });
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 1, unidentified: 0 } });
 
     await respond(MESSAGES_URL, syncResponse([PITCH]));
 
@@ -243,6 +243,36 @@ describe("linkedinMessagesRecorder inbox list", () => {
     const res = await respond(LIST_URL, listResponse());
 
     expect(await res.json()).toEqual(listResponse());
-    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 0 } });
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 0, unidentified: 0 } });
+  });
+
+  // ai: claude-sonnet-5-5 | 2026-12-16
+  // Seen live 2026-12-16: for some listed conversations the nested message's sender
+  // carried no name or profile link, so the capture was refused by the app. The
+  // listed participants (assumed to carry them) now fill the gap.
+  it("takes the other person's name and link from the listed participants when the message's sender has none", async () => {
+    const { window, respond } = loadRecorder();
+    const thin = listedConversation(THREAD, [OWNER, RITA], [{ id: "t1", at: 1_762_298_888_637, from: RITA, text: "Hi Pat" }]);
+    delete thin.messages.elements[0].sender.participantType; // the sender is just an id
+
+    await respond(LIST_URL, listResponse(thin));
+
+    const [thread] = window.__jhaLinkedInInbox().threads;
+    expect(thread).toMatchObject({
+      counterpart_name: "Rita Recruiter",
+      counterpart_profile_url: `https://www.linkedin.com/in/${RITA.id}`,
+    });
+    expect(thread.messages[0].sender_name).toBe("Rita Recruiter");
+  });
+
+  it("leaves out, and counts, a conversation nothing gave a name or link for", async () => {
+    const { window, respond } = loadRecorder();
+    const nameless = listedConversation(THREAD, [OWNER], [{ id: "t2", at: 1_762_298_888_637, from: RITA, text: "Hi Pat" }]);
+    delete nameless.messages.elements[0].sender.participantType;
+
+    await respond(LIST_URL, listResponse(nameless));
+
+    expect(window.__jhaLinkedInThread(THREAD)).toEqual({ error: "unidentified" });
+    expect(window.__jhaLinkedInInbox()).toEqual({ threads: [], skipped: { group: 0, no_reply: 0, unidentified: 1 } });
   });
 });

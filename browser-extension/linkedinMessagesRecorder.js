@@ -44,7 +44,10 @@
   const MAX_DEPTH = 12;
 
   // thread id -> { owner, messages: Map(message urn -> message),
-  //                participants: Set(member id) -- everyone LinkedIn lists in it }
+  //                participants: Set(member id) -- everyone LinkedIn lists in it,
+  //                people: Map(member id -> { name, profileUrl }) -- whatever either
+  //                  a sender or a listed participant gave, the list's nested
+  //                  messages often carrying less than a thread load does }
   const conversations = new Map();
 
   function isMessagesRequest(url) {
@@ -58,7 +61,8 @@
   }
 
   function conversationFor(conversationId, owner) {
-    const convo = conversations.get(conversationId) || { owner, messages: new Map(), participants: new Set() };
+    const convo = conversations.get(conversationId)
+      || { owner, messages: new Map(), participants: new Set(), people: new Map() };
     conversations.delete(conversationId);
     conversations.set(conversationId, convo);
     while (conversations.size > MAX_CONVERSATIONS) conversations.delete(conversations.keys().next().value);
@@ -69,6 +73,15 @@
     return [member?.firstName?.text, member?.lastName?.text].filter(Boolean).join(' ').trim();
   }
 
+  // Keeps the first non-blank name and profile link seen for a member.
+  function rememberPerson(convo, memberId, member) {
+    const known = convo.people.get(memberId) || { name: '', profileUrl: '' };
+    convo.people.set(memberId, {
+      name: known.name || fullName(member),
+      profileUrl: known.profileUrl || member?.profileUrl || '',
+    });
+  }
+
   // conversationUrn: the conversation this message sits in when the response
   // nests it there instead of naming it on the message.
   function remember(message, conversationUrn) {
@@ -77,7 +90,9 @@
     if (!match || !senderId || typeof message.deliveredAt !== 'number') return;
     const [, owner, conversationId] = match;
     const member = message.sender?.participantType?.member;
-    conversationFor(conversationId, owner).messages.set(
+    const convo = conversationFor(conversationId, owner);
+    rememberPerson(convo, senderId, member);
+    convo.messages.set(
       message.entityUrn || message.backendUrn || `${message.deliveredAt}:${senderId}`,
       {
         sentAtMs: message.deliveredAt,
@@ -100,7 +115,9 @@
     const convo = conversationFor(match[2], match[1]);
     for (const participant of listed) {
       const id = String(participant?.hostIdentityUrn || '').split(':').pop();
-      if (id) convo.participants.add(id);
+      if (!id) continue;
+      convo.participants.add(id);
+      rememberPerson(convo, id, participant.participantType?.member);
     }
   }
 
@@ -142,14 +159,19 @@
     if (others.size > 1 || listedOthers.length > 1) return { error: 'group' };
     if (others.size === 0) return { error: 'no_reply' };
     const [them] = others.values();
+    const person = convo.people.get(them.senderId);
+    const counterpartName = them.senderName || person?.name || '';
+    const counterpartProfileUrl = them.senderProfileUrl || person?.profileUrl || '';
+    // The app can't match a person it has no name or profile link for.
+    if (!counterpartName || !counterpartProfileUrl) return { error: 'unidentified' };
     return {
       conversation_id: conversationId,
-      counterpart_name: them.senderName,
-      counterpart_profile_url: them.senderProfileUrl,
+      counterpart_name: counterpartName,
+      counterpart_profile_url: counterpartProfileUrl,
       messages: messages.map((m) => ({
         sent_at_ms: m.sentAtMs,
         from_owner: m.fromOwner,
-        sender_name: m.senderName,
+        sender_name: m.senderName || convo.people.get(m.senderId)?.name || '',
         subject: m.subject,
         text: m.text,
       })),
@@ -159,11 +181,11 @@
   window.__jhaLinkedInThread = captureFor;
 
   // Every conversation seen so far that can be captured, most recently active
-  // first, plus how many were left out for being group threads or having nothing
-  // from the other person.
+  // first, plus how many were left out: group threads, ones with nothing from the
+  // other person, and ones with no name or profile link for them.
   window.__jhaLinkedInInbox = () => {
     const threads = [];
-    const skipped = { group: 0, no_reply: 0 };
+    const skipped = { group: 0, no_reply: 0, unidentified: 0 };
     for (const conversationId of conversations.keys()) {
       const capture = captureFor(conversationId);
       if (capture.error === 'not_seen') continue;
