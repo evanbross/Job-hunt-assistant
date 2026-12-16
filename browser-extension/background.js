@@ -1196,6 +1196,7 @@ async function postLinkedInCapture(thread) {
         outcome: {
           ok: false,
           error: res.status === 401 ? JHA_AUTH_ERROR_MESSAGE : data.error || `Error ${res.status}`,
+          ...(Array.isArray(data.fields) && data.fields.length ? { fields: data.fields } : {}),
         },
         stop: res.status === 401,
       };
@@ -1236,7 +1237,7 @@ async function captureLinkedInInbox(tabId) {
   }
 
   const summary = {
-    ok: true, saved: 0, added: 0, failed: 0, skipped: inbox.skipped,
+    ok: true, saved: 0, added: 0, failed: 0, failedReasons: {}, skipped: inbox.skipped,
     leftOver: Math.max(0, inbox.threads.length - _LINKEDIN_INBOX_MAX_THREADS),
     limit: _LINKEDIN_INBOX_MAX_THREADS,
   };
@@ -1249,6 +1250,9 @@ async function captureLinkedInInbox(tabId) {
       return outcome;
     } else {
       summary.failed += 1;
+      // What the app said was wrong, counted, so the popup can show it.
+      const reason = outcome.fields ? `invalid ${outcome.fields.join(', ')}` : outcome.error;
+      summary.failedReasons[reason] = (summary.failedReasons[reason] || 0) + 1;
     }
   }
   return summary;

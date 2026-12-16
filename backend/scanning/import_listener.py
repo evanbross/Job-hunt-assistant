@@ -937,9 +937,13 @@ class JobImportListener:
                         return
                     try:
                         capture = CaptureConversationRequest.model_validate(payload).to_capture()
-                    except ValidationError:
+                    except ValidationError as exc:
+                        # ai: claude-sonnet-5-5 | 2026-12-16 -- which fields failed (names only,
+                        # never the message text) so the extension can say why a capture was refused.
+                        fields = sorted({str(error["loc"][0]) for error in exc.errors() if error["loc"]})
+                        logger.warning("LinkedIn conversation capture refused; invalid fields: %s", ", ".join(fields))
                         self._send_json(
-                            {"error": "That doesn't look like a one-to-one LinkedIn conversation."},
+                            {"error": "That doesn't look like a one-to-one LinkedIn conversation.", "fields": fields},
                             HTTPStatus.BAD_REQUEST,
                         )
                         return

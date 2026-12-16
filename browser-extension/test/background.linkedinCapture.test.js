@@ -108,7 +108,7 @@ describe("captureLinkedInInbox", () => {
 
     const response = await captureInbox(background);
 
-    expect(response).toEqual({ ok: true, saved: 2, added: 2, failed: 0, skipped: { group: 1, no_reply: 0 }, leftOver: 0, limit: 50 });
+    expect(response).toEqual({ ok: true, saved: 2, added: 2, failed: 0, failedReasons: {}, skipped: { group: 1, no_reply: 0 }, leftOver: 0, limit: 50 });
     const posts = env.fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/linkedin-messages/capture"));
     expect(posts.map(([, init]) => JSON.parse(init.body).counterpart_name)).toEqual(["Rita", "Gil"]);
     const [injected] = background.chrome.scripting.executeScript.mock.calls[0];
@@ -119,10 +119,12 @@ describe("captureLinkedInInbox", () => {
     const recorded = { threads: [threadNamed("Rita"), threadNamed("Gil")], skipped: { group: 0, no_reply: 0 } };
     const { env, background } = await backgroundOn(INBOX_URL, recorded);
     env.fetchMock
-      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: "nope" }) })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: "nope", fields: ["counterpart_profile_url"] }) })
       .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ added: false }) });
 
-    expect(await captureInbox(background)).toMatchObject({ ok: true, saved: 1, added: 0, failed: 1 });
+    expect(await captureInbox(background)).toMatchObject({
+      ok: true, saved: 1, added: 0, failed: 1, failedReasons: { "invalid counterpart_profile_url": 1 },
+    });
   });
 
   it("stops at the first sign-in failure instead of repeating it for every thread", async () => {

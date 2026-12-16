@@ -786,7 +786,9 @@ def test_a_capture_that_isnt_a_linkedin_thread_is_refused(running_listener: Any,
     listener, recorder, _ = running_listener
     status, body, _ = _post_json(listener, "/linkedin-messages/capture", {**_CONVERSATION, **change})
     assert status == HTTPStatus.BAD_REQUEST
-    assert "LinkedIn conversation" in json.loads(body)["error"]
+    reply = json.loads(body)
+    assert "LinkedIn conversation" in reply["error"]
+    assert reply["fields"] == [next(iter(change))]  # ai: claude-sonnet-5-5 | 2026-12-16 -- says which field was refused
     assert recorder.conversations == []
 
 

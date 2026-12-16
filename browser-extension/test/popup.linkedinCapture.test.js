@@ -130,13 +130,13 @@ describe("Capture recent conversations", () => {
   });
 
   it("flags conversations that failed and ones past the cap as an error, not a success", async () => {
-    const { $ } = openPopup(INBOX_URL, { ...SUMMARY, failed: 1, leftOver: 3, skipped: { group: 0, no_reply: 0 } });
+    const { $ } = openPopup(INBOX_URL, { ...SUMMARY, failed: 1, failedReasons: { "invalid counterpart_profile_url": 1 }, leftOver: 3, skipped: { group: 0, no_reply: 0 } });
     await vi.waitFor(() => expect($("capture-inbox-btn").style.display).toBe("flex"));
 
     $("capture-inbox-btn").click();
 
     await vi.waitFor(() => expect($("status-row").textContent).toBe(
-      "Saved 4 conversations to Leads › Suggested (3 new). 1 conversation could not be saved. 3 older conversations not sent (50 per capture, newest first).",
+      "Saved 4 conversations to Leads › Suggested (3 new). 1 conversation could not be saved: invalid counterpart_profile_url (1). 3 older conversations not sent (50 per capture, newest first).",
     ));
     expect($("status-row").className).toBe("status-row error");
   });

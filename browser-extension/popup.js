@@ -648,10 +648,13 @@ async function handleCaptureInbox() {
 }
 
 // What background.js's inbox capture summary means to the user.
-function captureInboxText({ saved, added, failed, skipped, leftOver, limit }) {
+function captureInboxText({ saved, added, failed, failedReasons, skipped, leftOver, limit }) {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const parts = [`Saved ${plural(saved, 'conversation')} to Leads › Suggested (${added} new).`];
-  if (failed) parts.push(`${plural(failed, 'conversation')} could not be saved.`);
+  if (failed) {
+    const why = Object.entries(failedReasons || {}).map(([reason, count]) => `${reason} (${count})`).join('; ');
+    parts.push(`${plural(failed, 'conversation')} could not be saved${why ? `: ${why}` : ''}.`);
+  }
   const left = (skipped?.group || 0) + (skipped?.no_reply || 0);
   if (left) parts.push(`Left out ${left}: group conversations and ones with nothing from the other person.`);
   if (leftOver) parts.push(`${plural(leftOver, 'older conversation')} not sent (${limit} per capture, newest first).`);
