@@ -30,9 +30,9 @@ or reprioritized.
       (extension 1.45.0, branch `evan-recruiter-leads-phase4`, passive only): the
       popup's "Capture recent conversations" on any LinkedIn messaging page sends
       every thread the inbox page already loaded (50 per capture, newest first) to
-      the existing capture route -- no request of its own to LinkedIn. Remaining:
-      confirm live that the `messengerConversations.*` response really has the
-      shape the recorder assumes (only the query name was seen), then merge.
+      the existing capture route -- no request of its own to LinkedIn. Verified live
+      2026-12-16 (extension 1.45.2: names and links come from the listed participants
+      when a list message's sender has none). Remaining: merge the branch.
       Plan and as-built notes: https://claude.ai/artifact/9nzqbq1K8oiRNx3sHgnoEa
 - [x] **Typed contact emails (home / work / LinkedIn / other / custom)** — done
       2026-11-22. Replaced `contacts.personal_email` / `email_address` with a
