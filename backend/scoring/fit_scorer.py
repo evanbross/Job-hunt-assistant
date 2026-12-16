@@ -36,12 +36,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, TypedDict
+from typing import TypedDict
 
 import config
 from backend.ai_provider import AIMessage, AIProviderClient
+from backend.db import Repositories
 from backend.resume.resume_prompt import resume_prompt_text
 from backend.rows.jobs import FitFeedbackRow
 from backend.rows.penalty_rules import PenaltyRuleRow
@@ -84,7 +84,7 @@ class ScoringInputs:
     fit_feedback: list[FitFeedbackRow]  # ai: claude-sonnet-5-5 | 2026-12-13
 
     @classmethod
-    def load(cls, repos: Mapping[str, Any], user_id: int) -> ScoringInputs:
+    def load(cls, repos: Repositories, user_id: int) -> ScoringInputs:
         resume_row = repos["resume"].get_latest(user_id)
         return cls(
             resume_text=(resume_row.content or "") if resume_row else "",

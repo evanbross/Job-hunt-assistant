@@ -27,9 +27,11 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
-from backend.db import DuplicateJobUrlError
+from backend.db import DuplicateJobUrlError, Repositories
 from backend.email.email_parser import KnownJobFields
 from backend.rows.jobs import DuplicateCandidate, JobRow
 from backend.rows.resumes import ResumeRow
@@ -153,10 +155,13 @@ class IngestHarness:
         self.service = ManualJobIngestService(_TEST_USER_ID, **service_kwargs)  # type: ignore[arg-type]
 
     def ingest(self, listing_text: str, **prepare_kwargs: object) -> ManualJobIngestResult:
-        inputs = ScoringInputs.load(
+        # ai: claude-sonnet-5-5 | 2026-12-15 -- load() reads only these three repos; the
+        # stubs implement just those methods, so they don't satisfy the full Repositories.
+        stub_repos = cast(
+            "Repositories",
             {"resume": StubResumeRepo(), "penalties": StubPenaltyRepo(), "jobs": self.job_repo},
-            _TEST_USER_ID,
         )
+        inputs = ScoringInputs.load(stub_repos, _TEST_USER_ID)
         prepared = self.service.prepare(listing_text, inputs=inputs, **prepare_kwargs)  # type: ignore[arg-type]
         return self.service.save(prepared, self.job_repo)
 
