@@ -16,8 +16,10 @@ the request Celery actually builds (its hostname, and prerun firing before START
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Iterator
+from typing import cast
 
 import pytest
 import redis
@@ -25,9 +27,11 @@ from celery import Celery
 from celery.app.trace import build_tracer
 
 import config
+from backend import task_liveness
 from backend.task_liveness import (
     HEARTBEAT_TTL_SECONDS,
     WorkerLiveness,
+    _Heartbeat,
     set_worker_liveness,
 )
 
@@ -155,3 +159,41 @@ def test_an_eager_call_records_nothing(
     probe.apply(task_id="eager-1")
 
     assert client.get(f"{prefix}:taskrun:eager-1") is None
+
+
+class _RedisDownAtFirstBeat(WorkerLiveness):
+    """Redis refuses the first heartbeat (still starting up), then accepts."""
+
+    def __init__(self) -> None:
+        super().__init__(cast(redis.Redis, None))
+        self.calls = 0
+        self.beat_landed = threading.Event()
+
+    def heartbeat(self, hostname: str, boot_id: str) -> None:
+        self.calls += 1
+        if self.calls == 1:
+            raise redis.ConnectionError("Redis not up yet")
+        self.beat_landed.set()
+
+    def sign_off(self, hostname: str, boot_id: str) -> None:
+        return None
+
+
+# ai: claude-opus-5-5 | 2026-12-17
+def test_a_failed_first_heartbeat_still_starts_the_heartbeat_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Redis blip at worker startup used to raise out of start() before the thread
+    started, so the worker never announced itself and all of its runs read as dead."""
+    monkeypatch.setattr(task_liveness, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    liveness = _RedisDownAtFirstBeat()
+    heartbeat = _Heartbeat(liveness, _HOST)
+
+    heartbeat.start()
+
+    assert liveness.beat_landed.wait(timeout=5)
+    heartbeat.stop()
+
+
+def test_stopping_a_heartbeat_that_never_started_does_not_raise() -> None:
+    _Heartbeat(_RedisDownAtFirstBeat(), _HOST).stop()
