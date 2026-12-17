@@ -1,0 +1,18 @@
+# Read by the nightly review tool in ../agents/Repo Reviews. Each check runs even if an
+# earlier one fails, so the morning report shows everything that is broken.
+copy_files = [".env"]  # untracked; the tests need LOCAL_POSTGRES_* from it
+
+[[checks]]
+name = "ruff"
+command = ["uv", "run", "--frozen", "ruff", "check", "."]
+timeout_seconds = 300
+
+[[checks]]
+name = "pyright"
+command = ["uv", "run", "--frozen", "pyright"]
+timeout_seconds = 900
+
+[[checks]]
+name = "pytest"
+command = ["uv", "run", "--frozen", "pytest", "-q"]
+timeout_seconds = 3600  # the full suite is ~25 minutes
