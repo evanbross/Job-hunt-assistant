@@ -27,7 +27,12 @@ from backend.db import (
 )
 from backend.db.job_columns import JobColumns
 from backend.rows.jobs import JobRow
-from backend.scanning.career_site_scanner import CareerSiteScanner
+from backend.scanning.career_site_scanner import (
+    CareerSiteJob,
+    CareerSiteScanner,
+    is_linkedin_job_url,
+)
+from backend.scanning.import_repair import linkedin_identity_updates
 from backend.scoring.fit_scorer import FitScorer, ScoringInputs
 from backend.scoring.jd_limits import RAW_JD_SNIPPET_MAX_CHARS
 from backend.scoring.job_validator import (
@@ -273,11 +278,12 @@ class JobHasNoUrlError(ValueError):
 # so the email scan/rescan routes (which only had the email digest body to score
 # against) can get the same real-JD fetch this button already does, instead of
 # a second copy of the fetch-and-threshold logic.
-def fetch_jd_from_url(source: str, url: str, existing_text: str = "") -> str:
-    """Fetch *url*'s JD via CareerSiteScanner. Returns "" on fetch failure, or
-    when the fetched text is too short to use (MIN_REFRESHED_TEXT_CHARS) --
-    a login wall, an error page, or a client-rendered shell the caller should
-    fall back from rather than trust.
+def fetch_job_from_url(source: str, url: str, existing_text: str = "") -> CareerSiteJob | None:
+    """Fetch *url* via CareerSiteScanner. Returns None on fetch failure, or when the
+    fetched text is too short to use (MIN_REFRESHED_TEXT_CHARS) -- a login wall, an
+    error page, or a client-rendered shell the caller should fall back from rather
+    than trust. Otherwise the fetched job, with its text already carrying any
+    workplace-type badge preserved from *existing_text*.
 
     *existing_text* is whatever JD text is already stored for this job (email
     digest snippet, a prior capture); passing it preserves a workplace-type
@@ -287,11 +293,21 @@ def fetch_jd_from_url(source: str, url: str, existing_text: str = "") -> str:
         fetched = CareerSiteScanner().scan_single_job_url(source, url)
     # URLError, timeouts and SSL errors are OSErrors; UnsafeUrlError is a ValueError.
     except (ValueError, OSError, HTTPException) as exc:
-        logger.debug("fetch_jd_from_url: fetch failed for %s: %s", url, exc)
-        return ""
+        logger.debug("fetch_job_from_url: fetch failed for %s: %s", url, exc)
+        return None
     # ai: claude-sonnet-5 | 2026-08-21 (moved from routes/jobs.py)
     new_text = ensure_workplace_type_preserved(fetched["job_text"], existing_text)
-    return new_text if len(new_text) >= MIN_REFRESHED_TEXT_CHARS else ""
+    if len(new_text) < MIN_REFRESHED_TEXT_CHARS:
+        return None
+    return CareerSiteJob(**{**fetched, "job_text": new_text})
+
+
+# ai: claude-sonnet-5-5 | 2026-12-17 -- the text-only view of fetch_job_from_url, kept
+# for callers (the email rescan route) that have no use for the fetched title/company.
+def fetch_jd_from_url(source: str, url: str, existing_text: str = "") -> str:
+    """fetch_job_from_url's JD text, or "" when nothing usable was fetched."""
+    fetched = fetch_job_from_url(source, url, existing_text)
+    return fetched["job_text"] if fetched else ""
 
 
 # ai: claude-opus-5-5 | 2026-11-13 -- extracted from routes/jobs.py's
@@ -317,19 +333,32 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> JobRow | None
         inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
 
     t0 = time.monotonic()
-    new_text = fetch_jd_from_url(str(job.source or ""), url, job_description_text(job))
+    fetched = fetch_job_from_url(str(job.source or ""), url, job_description_text(job))
+    new_text = fetched["job_text"] if fetched else ""
     logger.info(
         "refresh_job_description_from_url: job %d fetched %d chars in %.1fs",
         job_id,
         len(new_text),
         time.monotonic() - t0,
     )
-    if not new_text:
+    if fetched is None:
         return None
 
+    # ai: claude-sonnet-5-5 | 2026-12-17
+    # LinkedIn's guest listing is a structured source, so a Re-fetch lets it correct a
+    # wrong company and title (job 10168 stored a whole search card as the title). Worked
+    # out before scoring so the score sees the corrected title, not the garbled one.
+    # Other sites' fetched title/company come from page chrome of varying quality, so
+    # they are still left alone.
+    identity_updates = (
+        linkedin_identity_updates(job, fetched, correct_any_title=True)
+        if is_linkedin_job_url(url)
+        else {}
+    )
+
     score_result = FitScorer(user_id).score(
-        job_title=str(job.job_title or ""),
-        company=str(job.company or ""),
+        job_title=str(identity_updates.get("job_title") or job.job_title or ""),
+        company=str(identity_updates.get("company") or job.company or ""),
         email_body=new_text,
         resume_text=inputs.resume_text,
         penalty_rules=inputs.penalty_rules,
@@ -348,6 +377,7 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> JobRow | None
             job_id,
             {
                 **new_fields,
+                **identity_updates,  # ai: claude-sonnet-5-5 | 2026-12-17
                 "fit_score": fit_score,
                 "fit_reasoning": score_result["reasoning"],
                 "salary_min": score_result["salary_min"],

@@ -69,11 +69,13 @@ def _job(user_id: int, job_id: int) -> JobRow:  # ai: claude-opus-5-5 | 2026-12-
     return job
 
 
-def _fake_fetch(monkeypatch: pytest.MonkeyPatch, job_text: str = _JD) -> None:
+def _fake_fetch(
+    monkeypatch: pytest.MonkeyPatch, job_text: str = _JD, job_title: str = "SRE", company: str = "",
+) -> None:  # ai: claude-sonnet-5-5 | 2026-12-17 -- job_title/company parameters
     def scan_single_job_url(self: object, site_name: str, job_url: str) -> CareerSiteJob:
-        return CareerSiteJob(site_name=site_name, site_url=job_url, job_title="SRE", job_url=job_url,
+        return CareerSiteJob(site_name=site_name, site_url=job_url, job_title=job_title, job_url=job_url,
                              job_text=job_text, posted_at=None, confidence_level="high",
-                             confidence_score=100)
+                             confidence_score=100, company=company)
 
     monkeypatch.setattr(jd_enrichment.CareerSiteScanner, "scan_single_job_url", scan_single_job_url)
 
@@ -131,6 +133,83 @@ def test_replaces_a_stale_stored_job_description(user_id: int, monkeypatch: pyte
     stored = _job(user_id, job_id)
     assert stored.job_description == _JD
     assert stored.job_queue_status == "triage"
+
+
+# ai: claude-sonnet-5-5 | 2026-12-17
+_LINKEDIN_URL = "https://www.linkedin.com/jobs/view/4503741999/"
+_GLUED_TITLE = (
+    "Senior Principal/Principal Software Engineer ToastUnited States (Remote)"
+    "1 connection works herePosted 20 minutes ago20 minutes ago · Be an early applicant"
+)
+
+
+def _score_inputs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Fake the scorer, recording the (job_title, company) it was asked to score."""
+    seen: list[tuple[str, str]] = []
+
+    def fake(self: object, **kwargs: Any) -> ScoreResult:
+        seen.append((kwargs["job_title"], kwargs["company"]))
+        return ScoreResult(score=70, reasoning="fits", salary_min=None, salary_max=None, industry_summary=None)
+
+    monkeypatch.setattr(jd_enrichment.FitScorer, "score", fake)
+    return seen
+
+
+def test_refetching_a_linkedin_job_corrects_its_title_and_company(
+    user_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Job 10168: the capture stored a whole search card as the title (and no company).
+    Re-fetch reads LinkedIn's own listing, so it must fix both, and score the job under
+    the corrected title rather than the garbled one."""
+    job_id = _insert_job(user_id, url=_LINKEDIN_URL, job_title=_GLUED_TITLE, company="", source="LinkedIn")
+    _fake_fetch(monkeypatch, job_title="Senior Principal/Principal Software Engineer", company="Toast")
+    scored_as = _score_inputs(monkeypatch)
+
+    refresh_job_description_from_url(user_id, job_id)
+
+    stored = _job(user_id, job_id)
+    assert (stored.job_title, stored.company) == ("Senior Principal/Principal Software Engineer", "Toast")
+    assert scored_as == [("Senior Principal/Principal Software Engineer", "Toast")]
+    assert stored.job_description == _JD  # the description is still refreshed too
+
+
+def test_refetching_a_linkedin_job_keeps_a_matching_company_spelling(
+    user_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = _insert_job(user_id, url=_LINKEDIN_URL, job_title=_GLUED_TITLE, company="Toast, Inc.", source="LinkedIn")
+    _fake_fetch(monkeypatch, job_title="Senior Principal/Principal Software Engineer", company="Toast")
+    _score_inputs(monkeypatch)
+
+    refresh_job_description_from_url(user_id, job_id)
+
+    assert _job(user_id, job_id).company == "Toast, Inc."
+
+
+def test_refetching_a_linkedin_job_never_writes_the_untitled_placeholder(
+    user_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = _insert_job(user_id, url=_LINKEDIN_URL, job_title="Staff Engineer", company="Toast", source="LinkedIn")
+    _fake_fetch(monkeypatch, job_title="Untitled Job", company="")
+    _score_inputs(monkeypatch)
+
+    refresh_job_description_from_url(user_id, job_id)
+
+    assert _job(user_id, job_id).job_title == "Staff Engineer"
+
+
+def test_refetching_a_non_linkedin_job_still_leaves_title_and_company_alone(
+    user_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Other sites' fetched titles come from page chrome of varying quality, so only
+    LinkedIn's structured listing is trusted to overwrite what is stored."""
+    job_id = _insert_job(user_id, job_title="Site Reliability Engineer", company="PostHog")
+    _fake_fetch(monkeypatch, job_title="SRE", company="Some Other Co")
+    _score_inputs(monkeypatch)
+
+    refresh_job_description_from_url(user_id, job_id)
+
+    stored = _job(user_id, job_id)
+    assert (stored.job_title, stored.company) == ("Site Reliability Engineer", "PostHog")
 
 
 @pytest.mark.parametrize("status", ["possible_duplicate", "skipped", "applied"])

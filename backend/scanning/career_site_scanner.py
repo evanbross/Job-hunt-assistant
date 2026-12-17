@@ -928,6 +928,12 @@ def _linkedin_job_id(parsed: ParseResult) -> str | None:
     return m.group(1) if m else None
 
 
+# ai: claude-sonnet-5-5 | 2026-12-17 -- one definition of "a LinkedIn job URL"; the
+# ingest service and Re-fetch each used to spell this check inline.
+def is_linkedin_job_url(url: str) -> bool:
+    return "linkedin.com/jobs" in url.lower()
+
+
 _LINKEDIN_TITLE_SUFFIX_RE = re.compile(r"\s*\|\s*LinkedIn\s*$", re.IGNORECASE)
 
 
@@ -959,6 +965,15 @@ def split_linkedin_page_title(page_title: str) -> tuple[str, str]:
         job_title = rest.rpartition(" in ")[0].strip() or rest.strip()
         if company.strip() and job_title:
             return company.strip(), job_title
+    # ai: claude-sonnet-5-5 | 2026-12-17
+    # "Title | Company | LinkedIn" -- the public page's current format (confirmed live,
+    # job 4503741999). Checked before " at " so a title like "Engineer at Scale" keeps
+    # its own " at ". The company is always the last segment, so a " | " inside the
+    # title stays in the title.
+    if " | " in clean:
+        pipe_title, _, pipe_company = clean.rpartition(" | ")
+        if pipe_title.strip() and pipe_company.strip():
+            return pipe_company.strip(), pipe_title.strip()
     at_match = re.search(r"^(.+?)\s+at\s+(.+)$", clean)
     if at_match:
         return at_match.group(2).strip(), at_match.group(1).strip()

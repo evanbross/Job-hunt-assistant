@@ -541,6 +541,75 @@ def test_ingest_prefers_fetched_company_and_title_for_linkedin_over_wrong_dom_ca
     assert result.job.job_title == "Staff Backend Engineer"
 
 
+def _linkedin_scanner(title: str, company: str) -> StubCareerSiteScanner:
+    url = "https://www.linkedin.com/jobs/view/4503741999/"
+    return StubCareerSiteScanner(
+        job={
+            "site_name": "LinkedIn", "site_url": url, "job_title": title, "job_url": url,
+            "job_text": "Full job description text. " * 30, "posted_at": None,
+            "confidence_level": "high", "confidence_score": 100, "company": company,
+        }
+    )
+
+
+def _parsed_linkedin_job(job_title: str, company: str) -> dict[str, object]:
+    return {
+        "company": company, "job_title": job_title, "url": "https://www.linkedin.com/jobs/view/4503741999/",
+        "source": "", "certainty_level": "low", "certainty_score": 40, "certainty_reason": "",
+    }
+
+
+# ai: claude-sonnet-5-5 | 2026-12-17
+def test_extension_title_override_does_not_beat_the_linkedin_guest_api_title() -> None:
+    """Job 10168: an automatic capture ran in an unpainted background tab, so the
+    extension sent a whole search card's text as job_title (company ""). The caller
+    passes the extension's title as job_title_override, and an override used to beat
+    the freshly fetched guest-API title the code above already trusts for LinkedIn.
+    For a listener (extension) capture of a LinkedIn URL, the fetched title and
+    company must win."""
+    garbled = (
+        "Senior Principal/Principal Software Engineer ToastUnited States (Remote)"
+        "1 connection works herePosted 20 minutes ago20 minutes ago · Be an early applicant"
+    )
+    service = IngestHarness(
+        StubJobRepo(),
+        parser=StubParser([_parsed_linkedin_job(garbled, company="")]),
+        scorer=StubScorer(score=85),
+        career_site_scanner=_linkedin_scanner("Senior Principal/Principal Software Engineer", "Toast"),
+    )
+
+    result = service.ingest(
+        f"{garbled}\nCompany: \nURL: https://www.linkedin.com/jobs/view/4503741999/",
+        source_url="https://www.linkedin.com/jobs/view/4503741999/",
+        job_title_override=garbled,
+        trigger="listener",
+    )
+
+    assert result.job.job_title == "Senior Principal/Principal Software Engineer"
+    assert result.job.company == "Toast"
+
+
+# ai: claude-sonnet-5-5 | 2026-12-17
+def test_a_title_the_user_typed_still_beats_the_linkedin_guest_api_title() -> None:
+    """The guest-API preference is only for the extension's DOM scrape. A title the
+    user typed into the manual-add form is a deliberate choice and must stay."""
+    service = IngestHarness(
+        StubJobRepo(),
+        parser=StubParser([_parsed_linkedin_job("Some scraped title", company="")]),
+        scorer=StubScorer(score=85),
+        career_site_scanner=_linkedin_scanner("Senior Principal/Principal Software Engineer", "Toast"),
+    )
+
+    result = service.ingest(
+        "Listing text\nURL: https://www.linkedin.com/jobs/view/4503741999/",
+        source_url="https://www.linkedin.com/jobs/view/4503741999/",
+        job_title_override="My own title for this role",
+        trigger="ui",
+    )
+
+    assert result.job.job_title == "My own title for this role"
+
+
 def test_ingest_from_public_job_url_without_pasted_text() -> None:
     job_repo = StubJobRepo()
     service = IngestHarness(

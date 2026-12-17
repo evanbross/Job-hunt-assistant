@@ -47,9 +47,13 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.scanning.career_site_scanner import split_linkedin_page_title
+from backend.scanning.career_site_scanner import (
+    CareerSiteJob,
+    split_linkedin_page_title,
+)
 from backend.scanning.import_repair import (
     apply_linkedin_repair,
+    linkedin_identity_updates,
     repair_linkedin_company,
 )
 from tests.row_factories import job_row
@@ -66,7 +70,7 @@ class FakeJobUpdater:
         self.updates.append((user_id, job_id, fields))
 
 
-def _fetched(company: str = "", job_title: str = "Staff Software Engineer") -> dict:
+def _fetched(company: str = "", job_title: str = "Staff Software Engineer") -> CareerSiteJob:  # ai: claude-sonnet-5-5 | 2026-12-17 -- was -> dict
     return {
         "site_name": "LinkedIn",
         "site_url": _URL,
@@ -267,7 +271,61 @@ def test_apply_linkedin_repair_splits_hiring_format_fallback_title() -> None:
         # A clean guest-API title has no suffix and must never be split.
         ("Software Engineer, Data at Scale", ("", "Software Engineer, Data at Scale")),
         ("Staff Engineer | LinkedIn", ("", "Staff Engineer")),
+        # ai: claude-sonnet-5-5 | 2026-12-17 -- LinkedIn's live public page (confirmed
+        # 2026-12-17, job 4503741999): "Title | Company | LinkedIn". Without this the
+        # guest-API fallback stored "Senior ... Engineer | Toast" as the title.
+        (
+            "Senior Principal/Principal Software Engineer | Toast | LinkedIn",
+            ("Toast", "Senior Principal/Principal Software Engineer"),
+        ),
+        # Company is always last, so a " | " inside the title stays in the title.
+        ("Staff Engineer | Platform | Acme | LinkedIn", ("Acme", "Staff Engineer | Platform")),
     ],
 )
 def test_split_linkedin_page_title(page_title: str, expected: tuple[str, str]) -> None:
     assert split_linkedin_page_title(page_title) == expected
+
+
+# ai: claude-sonnet-5-5 | 2026-12-17
+_GLUED_TITLE = (
+    "Senior Principal/Principal Software Engineer ToastUnited States (Remote)"
+    "1 connection works herePosted 20 minutes ago20 minutes ago · Be an early applicant"
+)
+
+
+def test_identity_updates_leave_a_real_title_alone_by_default() -> None:
+    """The import path's rule, unchanged: a rescan never overwrites a title."""
+    existing_job = job_row(id=10168, company="Toast", job_title=_GLUED_TITLE)
+
+    updates = linkedin_identity_updates(
+        existing_job, _fetched(company="Toast", job_title="Senior Principal/Principal Software Engineer")
+    )
+
+    assert updates == {}
+
+
+def test_identity_updates_can_correct_any_title_when_the_user_asked_for_a_refetch() -> None:
+    """Job 10168: the stored title is a whole search card's text, not just the
+    company's name, so only an explicit Re-fetch (correct_any_title) replaces it."""
+    existing_job = job_row(id=10168, company="", job_title=_GLUED_TITLE)
+
+    updates = linkedin_identity_updates(
+        existing_job,
+        _fetched(company="Toast", job_title="Senior Principal/Principal Software Engineer"),
+        correct_any_title=True,
+    )
+
+    assert updates == {
+        "company": "Toast",
+        "job_title": "Senior Principal/Principal Software Engineer",
+    }
+
+
+def test_identity_updates_never_write_the_untitled_placeholder_even_when_asked() -> None:
+    existing_job = job_row(id=1, company="Toast", job_title=_GLUED_TITLE)
+
+    updates = linkedin_identity_updates(
+        existing_job, _fetched(company="Toast", job_title="Untitled Job"), correct_any_title=True
+    )
+
+    assert updates == {}

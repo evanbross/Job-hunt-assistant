@@ -46,6 +46,7 @@ from backend.scanning.career_site_scanner import (
     UNTITLED_JOB_TITLE,
     CareerSiteJob,
     CareerSiteScanner,
+    is_linkedin_job_url,
     split_linkedin_page_title,
 )
 from backend.scoring.duplicate_checker import DuplicateChecker
@@ -188,6 +189,14 @@ class ManualJobIngestService:
             certainty_reason="",
         )
         score_body = normalized_text
+        # ai: claude-sonnet-5-5 | 2026-12-17
+        # Set when LinkedIn's freshly fetched guest-API company/title replaced the
+        # extension's DOM scrape in `parsed` below. An extension capture's
+        # company/title also arrive as *_override, which otherwise win over `parsed`
+        # -- so without these flags the guest-API values the code trusts for
+        # LinkedIn were thrown away whenever the extension sent any text (job 10168).
+        linkedin_fetch_company_wins = False
+        linkedin_fetch_title_wins = False
 
         if normalized_text:
             parsed_jobs = self._parser.parse(
@@ -211,7 +220,7 @@ class ManualJobIngestService:
             # the full description from the job URL so scoring and the stored
             # snippet aren't based on near-empty text.
             job_url = str(parsed.get("url") or "").strip()
-            is_linkedin_job = "linkedin.com/jobs" in job_url.lower()
+            is_linkedin_job = is_linkedin_job_url(job_url)
             # ai: claude-sonnet-5 | 2026-07-26
             # A LinkedIn DOM capture can be long yet still miss salary/compensation
             # (LinkedIn's own listing frequently omits it; it only shows up on the
@@ -272,8 +281,10 @@ class ManualJobIngestService:
                     if is_linkedin_job:
                         if fetched_company:
                             parsed["company"] = fetched_company
+                            linkedin_fetch_company_wins = is_streamed  # ai: claude-sonnet-5-5 | 2026-12-17
                         if fetched_title and fetched_title != UNTITLED_JOB_TITLE:  # ai: claude-opus-5-5 | 2026-10-13
                             parsed["job_title"] = fetched_title
+                            linkedin_fetch_title_wins = is_streamed  # ai: claude-sonnet-5-5 | 2026-12-17
                     else:
                         # ai: claude-sonnet-4-6 | 2026-06-27
                         # Propagate company/title from the fetched job if the
@@ -302,9 +313,18 @@ class ManualJobIngestService:
             )
             score_body = fetched_job["job_text"]
 
-        company = normalized_company_override or (parsed.get("company") or "").strip()
+        # ai: claude-sonnet-5-5 | 2026-12-17 -- an override from a person (manual add form)
+        # still wins; one from the extension's own DOM scrape does not beat a value
+        # fetched from LinkedIn's guest API (see linkedin_fetch_*_wins above).
+        company = (
+            (parsed.get("company") or "").strip()
+            if linkedin_fetch_company_wins
+            else normalized_company_override or (parsed.get("company") or "").strip()
+        )
         job_title = (
-            normalized_job_title_override or (parsed.get("job_title") or "").strip()
+            (parsed.get("job_title") or "").strip()
+            if linkedin_fetch_title_wins
+            else normalized_job_title_override or (parsed.get("job_title") or "").strip()
         )
         url = normalized_source_url or (parsed.get("url") or "").strip()
         # ai: claude-sonnet-5 | 2026-09-09
@@ -475,7 +495,7 @@ class ManualJobIngestService:
         above."""
         if not job_url.startswith("https://"):
             return False
-        is_linkedin_job = "linkedin.com/jobs" in job_url.lower()
+        is_linkedin_job = is_linkedin_job_url(job_url)
         return len(captured_text) < _MIN_DESCRIPTION_CHARS or is_linkedin_job
 
     # ai: claude-sonnet-4-6 | 2026-06-09

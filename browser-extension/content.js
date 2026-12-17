@@ -1221,6 +1221,29 @@
   // read title/company from lines[0]/lines[1] once the old classed selectors
   // come up empty, rather than guessing new class names that will just get
   // re-hashed on LinkedIn's next deploy.
+  // ai: claude-sonnet-5-5 | 2026-12-17
+  // One entry per text node, whitespace-collapsed, adjacent repeats dropped. Used instead
+  // of innerText.split('\n') for LinkedIn cards: innerText only has line breaks when the
+  // page is actually rendered. An automatic capture runs in a background tab that is never
+  // painted, where Chrome returns plain textContent -- no separators -- and the whole card
+  // ("Title Company Location ... Posted 6 hours ago") came back as one line, which became
+  // the job title (job 10168, 2026-12-17; the payload had company "" and the snippet
+  // equal to the title). Text nodes are the same in a painted and an unpainted tab.
+  function textNodeLines(el) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const lines = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest('script, style')) continue;
+      const text = node.nodeValue.replace(/\s+/g, ' ').trim();
+      if (text && text !== lines[lines.length - 1]) lines.push(text);
+    }
+    return lines;
+  }
+
+  // LinkedIn puts a hidden accessibility label ahead of a verified job's real title,
+  // e.g. "Selected, Buyer (Verified job)" before "Buyer" (confirmed live 2026-12-17).
+  const LINKEDIN_VERIFIED_LABEL_RE = /\(Verified job\)\s*$/i;
+
   function buildLinkedInSearchPayload() {
     const jobIds = new Set();
     const jobs = [];
@@ -1250,17 +1273,14 @@
       );
 
       const url = `https://www.linkedin.com/jobs/view/${id}/`;
-      const textLines = card.innerText.split('\n').map(l => l.trim()).filter(Boolean);
-      // ai: claude-sonnet-5 | 2026-10-15
-      // Collapse immediately-adjacent duplicate lines before indexing -- confirmed
-      // live (job 4407130909, "UpSmith"): some cards repeat the title line a
-      // second time (likely a hidden a11y label) before the real company line,
-      // which made the naive lines[1] fallback read that duplicate instead of
-      // the company. Other cards (job 4468808388, "Cloud Campaign") have no
-      // such duplicate, so this must collapse rather than always skip line 0.
-      const dedupedLines = textLines.filter((line, i) => i === 0 || line !== textLines[i - 1]);
-      const title = titleEl?.innerText.trim() || dedupedLines[0] || 'Unknown Title';
-      const company = companyEl?.innerText.trim() || dedupedLines[1] || '';
+      // ai: claude-sonnet-5-5 | 2026-12-17 -- was card.innerText.split('\n') plus an
+      // adjacent-duplicate collapse (job 4407130909, "UpSmith": some cards repeat the
+      // title line before the company; textNodeLines collapses those the same way).
+      const textLines = textNodeLines(card);
+      const contentLines = LINKEDIN_VERIFIED_LABEL_RE.test(textLines[0] || '') ? textLines.slice(1) : textLines;
+      const title = (titleEl && textNodeLines(titleEl)[0]) || contentLines[0] || 'Unknown Title';
+      const titleIndex = contentLines.indexOf(title);
+      const company = (companyEl && textNodeLines(companyEl)[0]) || (titleIndex >= 0 ? contentLines[titleIndex + 1] : '') || '';
       // ai: claude-sonnet-5 | 2026-10-14
       // The compact per-card AI match badge ("You'd be a top applicant") --
       // confirmed live as a stable, semantically-named class (unlike the
@@ -1271,7 +1291,7 @@
         url,
         job_title: title,
         company,
-        listing_text: `${title}\nCompany: ${company}\nURL: ${url}\n\nSnippet:\n${card.innerText.trim()}`,
+        listing_text: `${title}\nCompany: ${company}\nURL: ${url}\n\nSnippet:\n${textLines.join('\n')}`,
         ai_insight: aiInsight,
       });
     });
@@ -1282,7 +1302,7 @@
         if (!m || jobIds.has(m[1])) return;
         jobIds.add(m[1]);
         const url = `https://www.linkedin.com/jobs/view/${m[1]}/`;
-        jobs.push({ url, job_title: link.innerText.trim() || 'LinkedIn Job', company: '', listing_text: `URL: ${url}` });
+        jobs.push({ url, job_title: textNodeLines(link)[0] || 'LinkedIn Job', company: '', listing_text: `URL: ${url}` });
       });
     }
 

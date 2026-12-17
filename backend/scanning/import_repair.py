@@ -134,7 +134,7 @@ def apply_linkedin_repair(
     existing_job: JobRow,  # ai: claude-opus-5-5 | 2026-12-13
     fetched: CareerSiteJob,  # ai: claude-opus-5-5 | 2026-12-12
 ) -> bool:
-    """repair_linkedin_company's decision half, given an already-fetched job.
+    """repair_linkedin_company's write half, given an already-fetched job.
 
     Split out so run_import_task can hand in the result of its concurrent JD
     prefetch instead of fetching every existing LinkedIn job a second time —
@@ -146,6 +146,31 @@ def apply_linkedin_repair(
     job_title="Airbnb"), the signature of content.js's broken LinkedIn DOM
     capture shifting fields by one. Any other stored title is left alone so
     a rescan never overwrites a title the user edited.
+    """
+    updates = linkedin_identity_updates(existing_job, fetched)
+    if not updates:
+        return False
+    jobs_repo.update(user_id, existing_job.id, updates)
+    return True
+
+
+# ai: claude-sonnet-5-5 | 2026-12-17 -- the decision half of apply_linkedin_repair,
+# split out so "Re-fetch from URL" can work out the corrected title/company *before*
+# it scores the job (and write them in the same update as the description).
+def linkedin_identity_updates(
+    existing_job: JobRow,
+    fetched: CareerSiteJob,
+    *,
+    correct_any_title: bool = False,
+) -> dict[str, Any]:
+    """The company/title fields that differ from LinkedIn's own listing, as an update dict.
+
+    The company is corrected when missing or when it doesn't fuzzy-match the fetched one.
+    By default a title is only corrected when it is blank or just the company's name, so
+    an import rescan never overwrites a title the user edited. *correct_any_title* is for
+    an explicit user-triggered Re-fetch, which asked for the listing to win: it also
+    replaces a title that is neither (job 10168: a whole search card's text). Either way
+    the "Untitled Job" placeholder is never written.
     """
     existing_company = str(existing_job.company or "").strip()
     existing_title = str(existing_job.job_title or "").strip()
@@ -167,17 +192,13 @@ def apply_linkedin_repair(
         fetched_company.casefold(),
     }
     if (
-        title_is_company_echo
+        (title_is_company_echo or correct_any_title)
         and parsed_title
         and parsed_title != UNTITLED_JOB_TITLE
         and parsed_title != existing_title
     ):
         updates["job_title"] = parsed_title
-
-    if not updates:
-        return False
-    jobs_repo.update(user_id, existing_job.id, updates)
-    return True
+    return updates
 
 
 # ai: claude-opus-5-5 | 2026-11-13
