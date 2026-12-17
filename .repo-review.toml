@@ -1,6 +1,7 @@
 # Read by the nightly review tool in ../agents/Repo Reviews. Each check runs even if an
 # earlier one fails, so the morning report shows everything that is broken.
 copy_files = [".env"]  # untracked; the tests need LOCAL_POSTGRES_* from it
+sibling_dirs = ["infra"]  # pyproject.toml has zt-common = { path = "../infra/zt-common" }
 
 [[checks]]
 name = "ruff"
