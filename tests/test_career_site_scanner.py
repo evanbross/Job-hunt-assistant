@@ -36,6 +36,7 @@ from backend.scanning.career_site_scanner import (
     _MAX_JOBS_PER_SITE,
     CareerSiteJob,
     CareerSiteScanner,
+    PostingClosedError,
     ScanOutcome,
     _detect_embedded_ashby_base_url,
     _detect_embedded_greenhouse_token,
@@ -1315,8 +1316,11 @@ _PAGE_CHROME = "<html><body><main><p>" + "Log in or create an account to continu
 def test_scan_single_job_url_rejects_a_redirect_that_lost_the_posting(
     job_url: str, final_url: str, reason: str
 ) -> None:
-    with pytest.raises(ValueError, match=reason):
+    with pytest.raises(ValueError, match=reason) as raised:
         _scan_single_page(job_url, _PAGE_CHROME, final_url=final_url)
+    # ai: claude-sonnet-5-5 | 2026-12-18 -- only a gone posting is "closed"; a sign-in wall
+    # says nothing about the posting, so it must still fall back to a browser capture.
+    assert isinstance(raised.value, PostingClosedError) is (reason == "no longer listed")
 
 
 # ai: claude-opus-5-5 | 2026-12-09
@@ -1343,7 +1347,7 @@ def test_scan_single_job_url_rejects_a_filled_phenom_posting() -> None:
         + "</p></main></body></html>"
     )
 
-    with pytest.raises(ValueError, match="has been filled"):
+    with pytest.raises(PostingClosedError, match="has been filled"):
         _scan_single_page("https://jobs.cvshealth.com/us/en/job/R1070115/principal-ai-engineer", page_html)
 
 

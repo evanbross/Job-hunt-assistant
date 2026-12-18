@@ -107,6 +107,7 @@ from backend.rows.jobs import JobRow
 from backend.rows.stages import StageRow
 from backend.scanning.board_url_expansion import expand_board_url_parsed_jobs
 from backend.scanning.career_site_scanner import CareerSiteScanner
+from backend.scanning.closed_req_record import record_closed_req_if_active
 from backend.scanning.closed_req_scan_helpers import (
     canonicalize_wttj_url,  # ai: claude-fable-5 | 2026-07-17
     rate_limit_backoff_seconds,  # ai: claude-fable-5 | 2026-07-17
@@ -128,6 +129,7 @@ from backend.scoring.fit_scorer import FitScorer, ScoringInputs
 from backend.scoring.jd_enrichment import (  # ai: claude-opus-5-5 | 2026-11-13
     JobHasNoUrlError,
     JobNotFoundError,
+    JobPostingClosedError,
     description_fields,
     queue_tracking_link_jd_capture,
     refresh_job_description_from_url,
@@ -1113,7 +1115,7 @@ def return_job_to_queue(job_id: int) -> ResponseReturnValue:
         # ai: claude-sonnet-5 | 2026-07-22
         # jobs.job_queue_status stays 'applied' for the whole sheet-tracked lifecycle — real
         # progress (including auto-detected outcomes like req_closed/ghosted, see
-        # applications.py's _record_closed_req / mark_ghost_applications) lives only
+        # closed_req_record.py's record_closed_req / mark_ghost_applications) lives only
         # in application_stages. Without this check, returning a job whose latest
         # stage is terminal wipes it back to an active pending_review/triage status
         # while leaving that terminal stage behind — which then permanently hides
@@ -1372,6 +1374,28 @@ def refresh_job_from_url(job_id: int) -> ResponseReturnValue:
         return jsonify({"error": "Job not found"}), 404
     except JobHasNoUrlError:
         return jsonify({"error": "Job has no URL — cannot re-fetch"}), 422
+    except JobPostingClosedError as closed:
+        # ai: claude-sonnet-5-5 | 2026-12-18
+        # The page itself says the posting is gone, so a browser capture would only find
+        # the same page: record the job as closed instead of queueing one. A 409 so the
+        # three Re-fetch callers show the message without a new response shape.
+        recorded = record_closed_req_if_active(
+            user_id, closed.job, urlparse(str(closed.job.url or "")).netloc
+        )
+        logger.info("refresh-from-url: job %d posting closed (%s)", job_id, closed)
+        return (
+            jsonify(
+                {
+                    "error": "This posting has closed. "
+                    + (
+                        "The job was marked Req Closed."
+                        if recorded
+                        else "The job was already resolved, so its status was left as is."
+                    )
+                }
+            ),
+            409,
+        )
     except Exception as exc:
         logger.warning("refresh-from-url: scoring failed for job %d: %s", job_id, exc)
         return jsonify(

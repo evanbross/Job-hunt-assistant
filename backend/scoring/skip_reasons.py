@@ -86,7 +86,7 @@ def is_req_closed_job_row(job: JobRow | DuplicateCandidate) -> bool:
     """True when the job itself is skipped as a closed requisition.
 
     A closed req is recorded in one of two places, mirroring
-    routes/applications.py's _record_closed_req:
+    backend/scanning/closed_req_record.py's record_closed_req:
       * pre-triage queue jobs: status "skipped" + skip_reason "req_closed" on
         the jobs row itself;
       * jobs already on the Applications Sheet: a 'req_closed' application_stages

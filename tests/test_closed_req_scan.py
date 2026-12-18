@@ -43,6 +43,7 @@ from backend.db import CaptureQueueOrigin, open_repositories
 from backend.db.job_queue_query import JobQueueQuery, JobQueueView
 from backend.db.repositories.user_accounts import DEFAULT_ADMIN_EMAIL
 from backend.db.row_level_security import set_current_user
+from backend.scanning.closed_req_record import record_closed_req
 from backend.scanning.closed_req_scan_helpers import (  # ai: claude-fable-5 | 2026-07-17
     RATE_LIMIT_DEFAULT_BACKOFF_SECONDS,
     canonicalize_wttj_url,
@@ -59,7 +60,6 @@ from routes.applications import (
     _closed_req_browser_queue_snapshot,
     _closed_req_candidates,
     _detect_closed_req_platform,  # ai: claude-fable-5 | 2026-07-16
-    _record_closed_req,
     applications_bp,  # ai: claude-fable-5 | 2026-07-16
     run_req_closed_scan_task,  # ai: claude-sonnet-5 | 2026-08-20
     submit_closed_req_capture,
@@ -449,7 +449,7 @@ def test_record_closed_req_uses_a_stage_for_sheet_tracked_jobs(
     finally:
         repos["conn"].close()
 
-    _record_closed_req(user_id, job_row(id=job_id, on_sheet=1), "LinkedIn", "2026-07-02")  # ai: claude-opus-5-5 | 2026-12-13
+    record_closed_req(user_id, job_row(id=job_id, on_sheet=1), "LinkedIn", "2026-07-02")  # ai: claude-opus-5-5 | 2026-12-13
 
     repos = _repos_as(user_id)
     try:
@@ -483,7 +483,7 @@ def test_record_closed_req_skips_queue_job_out_of_job_queue(
     finally:
         repos["conn"].close()
 
-    _record_closed_req(user_id, job, "LinkedIn", "2026-07-02")
+    record_closed_req(user_id, job, "LinkedIn", "2026-07-02")
 
     repos = _repos_as(user_id)
     try:

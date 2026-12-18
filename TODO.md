@@ -7,7 +7,7 @@ or reprioritized.
 
 ## Features
 
-- [ ] **Recruiter lead tracking, phase 4 (optional live LinkedIn inbox sync)** —
+- [x] **Recruiter lead tracking, phase 4 (optional live LinkedIn inbox sync)** —
       Phase 1 (Leads tab, call/message/note log, people on a lead, rich-text notes)
       and Phase 2 (call-notes import with confirm-first AI extraction; LinkedIn
       `messages.csv` import into a "Suggested leads" inbox, one suggestion per
@@ -32,7 +32,8 @@ or reprioritized.
       every thread the inbox page already loaded (50 per capture, newest first) to
       the existing capture route -- no request of its own to LinkedIn. Verified live
       2026-12-16 (extension 1.45.2: names and links come from the listed participants
-      when a list message's sender has none). Remaining: merge the branch.
+      when a list message's sender has none). Merged to main (found already merged
+      2026-12-18).
       Plan and as-built notes: https://claude.ai/artifact/9nzqbq1K8oiRNx3sHgnoEa
 - [x] **Typed contact emails (home / work / LinkedIn / other / custom)** — done
       2026-11-22. Replaced `contacts.personal_email` / `email_address` with a
@@ -361,8 +362,12 @@ then commit, push and merge.
       to a sign-in page (Wellfound), a closed Greenhouse job landing on its
       board, and a Phenom "job has been filled" page, so Re-fetch falls back to
       a browser capture instead of scoring the page.
-      - [ ] Known gap: a closed posting is still queued for browser capture,
-        which opens a tab for nothing. Could record req_closed instead.
+      - [x] A closed posting (Greenhouse job off its board, Phenom "filled" notice)
+        used to be queued for browser capture, which opened a tab for nothing. Done
+        2026-12-18: the scanner raises `PostingClosedError`, Re-fetch answers 409
+        and records the job as req_closed (`record_closed_req_if_active`, same rules
+        as the closed-req scan: a resolved sheet job or an already-skipped queue
+        job is left alone). Sign-in walls still fall back to a browser capture.
 
 - [x] **Repeat captures are sightings, not second job rows.** Done 2026-11-15
       (branch `evan-job-sightings`). A capture naming a posting already tracked
