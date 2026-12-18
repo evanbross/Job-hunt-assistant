@@ -29,7 +29,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import socket
@@ -53,11 +52,11 @@ from backend.db import (
     DuplicateJobUrlError,
     Repositories,
 )
-from backend.email.classification import maybe_mark_source_email_read
 from backend.rows.browser_capture_queue import CaptureQueueRow
 from backend.rows.jobs import JobRow, SheetEntryRow
 from backend.rows.serialize import iso_or_none
 from backend.rows.stages import StageRow
+from backend.scanning.closed_req_record import record_closed_req
 from backend.scanning.closed_req_scan_helpers import (
     canonicalize_wttj_url,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
     rate_limit_backoff_seconds,  # ai: claude-fable-5 | 2026-07-17 — shared with WTTJ repair
@@ -837,58 +836,6 @@ def _persist_unreachable_flag(
         repos["conn"].commit()
 
 
-def _record_closed_req(user_id: int, job: JobRow, platform_label: str, today: str) -> None:  # ai: claude-opus-5-5 | 2026-12-13
-    """Record a detected closed req in whichever place the UI actually reads from.
-
-    Jobs already on the Applications Sheet (on_sheet flag set) are
-    tracked via application_stages, so add a 'req_closed' stage there — the
-    Applications Sheet renders status from the latest stage.
-
-    Jobs still sitting in the pre-triage Job Queue have no stage history yet;
-    the Job Queue instead filters strictly on jobs.job_queue_status == 'pending_review'
-    (see GET /jobs), which application_stages rows never touch. For these,
-    skip the job the same way the manual triage skip button does, so it
-    actually leaves the queue.
-    """
-    with get_repos(user_id) as repos:
-        if job.on_sheet:  # ai: claude-opus-5-5 | 2026-12-13
-            repos["stages"].insert(
-                user_id,
-                {
-                    "job_id": job.id,
-                    "status": REQ_CLOSED_SKIP_REASON,
-                    "date": today,
-                    "notes": f"Req closed on {platform_label} (auto-detected).",
-                },
-            )
-        else:
-            from_status = job.job_queue_status
-            repos["jobs"].update(
-                user_id,
-                job.id,
-                {"job_queue_status": "skipped", "skip_reason": REQ_CLOSED_SKIP_REASON},
-            )
-            maybe_mark_source_email_read(user_id, job, repos["jobs"])
-            repos["job_status_history"].insert(
-                user_id,
-                {
-                    "job_id": job.id,
-                    "from_status": from_status,
-                    "to_status": "skipped",
-                    "changed_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                    "trigger": "req_closed_scan",
-                    "extra_data": json.dumps(
-                        {
-                            "prev_skip_reason": job.skip_reason,
-                            "prev_skip_feedback": job.skip_feedback,
-                            "prev_skip_mismatch_reasons": job.skip_mismatch_reasons,
-                        }
-                    ),
-                },
-            )
-        repos["conn"].commit()
-
-
 # ai: claude-sonnet-4-6 | 2026-07-02
 def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
     """Handle an authenticated page capture from the browser extension's closed-req
@@ -911,7 +858,7 @@ def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
         job_id = None
 
     try:
-        # Job lookup uses its own short-lived connection; _record_closed_req below
+        # Job lookup uses its own short-lived connection; record_closed_req below
         # manages its own connection too (see its docstring), so this block must not
         # hold one open across that call.
         with get_repos(user_id) as repos:
@@ -924,7 +871,7 @@ def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
             )
             page_text = content.lower()
             if _classify_closed_req_page(page_text, captured_url, platform) == "closed":
-                _record_closed_req(
+                record_closed_req(
                     user_id,
                     job,
                     _PLATFORM_LABELS.get(platform, platform),
@@ -955,7 +902,7 @@ def submit_closed_req_capture(user_id: int, body: dict) -> tuple[dict, int]:
 def _browser_recheck_found_closed(repos: Repositories, user_id: int, job: JobRow) -> bool:  # ai: claude-opus-5-5 | 2026-12-13
     """True if *job* has been recorded closed since the scan snapshotted it.
 
-    Mirrors the two storage shapes _record_closed_req writes (a req_closed
+    Mirrors the two storage shapes record_closed_req writes (a req_closed
     stage for sheet-tracked jobs, a skipped/req_closed status for pre-triage
     queue jobs) — the browser-extension capture path lands its result through
     that same function, so this is how the scan thread observes it.
@@ -1218,7 +1165,7 @@ def run_req_closed_scan_task(
                 "platform": platform_label,
             }
             if result == "closed":
-                _record_closed_req(user_id, job, platform_label, today)
+                record_closed_req(user_id, job, platform_label, today)
                 marked.append(job_summary)
                 closed_count += 1
             elif result == "open":

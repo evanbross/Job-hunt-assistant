@@ -20,12 +20,15 @@ from werkzeug.security import generate_password_hash
 
 import config
 from backend.rows.jobs import JobRow
-from backend.scanning.career_site_scanner import CareerSiteJob
+from backend.scanning.career_site_scanner import CareerSiteJob, PostingClosedError
+from backend.scanning.closed_req_record import record_closed_req_if_active
 from backend.scoring import jd_enrichment
 from backend.scoring.fit_scorer import ScoreResult, ScoringInputs
 from backend.scoring.jd_enrichment import (
     JobHasNoUrlError,
     JobNotFoundError,
+    JobPostingClosedError,
+    fetch_jd_from_url,
     refresh_job_description_from_url,
     rescore_description,
     status_after_rescore,
@@ -266,6 +269,67 @@ def test_a_fetch_error_writes_nothing(user_id: int, monkeypatch: pytest.MonkeyPa
 
     assert refresh_job_description_from_url(user_id, job_id) is None
     assert _job(user_id, job_id).job_description is None
+
+
+# ai: claude-sonnet-5-5 | 2026-12-18
+def _fake_closed_posting(monkeypatch: pytest.MonkeyPatch) -> None:
+    def closed(self: object, site_name: str, job_url: str) -> CareerSiteJob:
+        raise PostingClosedError("Greenhouse job no longer listed")
+
+    monkeypatch.setattr(jd_enrichment.CareerSiteScanner, "scan_single_job_url", closed)
+
+
+def test_a_closed_posting_raises_and_writes_nothing(user_id: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    job_id = _insert_job(user_id, fit_score=20)
+    _fake_closed_posting(monkeypatch)
+    scored_text = _fake_score(monkeypatch, 95)
+
+    with pytest.raises(JobPostingClosedError) as raised:
+        refresh_job_description_from_url(user_id, job_id)
+
+    assert raised.value.job.id == job_id
+    assert scored_text == []
+    assert _job(user_id, job_id).fit_score == 20
+
+
+def test_fetch_jd_from_url_treats_a_closed_posting_as_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The email rescan only wants text; a closed posting is just "none"."""
+    _fake_closed_posting(monkeypatch)
+
+    assert fetch_jd_from_url("Greenhouse", _URL) == ""
+
+
+def test_closed_posting_leaves_a_queue_job_skipped_as_req_closed(user_id: int) -> None:
+    job_id = _insert_job(user_id, job_queue_status="pending_review")
+
+    assert record_closed_req_if_active(user_id, _job(user_id, job_id), "greenhouse.io") is True
+
+    stored = _job(user_id, job_id)
+    assert (stored.job_queue_status, stored.skip_reason) == ("skipped", "req_closed")
+
+
+def test_closed_posting_keeps_the_skip_reason_of_an_already_skipped_job(user_id: int) -> None:
+    job_id = _insert_job(user_id, job_queue_status="skipped", skip_reason="not_a_fit")
+
+    assert record_closed_req_if_active(user_id, _job(user_id, job_id), "greenhouse.io") is False
+
+    assert _job(user_id, job_id).skip_reason == "not_a_fit"
+
+
+def test_closed_posting_adds_a_stage_to_an_active_sheet_job_but_not_a_resolved_one(user_id: int) -> None:
+    active_id = _insert_job(user_id, job_queue_status="applied", on_sheet=1)
+    rejected_id = _insert_job(user_id, job_queue_status="applied", on_sheet=1, url=_URL + "2")
+    with get_repos(user_id) as repos:
+        for job_id, status in ((active_id, "applied"), (rejected_id, "rejected")):
+            repos["stages"].insert(user_id, {"job_id": job_id, "status": status, "date": "2026-12-01", "notes": ""})
+        repos["conn"].commit()
+
+    assert record_closed_req_if_active(user_id, _job(user_id, active_id), "greenhouse.io") is True
+    assert record_closed_req_if_active(user_id, _job(user_id, rejected_id), "greenhouse.io") is False
+
+    with get_repos(user_id) as repos:
+        latest = {j: repos["stages"].get_by_job_id(user_id, j)[-1].status for j in (active_id, rejected_id)}
+    assert latest == {active_id: "req_closed", rejected_id: "rejected"}
 
 
 def test_missing_job_and_missing_url_raise(user_id: int) -> None:

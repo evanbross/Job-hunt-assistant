@@ -30,6 +30,7 @@ from backend.rows.jobs import JobRow
 from backend.scanning.career_site_scanner import (
     CareerSiteJob,
     CareerSiteScanner,
+    PostingClosedError,
     is_linkedin_job_url,
 )
 from backend.scanning.import_repair import linkedin_identity_updates
@@ -274,6 +275,15 @@ class JobHasNoUrlError(ValueError):
     """The job has no stored URL to re-fetch from."""
 
 
+# ai: claude-sonnet-5-5 | 2026-12-18
+class JobPostingClosedError(ValueError):
+    """The job's own URL now shows a closed posting (filled, or off its board)."""
+
+    def __init__(self, job: JobRow, reason: str) -> None:
+        super().__init__(reason)
+        self.job = job
+
+
 # ai: claude-sonnet-5 | 2026-11-25 -- extracted from refresh_job_description_from_url
 # so the email scan/rescan routes (which only had the email digest body to score
 # against) can get the same real-JD fetch this button already does, instead of
@@ -288,9 +298,14 @@ def fetch_job_from_url(source: str, url: str, existing_text: str = "") -> Career
     *existing_text* is whatever JD text is already stored for this job (email
     digest snippet, a prior capture); passing it preserves a workplace-type
     badge (Hybrid/Remote/On-site) that LinkedIn's fetched JD never carries.
+
+    Raises PostingClosedError when the page says the posting is gone, so the caller
+    can tell "closed" from "couldn't read it" (fetch_jd_from_url folds it back to "").
     """
     try:
         fetched = CareerSiteScanner().scan_single_job_url(source, url)
+    except PostingClosedError:
+        raise
     # URLError, timeouts and SSL errors are OSErrors; UnsafeUrlError is a ValueError.
     except (ValueError, OSError, HTTPException) as exc:
         logger.debug("fetch_job_from_url: fetch failed for %s: %s", url, exc)
@@ -306,7 +321,10 @@ def fetch_job_from_url(source: str, url: str, existing_text: str = "") -> Career
 # for callers (the email rescan route) that have no use for the fetched title/company.
 def fetch_jd_from_url(source: str, url: str, existing_text: str = "") -> str:
     """fetch_job_from_url's JD text, or "" when nothing usable was fetched."""
-    fetched = fetch_job_from_url(source, url, existing_text)
+    try:
+        fetched = fetch_job_from_url(source, url, existing_text)
+    except PostingClosedError:
+        return ""
     return fetched["job_text"] if fetched else ""
 
 
@@ -318,7 +336,8 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> JobRow | None
     """Re-fetch a job's JD from its stored URL, re-score it, and save both.
 
     Returns the updated job, or None when the fetch yielded too little text to
-    use (nothing is written then). Raises JobNotFoundError / JobHasNoUrlError;
+    use (nothing is written then). Raises JobNotFoundError / JobHasNoUrlError /
+    JobPostingClosedError (the page says the posting is gone; nothing is written);
     a scoring failure propagates unchanged. No DB connection is held across the
     fetch or the AI call. The status write is conditional, so an Apply/Skip
     that lands mid-refresh is never overwritten.
@@ -333,7 +352,11 @@ def refresh_job_description_from_url(user_id: int, job_id: int) -> JobRow | None
         inputs = ScoringInputs.load(repos, user_id)  # ai: claude-opus-5-5 | 2026-11-19
 
     t0 = time.monotonic()
-    fetched = fetch_job_from_url(str(job.source or ""), url, job_description_text(job))
+    # ai: claude-sonnet-5-5 | 2026-12-18
+    try:
+        fetched = fetch_job_from_url(str(job.source or ""), url, job_description_text(job))
+    except PostingClosedError as exc:
+        raise JobPostingClosedError(job, str(exc)) from exc
     new_text = fetched["job_text"] if fetched else ""
     logger.info(
         "refresh_job_description_from_url: job %d fetched %d chars in %.1fs",
