@@ -126,12 +126,17 @@ class _Heartbeat:
     def start(self) -> None:
         # The first beat is written before any task can be taken, so record_run always
         # finds this boot's id.
-        self._liveness.heartbeat(self._hostname, self._boot_id)
+        # ai: claude-opus-5-5 | 2026-12-17 -- a Redis blip here must not keep the thread from starting; its loop retries
+        try:
+            self._liveness.heartbeat(self._hostname, self._boot_id)
+        except (redis.RedisError, OSError) as exc:
+            logger.warning("First worker heartbeat failed, retrying from the heartbeat thread: %s", exc)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
-        self._thread.join(timeout=HEARTBEAT_INTERVAL_SECONDS)
+        if self._thread.is_alive():  # ai: claude-opus-5-5 | 2026-12-17 -- join() raises on a never-started thread
+            self._thread.join(timeout=HEARTBEAT_INTERVAL_SECONDS)
         try:
             self._liveness.sign_off(self._hostname, self._boot_id)
         except (redis.RedisError, OSError) as exc:
