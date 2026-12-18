@@ -60,7 +60,11 @@ _RETENTION_TABLES: dict[str, tuple[str, bool, str]] = {
 
 def sweep_scheduled_deletions(conn: Any) -> int:
     """Hard-delete every account whose grace period has ended. Returns the count.
-    Each account's own child rows go with it via ON DELETE CASCADE."""
+    Each account's own child rows go with it via ON DELETE CASCADE.
+
+    `conn` must be in a transaction the caller commits after this returns: the due
+    accounts stay row-locked until then, which is what keeps a concurrent
+    cancellation from being ignored (see get_accounts_past_deletion_grace_period)."""
     # deletion_requested_at is a real TIMESTAMPTZ column; pass a datetime object,
     # not a string, so psycopg2 adapts it straight to that type.
     cutoff = datetime.now(UTC) - timedelta(days=config.ACCOUNT_DELETION_GRACE_DAYS)

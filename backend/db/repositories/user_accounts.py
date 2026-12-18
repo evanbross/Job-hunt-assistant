@@ -346,10 +346,18 @@ class PostgresUserAccountRepository(_BaseRepo):
         """Accounts whose grace period (deletion_requested_at + the configured number of
         days) ended before *cutoff*, a UTC datetime the caller computes from `NOW()`
         minus the grace period -- keeps the grace-period length a config value read once
-        by the caller rather than duplicated into this query."""
+        by the caller rather than duplicated into this query.
+
+        Row-locks what it returns until the caller's transaction ends, so a
+        cancel_deletion() that commits mid-sweep cannot be overwritten by the sweep's
+        later DELETE: the cancel waits for the sweep, and a row a cancel already holds
+        is skipped (SKIP LOCKED) rather than deleted from under it."""
+        # ai: claude-opus-5-5 | 2026-12-18 -- FOR UPDATE SKIP LOCKED closes the
+        # cancel-vs-sweep race (the sweep deleted by id with no recheck).
         cur = self._execute(
             "SELECT * FROM user_accounts"
-            " WHERE deletion_requested_at IS NOT NULL AND deletion_requested_at <= %s",
+            " WHERE deletion_requested_at IS NOT NULL AND deletion_requested_at <= %s"
+            " FOR UPDATE SKIP LOCKED",
             [cutoff],
         )
         return [UserAccountRow.from_db(row) for row in cur.fetchall()]
