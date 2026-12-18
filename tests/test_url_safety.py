@@ -170,7 +170,7 @@ def test_safe_urlopen_uses_certifi_for_verified_https(
         return context
 
     class FakeHttpsHandler:
-        def __init__(self, *, context: object) -> None:
+        def __init__(self, *, context: object, allow_loopback: bool) -> None:
             opened["context"] = context
 
     class FakeOpener:
@@ -180,10 +180,59 @@ def test_safe_urlopen_uses_certifi_for_verified_https(
             return "response"
 
     monkeypatch.setattr(url_safety.ssl, "create_default_context", fake_create_default_context)
-    monkeypatch.setattr(url_safety, "HTTPSHandler", FakeHttpsHandler)
+    monkeypatch.setattr(url_safety, "_PinnedHTTPSHandler", FakeHttpsHandler)  # ai: claude-opus-5-5 | 2026-12-18
     monkeypatch.setattr(url_safety, "build_opener", lambda *_handlers: FakeOpener())
 
     response = safe_urlopen(Request("https://example.com/jobs"), timeout=3)
 
     assert response == "response"
     assert opened["context"] is context
+
+
+# ai: claude-opus-5-5 | 2026-12-18 -- DNS rebinding (overnight review issue 1)
+def _record_connect_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, int]]:
+    """Patch socket.create_connection to record its address and refuse, so no
+    real network traffic happens."""
+    attempts: list[tuple[str, int]] = []
+
+    def _fake_create_connection(address: tuple[str, int], *_a: object, **_k: object) -> NoReturn:
+        attempts.append(address)
+        raise ConnectionRefusedError("test: no network")
+
+    monkeypatch.setattr(socket, "create_connection", _fake_create_connection)
+    return attempts
+
+
+def test_safe_urlopen_connects_to_the_validated_ip_not_the_hostname(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("93.184.216.34"))
+    attempts = _record_connect_attempts(monkeypatch)
+
+    with pytest.raises(OSError):
+        safe_urlopen(Request("http://example.com/jobs"), timeout=1)
+
+    assert attempts == [("93.184.216.34", 80)]
+
+
+def test_safe_urlopen_rejects_a_rebind_to_a_private_ip_at_connect_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lookups: list[str] = []
+
+    def _rebinding_getaddrinfo(
+        host: str, port: int, **_kwargs: object
+    ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        lookups.append(host)
+        ip = "93.184.216.34" if len(lookups) == 1 else "10.0.0.5"
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (ip, port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _rebinding_getaddrinfo)
+    attempts = _record_connect_attempts(monkeypatch)
+
+    with pytest.raises(UnsafeUrlError, match=r"10\.0\.0\.5"):
+        safe_urlopen(Request("http://rebind.example.com/"), timeout=1)
+
+    assert attempts == []
