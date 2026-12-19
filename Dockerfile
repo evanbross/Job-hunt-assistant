@@ -13,7 +13,8 @@
 # every process; the first argument picks which (deploy/docker-entrypoint.sh):
 # web | listener | worker | maintenance | beat | migrate | backup.
 #
-#   docker build --build-context zt-common=../infra/zt-common \n#       -t registry.example.com/job-hunt-assistant:1.0.0 .
+#   docker build --build-context zt-common=../infra/zt-common \
+#       -t registry.example.com/job-hunt-assistant:1.0.0 .
 #
 # (scripts/release.py build passes the build context itself.)
 #

@@ -196,6 +196,23 @@ def test_a_contact_deleted_mid_batch_is_skipped(pg_dsn: str) -> None:
         conn.close()
 
 
+# ai: claude-sonnet-5-5 | 2026-12-18
+def test_a_contact_without_a_profile_url_is_skipped(pg_dsn: str) -> None:
+    conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe", "Cy Noe"])
+    try:
+        _start(repos, user_id, ids, ["Jane Doe", "Bob Roe", "Cy Noe"])
+        conn.commit()
+        conn.cursor().execute("UPDATE contacts SET profile_url = NULL WHERE id = %s", (ids["Bob Roe"],))
+        conn.commit()
+
+        step = outreach_batch_outcome(user_id, ids["Jane Doe"], "sent", repos, _NOW)
+
+        assert step.next_contact is not None and step.next_contact.id == ids["Cy Noe"]
+        assert step.next_contact.profile_url
+    finally:
+        conn.close()
+
+
 def test_stop_truncates_the_queue_but_lets_the_open_contact_still_report(pg_dsn: str) -> None:
     conn, user_id, ids, repos = _setup(pg_dsn, ["Jane Doe", "Bob Roe"])
     try:

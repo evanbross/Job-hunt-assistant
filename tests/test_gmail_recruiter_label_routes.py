@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import base64
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
+from googleapiclient.errors import HttpError
 
 from backend.email.gmail_client import NotAuthenticatedError
 from tests.lead_suggestion_fixtures import inbox_tab, suggestions_client
@@ -51,6 +53,7 @@ class _FakeGmailClient:
     raw_messages: dict[str, dict] = {}
     profile_email: str = OWNER
     auth_error: Exception | None = None
+    get_errors: dict[str, int] = {}  # message id -> HTTP status get_message() fails with
 
     def __init__(self, user_id: int) -> None:
         if self.auth_error is not None:
@@ -63,6 +66,8 @@ class _FakeGmailClient:
         return self.profile_email
 
     def get_message(self, message_id: str) -> dict:
+        if message_id in self.get_errors:
+            raise HttpError(resp=MagicMock(status=self.get_errors[message_id]), content=b"{}")
         return self.raw_messages[message_id]
 
 
@@ -72,6 +77,7 @@ def client_and_user(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
     _FakeGmailClient.raw_messages = {}
     _FakeGmailClient.profile_email = OWNER
     _FakeGmailClient.auth_error = None
+    _FakeGmailClient.get_errors = {}
     return suggestions_client(pg_dsn, monkeypatch)
 
 
@@ -153,6 +159,34 @@ def test_recruiter_label_scan_rejects_an_unauthenticated_google_account(client_a
 
     assert response.status_code == 401
     assert "Google" in response.get_json()["error"]
+
+
+# ai: claude-sonnet-5-5 | 2026-12-18
+def test_recruiter_label_scan_skips_a_message_trashed_mid_scan(client_and_user: tuple[Any, int]) -> None:
+    client, _user_id = client_and_user
+    _FakeGmailClient.raw_messages = {
+        "m1": _raw_message("m1", "t1", 1764590400000, "Rita Recruiter <rita@agency.example>", "Staff role?", "Open to a chat?"),
+        "m2": _raw_message("m2", "t2", 1764590500000, "Sam Stranger <sam@agency.example>", "We're hiring", "Principal role"),
+    }
+    _FakeGmailClient.get_errors = {"m1": 404}  # trashed between the list call and the fetch
+
+    response = client.post("/api/lead-suggestions/gmail-recruiter-label", json={"use_ai": False})
+
+    assert response.status_code == 201, response.get_json()
+    assert [s["counterpart_name"] for s in inbox_tab(client, "unclassified")["suggestions"]] == ["Sam Stranger"]
+
+
+def test_recruiter_label_scan_still_fails_on_a_rate_limit(client_and_user: tuple[Any, int]) -> None:
+    client, _user_id = client_and_user
+    _FakeGmailClient.raw_messages = {
+        "m1": _raw_message("m1", "t1", 1764590400000, "Rita Recruiter <rita@agency.example>", "Staff role?", "Open to a chat?"),
+    }
+    _FakeGmailClient.get_errors = {"m1": 429}
+
+    response = client.post("/api/lead-suggestions/gmail-recruiter-label", json={"use_ai": False})
+
+    assert response.status_code == 502  # a partial scan on a rate limit would hide the shortfall
+    assert inbox_tab(client, "unclassified")["suggestions"] == []
 
 
 def test_recruiter_label_scan_rejects_an_invalid_lookback(client_and_user: tuple[Any, int]) -> None:
