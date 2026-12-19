@@ -24,7 +24,7 @@ from backend.security.rate_limiter import (
     hash_identifier,
 )
 from tests.conftest import FakeClock
-from tests.redis_doubles import unreachable_redis
+from tests.redis_doubles import delete_test_keys, unreachable_redis
 
 # ai: claude-sonnet-5 | 2026-09-26
 
@@ -36,7 +36,7 @@ def _redis_client() -> redis.Redis:
 
 
 @pytest.fixture
-def redis_client() -> Iterator[redis.Redis]:
+def redis_client(who: str) -> Iterator[redis.Redis]:
     """The real Redis the app uses, not a fake: the atomicity and expiry behaviour under
     test is Redis's. Skipped where none is running; keys are unique per test and removed."""
     client = _redis_client()
@@ -45,8 +45,9 @@ def redis_client() -> Iterator[redis.Redis]:
     except redis.RedisError:
         pytest.skip("no Redis reachable at REDIS_URL")
     yield client
-    for key in client.scan_iter("jha:rl:test-*"):
-        client.delete(key)
+    # ai: claude-sonnet-5-5 | 2026-12-19 -- only this test's keys: under pytest-xdist another
+    # worker's test shares this Redis, and a "jha:rl:test-*" sweep would delete its live keys
+    delete_test_keys(client, f"jha:rl:test-*:{who}*")
 
 
 @pytest.fixture(params=["memory", "redis"])

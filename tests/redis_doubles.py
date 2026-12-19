@@ -12,9 +12,13 @@
 
 from __future__ import annotations
 
+import logging
+
 import redis
 
 from backend.security.redis_tls import fail_fast_retry
+
+logger = logging.getLogger(__name__)
 
 
 # ai: claude-opus-5-5 | 2026-11-12
@@ -31,3 +35,17 @@ def unreachable_redis() -> redis.Redis:
         socket_timeout=0.2,
         retry=fail_fast_retry(),
     )
+
+
+# ai: claude-sonnet-5-5 | 2026-12-19
+def delete_test_keys(client: redis.Redis, pattern: str) -> None:
+    """Best-effort teardown for a test's own Redis keys. The client's short socket timeout
+    can expire while a loaded machine or a slow disk stalls the shared dev Redis; failing a
+    test that already passed over that would only hide the real results. Every pattern names
+    one test's keys (a per-test uuid) and the stores expire their keys, so a miss leaks
+    nothing that lasts."""
+    try:
+        for key in client.scan_iter(match=pattern):
+            client.delete(key)
+    except (redis.RedisError, OSError) as exc:
+        logger.warning("Could not remove the test's Redis keys %r: %s", pattern, exc)

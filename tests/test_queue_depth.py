@@ -26,6 +26,7 @@ import config
 from backend import queue_depth as queue_depth_module
 from backend.celery_app import QUEUE_DEPTH_CHECK, celery_app
 from backend.queue_depth import check_queue_depths, queue_depth
+from tests.redis_doubles import delete_test_keys
 
 
 @pytest.fixture
@@ -39,8 +40,7 @@ def broker() -> Iterator[tuple[redis.Redis, str]]:
         pytest.skip("no Redis reachable at REDIS_URL")
     queue = f"jha-test-depth-{uuid.uuid4().hex}"
     yield client, queue
-    for key in client.scan_iter(match=f"{queue}*"):
-        client.delete(key)
+    delete_test_keys(client, f"{queue}*")
 
 
 def test_depth_counts_messages_kombu_publishes_at_every_priority(broker: tuple[redis.Redis, str]) -> None:
