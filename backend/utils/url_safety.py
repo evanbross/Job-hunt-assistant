@@ -38,10 +38,17 @@ from __future__ import annotations
 import ipaddress
 import socket
 import ssl
-from http.client import HTTPMessage
-from typing import IO
+from http.client import HTTPConnection, HTTPMessage, HTTPResponse, HTTPSConnection
+from typing import IO, Any
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.request import (
+    HTTPHandler,
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 from urllib.response import addinfourl
 
 import certifi
@@ -101,11 +108,21 @@ def validate_outbound_url(
     if allowed_ports is not None and port not in allowed_ports:
         raise UnsafeUrlError(f"Port {port} is not allowed for outbound requests")
 
+    _resolve_vetted_addresses(hostname, port, allow_loopback=allow_loopback)
+
+
+# ai: claude-opus-5-5 | 2026-12-18 -- split out so connect time can reuse it (DNS rebinding)
+def _resolve_vetted_addresses(
+    hostname: str, port: int, *, allow_loopback: bool
+) -> list[str]:
+    """Resolve *hostname* once and return its addresses, raising UnsafeUrlError
+    if any of them is a blocked range."""
     try:
         resolved = socket.getaddrinfo(hostname, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
         raise UnsafeUrlError(f"Could not resolve host: {hostname}") from exc
 
+    addresses: list[str] = []
     for family, _type, _proto, _canonname, sockaddr in resolved:
         raw_addr = sockaddr[0]
         if family == socket.AF_INET6:
@@ -116,6 +133,101 @@ def validate_outbound_url(
                 f"Resolved address {ip} for host {hostname!r} is not allowed "
                 "for outbound requests"
             )
+        addresses.append(str(ip))
+    return addresses
+
+
+# ai: claude-opus-5-5 | 2026-12-18
+def _connect_to_vetted_address(
+    host: str, port: int, timeout: float | None, *, allow_loopback: bool
+) -> socket.socket:
+    """Open a TCP socket to an address that passed the IP check.
+
+    The HTTP client would otherwise resolve the hostname a second time when it
+    connects, and a DNS-rebinding server can answer that second lookup with an
+    internal address. Resolving, checking, and connecting to the checked IP in
+    one step closes that gap. The caller keeps the hostname for the Host header
+    and TLS SNI/certificate checks.
+    """
+    last_error: OSError | None = None
+    for address in _resolve_vetted_addresses(host, port, allow_loopback=allow_loopback):
+        try:
+            return socket.create_connection((address, port), timeout)
+        except OSError as exc:
+            last_error = exc
+    raise last_error or OSError(f"No address to connect to for host {host!r}")
+
+
+# ai: claude-opus-5-5 | 2026-12-18
+class _PinnedHTTPConnection(HTTPConnection):
+    """HTTPConnection that connects only to an address checked at connect time."""
+
+    def __init__(self, host: str, *, allow_loopback: bool, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._allow_loopback = allow_loopback
+
+    def connect(self) -> None:  # noqa: D102
+        self.sock = _connect_to_vetted_address(
+            self.host, self.port, self.timeout, allow_loopback=self._allow_loopback
+        )
+
+
+# ai: claude-opus-5-5 | 2026-12-18
+class _PinnedHTTPSConnection(HTTPSConnection):
+    """HTTPSConnection that connects to a checked address, with the original
+    hostname kept for SNI and certificate verification."""
+
+    def __init__(
+        self,
+        host: str,
+        *,
+        context: ssl.SSLContext,
+        allow_loopback: bool,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(host, context=context, **kwargs)
+        self._pinned_context = context
+        self._allow_loopback = allow_loopback
+
+    def connect(self) -> None:  # noqa: D102
+        sock = _connect_to_vetted_address(
+            self.host, self.port, self.timeout, allow_loopback=self._allow_loopback
+        )
+        self.sock = self._pinned_context.wrap_socket(sock, server_hostname=self.host)
+
+
+# ai: claude-opus-5-5 | 2026-12-18
+class _PinnedHTTPHandler(HTTPHandler):
+    def __init__(self, *, allow_loopback: bool) -> None:
+        super().__init__()
+        self._allow_loopback = allow_loopback
+
+    def http_open(self, req: Request) -> HTTPResponse:  # noqa: D102
+        allow_loopback = self._allow_loopback
+
+        def connection(host: str, /, **kwargs: Any) -> HTTPConnection:
+            return _PinnedHTTPConnection(host, allow_loopback=allow_loopback, **kwargs)
+
+        return self.do_open(connection, req)
+
+
+# ai: claude-opus-5-5 | 2026-12-18
+class _PinnedHTTPSHandler(HTTPSHandler):
+    def __init__(self, *, context: ssl.SSLContext, allow_loopback: bool) -> None:
+        super().__init__(context=context)
+        self._pinned_context = context
+        self._allow_loopback = allow_loopback
+
+    def https_open(self, req: Request) -> HTTPResponse:  # noqa: D102
+        context = self._pinned_context
+        allow_loopback = self._allow_loopback
+
+        def connection(host: str, /, **kwargs: Any) -> HTTPConnection:
+            return _PinnedHTTPSConnection(
+                host, context=context, allow_loopback=allow_loopback, **kwargs
+            )
+
+        return self.do_open(connection, req)
 
 
 # ai: claude-opus-5-5 | 2026-12-11
@@ -194,7 +306,13 @@ def safe_urlopen(
     validate_outbound_url(
         request.full_url, allow_loopback=allow_loopback, allowed_ports=allowed_ports
     )
+    # ai: claude-opus-5-5 | 2026-12-18 -- the pinned handlers re-resolve and check
+    # the IP at connect time for the first request and every redirect hop, then
+    # connect to that checked IP (DNS rebinding). The empty ProxyHandler turns off
+    # environment proxies: a proxy would do its own DNS lookup and skip the check.
     handlers: list = [
+        ProxyHandler({}),
+        _PinnedHTTPHandler(allow_loopback=allow_loopback),
         _ValidatingRedirectHandler(
             allow_loopback=allow_loopback,
             allowed_ports=allowed_ports,
@@ -207,11 +325,10 @@ def safe_urlopen(
     # current, deterministic trust store across launcher and worker processes.
     if verify_ssl:
         ctx = ssl.create_default_context(cafile=certifi.where())
-        handlers.append(HTTPSHandler(context=ctx))
     else:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        handlers.append(HTTPSHandler(context=ctx))
+    handlers.append(_PinnedHTTPSHandler(context=ctx, allow_loopback=allow_loopback))
     opener = build_opener(*handlers)
     return opener.open(request, timeout=timeout)
