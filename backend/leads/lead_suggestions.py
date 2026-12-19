@@ -46,6 +46,7 @@ import logging
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+from googleapiclient.errors import HttpError
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from backend.ai_provider import AIMessage, AIProviderClient, json_object_from_reply
@@ -309,7 +310,16 @@ def scan_gmail_recruiter_label(gmail: GmailClient, label_name: str, lookback_day
     owner_email = gmail.get_profile_email()
     messages = []
     for stub in stubs:
-        full = gmail.get_message(stub["id"])
+        # ai: claude-sonnet-5-5 | 2026-12-18 -- a message trashed since the list call is gone for
+        # good (404); skip it rather than failing the whole scan. Any other error (429, 5xx)
+        # still raises: the user retries, and a re-scan refreshes rather than duplicates.
+        try:
+            full = gmail.get_message(stub["id"])
+        except HttpError as exc:
+            if exc.resp.status != 404:
+                raise
+            logger.info("Gmail message %s disappeared during the recruiter-label scan; skipping", stub["id"])
+            continue
         subject, sender_header, body = GmailClient.extract_text(full)
         messages.append(
             labeled_message_from_gmail(

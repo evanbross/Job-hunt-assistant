@@ -181,13 +181,21 @@ class GmailClient:
         if not label_name:
             logger.warning("Gmail recruiter-label scan skipped: no label configured")
             return []
-        query = f'label:"{label_name}" newer_than:{lookback_days}d'
-        logger.info("Gmail query: %s", query)
+        # ai: claude-sonnet-5-5 | 2026-12-18 -- filtered by label id, not a `label:"<name>"`
+        # search term: a name containing a double quote can't be escaped inside that term and
+        # silently matched the wrong messages. Exact-name match, so a nested "Name/child"
+        # label's messages are no longer pulled in with its parent.
+        label_id = self._find_label_id(label_name)
+        if label_id is None:
+            logger.warning("Gmail recruiter-label scan: no Gmail label named %r", label_name)
+            return []
+        query = f"newer_than:{lookback_days}d"
+        logger.info("Gmail query: %s (label %s)", query, label_id)
 
         messages: list[dict] = []
         page_token: str | None = None
         while True:
-            kwargs: dict[str, Any] = {"userId": "me", "q": query, "maxResults": 100}
+            kwargs: dict[str, Any] = {"userId": "me", "q": query, "labelIds": [label_id], "maxResults": 100}
             if page_token:
                 kwargs["pageToken"] = page_token
             try:
@@ -308,13 +316,23 @@ class GmailClient:
                 raise
         return moved_count
 
-    def _get_or_create_label_id(self, label_name: str) -> str:
-        labels = (
-            self._service.users().labels().list(userId="me").execute().get("labels", [])
-        )
+    # ai: claude-sonnet-5-5 | 2026-12-18 -- split out of _get_or_create_label_id so a read-only
+    # scan can look a label up without ever creating it
+    def _find_label_id(self, label_name: str) -> str | None:
+        try:
+            labels = self._service.users().labels().list(userId="me").execute().get("labels", [])
+        except HttpError as exc:
+            logger.error("Gmail label list error: %s", exc)
+            raise
         for label_row in labels:
             if label_row.get("name") == label_name:
                 return label_row["id"]
+        return None
+
+    def _get_or_create_label_id(self, label_name: str) -> str:
+        existing_id = self._find_label_id(label_name)
+        if existing_id is not None:
+            return existing_id
 
         created_label = (
             self._service.users()

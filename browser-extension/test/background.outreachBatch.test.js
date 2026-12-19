@@ -77,6 +77,10 @@ describe("reportLinkedInOutreachOutcome", () => {
     expect(init.headers.Authorization).toBe("Bearer tok123");
 
     expect(background.chrome.tabs.remove).toHaveBeenCalledWith(7);
+    // ai: claude-sonnet-5-5 | 2026-12-18 -- the next tab opens from an alarm, not a timer
+    expect(background.chrome.tabs.create).not.toHaveBeenCalled();
+    background.fireAlarm("jha-outreach-next");
+    await settle();
     expect(background.chrome.tabs.create).toHaveBeenCalledWith({ url: "https://www.linkedin.com/in/next-person" });
     expect(env.sessionStore.has("jhaOutreachBatch:7")).toBe(false);
   });
@@ -168,6 +172,8 @@ describe("reportLinkedInOutreachOutcome", () => {
 
     const [[, init]] = advanceCalls(env.fetchMock);
     expect(JSON.parse(init.body)).toEqual({ contact_id: 55, outcome: "cancelled" });
+    background.fireAlarm("jha-outreach-next");
+    await settle();
     expect(background.chrome.tabs.create).toHaveBeenCalledWith({ url: "https://www.linkedin.com/in/someone-else" });
   });
 
@@ -218,6 +224,64 @@ describe("reportLinkedInOutreachOutcome", () => {
 
     expect(advanceCalls(env.fetchMock)).toHaveLength(1);
     expect(JSON.parse(advanceCalls(env.fetchMock)[0][1].body)).toEqual({ contact_id: 42, outcome: "sent" });
+  });
+
+  // ai: claude-sonnet-5-5 | 2026-12-18 -- the review finding: a setTimeout here is lost when Chrome
+  // suspends the idle worker, stranding a batch the backend has already advanced.
+  it("still opens the next contact after the service worker restarts during the pacing wait", async () => {
+    const env = new MockChromeEnvironment();
+    withToken(env);
+    const first = await env.loadBackgroundScript();
+    await withBatchStash(env, first, 7, 42);
+    env.fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ accepted: true, done: false, next_full_name: "Next Person", next_profile_url: "https://www.linkedin.com/in/next-person" }),
+    });
+
+    first.dispatchMessage({ action: "linkedInOutreachOutcome", outcome: "sent" }, { tab: { id: 7 } });
+    await settle();
+    expect(first.chrome.alarms.create).toHaveBeenCalledWith("jha-outreach-next", expect.objectContaining({ delayInMinutes: expect.any(Number) }));
+
+    // Worker suspended and restarted: fresh globals, session storage survives.
+    const second = await env.loadBackgroundScript();
+    second.fireAlarm("jha-outreach-next");
+    await settle();
+
+    expect(second.chrome.tabs.create).toHaveBeenCalledWith({ url: "https://www.linkedin.com/in/next-person" });
+  });
+
+  it("opens only one tab per alarm", async () => {
+    const env = new MockChromeEnvironment();
+    withToken(env);
+    const background = await env.loadBackgroundScript();
+    env.sessionStore.set("jhaOutreachNext", { url: "https://www.linkedin.com/in/next-person", fullName: "Next Person" });
+
+    background.fireAlarm("jha-outreach-next");
+    background.fireAlarm("jha-outreach-next");
+    await settle();
+
+    expect(background.chrome.tabs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the user instead of opening a blank tab when the next contact has no profile URL", async () => {
+    const env = new MockChromeEnvironment();
+    withToken(env);
+    const background = await env.loadBackgroundScript();
+    await withBatchStash(env, background, 7, 42);
+    env.fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ accepted: true, done: false, next_full_name: "No Link", next_profile_url: null }),
+    });
+
+    background.dispatchMessage({ action: "linkedInOutreachOutcome", outcome: "sent" }, { tab: { id: 7 } });
+    await settle();
+    background.fireAlarm("jha-outreach-next");
+    await settle();
+
+    expect(background.chrome.tabs.create).not.toHaveBeenCalled();
+    expect(env.notifications.some((n) => n.message.includes("No Link") && n.message.includes("no LinkedIn profile URL"))).toBe(true);
   });
 });
 

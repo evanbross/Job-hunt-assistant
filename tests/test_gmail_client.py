@@ -214,15 +214,46 @@ def test_listing_searches_only_the_configured_senders() -> None:
 
 
 # ai: claude-sonnet-5 | 2026-12-04
+def _with_labels(service: MagicMock, *label_rows: dict[str, str]) -> None:
+    service.users.return_value.labels.return_value.list.return_value.execute.return_value = {
+        "labels": list(label_rows)
+    }
+
+
 def test_list_messages_by_label_queries_the_configured_label() -> None:
     client, service = _client_with_mocked_service()
+    _with_labels(service, {"id": "Label_7", "name": "Recruiter"})
     list_call = service.users.return_value.messages.return_value.list
     list_call.return_value.execute.return_value = {"messages": [{"id": "m1", "threadId": "t1"}]}
 
     messages = client.list_messages_by_label("Recruiter", 30)
 
     assert messages == [{"id": "m1", "threadId": "t1"}]
-    assert list_call.call_args.kwargs["q"] == 'label:"Recruiter" newer_than:30d'
+    assert list_call.call_args.kwargs["labelIds"] == ["Label_7"]
+    assert list_call.call_args.kwargs["q"] == "newer_than:30d"
+
+
+# ai: claude-sonnet-5-5 | 2026-12-18 -- a double quote in the name used to break out of the
+# `label:"..."` search term; the id filter has no such term to break
+def test_list_messages_by_label_handles_a_label_name_containing_quotes() -> None:
+    client, service = _client_with_mocked_service()
+    _with_labels(service, {"id": "Label_9", "name": 'My "Recruiter" label'})
+    list_call = service.users.return_value.messages.return_value.list
+    list_call.return_value.execute.return_value = {"messages": [{"id": "m1", "threadId": "t1"}]}
+
+    client.list_messages_by_label('My "Recruiter" label', 30)
+
+    assert list_call.call_args.kwargs["labelIds"] == ["Label_9"]
+    assert '"' not in list_call.call_args.kwargs["q"]
+
+
+def test_list_messages_by_label_matches_nothing_for_an_unknown_label() -> None:
+    client, service = _client_with_mocked_service()
+    _with_labels(service, {"id": "Label_7", "name": "Something else"})
+
+    assert client.list_messages_by_label("Recruiter", 30) == []
+    service.users.return_value.messages.return_value.list.assert_not_called()
+    service.users.return_value.labels.return_value.create.assert_not_called()  # a scan never creates a label
 
 
 def test_list_messages_by_label_skips_the_call_when_unconfigured() -> None:
@@ -234,6 +265,7 @@ def test_list_messages_by_label_skips_the_call_when_unconfigured() -> None:
 
 def test_list_messages_by_label_pages_through_results() -> None:
     client, service = _client_with_mocked_service()
+    _with_labels(service, {"id": "Label_7", "name": "Recruiter"})
     list_call = service.users.return_value.messages.return_value.list
     list_call.return_value.execute.side_effect = [
         {"messages": [{"id": "m1", "threadId": "t1"}], "nextPageToken": "p2"},

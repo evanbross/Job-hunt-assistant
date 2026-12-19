@@ -163,6 +163,10 @@ def outreach_batch_outcome(
         contact = repos["contacts"].get_by_id(user_id, next_id)
         if contact is None or template is None:
             continue  # the contact (or the batch's template) was deleted mid-run -- skip it
+        # ai: claude-sonnet-5-5 | 2026-12-18 -- a batch step is a LinkedIn profile tab; with no
+        # URL the extension would open a blank tab and nothing could ever report an outcome
+        if not contact.profile_url:
+            continue
         candidate_profile = ""
         if batch.use_ai:
             try:

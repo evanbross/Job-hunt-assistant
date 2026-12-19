@@ -182,6 +182,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     if (!Number.isNaN(tabId)) triggerQueueCapture(tabId);
     return;
   }
+  if (alarm.name === _OUTREACH_NEXT_ALARM) {
+    openNextOutreachBatchTab().catch((err) =>
+      console.error('[JHA] Opening the next auto-send tab failed:', err?.message || err)
+    );
+    return;
+  }
   if (alarm.name !== 'jha-queue-poll') return;
   pollQueue();
   // ai: claude-sonnet-5 | 2026-07-27
@@ -1399,6 +1405,29 @@ function _nextBatchDelayMs() {
   return _BATCH_TAB_DELAY_MIN_MS + Math.floor(Math.random() * (_BATCH_TAB_DELAY_MAX_MS - _BATCH_TAB_DELAY_MIN_MS));
 }
 
+// ai: claude-sonnet-5-5 | 2026-12-18
+// The pacing wait before opening the next batch contact's tab is an alarm, not a
+// setTimeout (the worker can be suspended mid-wait). Chrome clamps alarms to a 30 s
+// minimum, so the real pause is max(_nextBatchDelayMs(), ~30 s) -- still just pacing.
+const _OUTREACH_NEXT_ALARM = 'jha-outreach-next';
+const _OUTREACH_NEXT_KEY = 'jhaOutreachNext';
+
+let _openingNextOutreachTab = false;
+
+async function openNextOutreachBatchTab() {
+  // Claimed before the first await so an overlapping call can't also read the staged URL.
+  if (_openingNextOutreachTab) return;
+  _openingNextOutreachTab = true;
+  try {
+    const { [_OUTREACH_NEXT_KEY]: next } = await chrome.storage.session.get(_OUTREACH_NEXT_KEY);
+    if (!next) return;
+    await chrome.storage.session.remove(_OUTREACH_NEXT_KEY); // one open per staged contact
+    await chrome.tabs.create({ url: next.url });
+  } finally {
+    _openingNextOutreachTab = false;
+  }
+}
+
 // ai: claude-sonnet-5 | 2026-12-02 -- claimed synchronously, before
 // reportLinkedInOutreachOutcome's first await, so two near-simultaneous
 // triggers for the same tab (the content script's onMessage report and
@@ -1579,8 +1608,22 @@ async function reportLinkedInOutreachOutcome(tabId, outcome) {
       showNotification('Auto-send finished.', true);
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, _nextBatchDelayMs()));
-    await chrome.tabs.create({ url: result.next_profile_url });
+    // ai: claude-sonnet-5-5 | 2026-12-18 -- the backend has already moved the batch to the
+    // next contact, so a dropped tab-open here strands the batch. A setTimeout does not
+    // survive Chrome suspending the idle MV3 worker; the URL is parked in session storage
+    // and a chrome.alarms alarm (which does survive) opens it -- see openNextOutreachBatchTab.
+    if (!result.next_profile_url) {
+      showNotification(
+        `${result.next_full_name || 'The next contact'} has no LinkedIn profile URL, so auto-send stopped. ` +
+          'Resume from the Contacts tab.',
+        false
+      );
+      return;
+    }
+    await chrome.storage.session.set({
+      [_OUTREACH_NEXT_KEY]: { url: result.next_profile_url, fullName: result.next_full_name },
+    });
+    chrome.alarms.create(_OUTREACH_NEXT_ALARM, { delayInMinutes: _nextBatchDelayMs() / 60000 });
   } finally {
     _reportingBatchTabs.delete(tabId);
   }
