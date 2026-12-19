@@ -33,8 +33,13 @@ def runtime_database_url(owner_dsn: str) -> str:
         return explicit
     parsed = urlparse(owner_dsn)
     host = parsed.hostname or "localhost"
+    # ai: claude-sonnet-5-5 | 2026-12-19 -- a role belongs to the whole Postgres cluster, not to
+    # one database, so pytest-xdist workers (one database each) would all CREATE/ALTER the same
+    # role at once and fail with "tuple concurrently updated". Each worker gets its own.
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    runtime_user = f"{_DEFAULT_RUNTIME_USER}_{worker}" if worker else _DEFAULT_RUNTIME_USER
     netloc = (
-        f"{quote(_DEFAULT_RUNTIME_USER, safe='')}:{quote(_DEFAULT_RUNTIME_PASSWORD, safe='')}"
+        f"{quote(runtime_user, safe='')}:{quote(_DEFAULT_RUNTIME_PASSWORD, safe='')}"
         f"@{host}" + (f":{parsed.port}" if parsed.port else "")
     )
     return urlunparse(parsed._replace(netloc=netloc))

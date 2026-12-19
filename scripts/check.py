@@ -55,9 +55,13 @@ class Check:
     cwd: Path
     commands: tuple[tuple[str, ...], ...]
     runner: tuple[str, ...] = ()
+    # ai: claude-sonnet-5-5 | 2026-12-19 -- appended to each command when run here, and not
+    # part of what the CI job must contain: for options that change how fast the same checks
+    # run (pytest-xdist) without changing which checks run.
+    local_args: tuple[str, ...] = ()
 
     def argv(self, command: tuple[str, ...]) -> list[str]:
-        return [*self.runner, *command]
+        return [*self.runner, *command, *self.local_args]
 
 
 # Fastest first: a push stops at the first failure, before pytest's minutes.
@@ -88,7 +92,11 @@ CHECKS: tuple[Check, ...] = (
         ),
     ),
     Check("extension", REPO_ROOT / "browser-extension", (("npm", "test"),)),
-    Check("pytest", REPO_ROOT, (("pytest", "-q"),), runner=_UV_RUN),
+    # ai: claude-sonnet-5-5 | 2026-12-19 -- pytest-xdist, one database per worker (tests/conftest.py).
+    # 4 workers beat 8 on this 8-thread machine: every worker shares one Postgres server
+    # (measured 2026-12-19: 264s vs 309s on the same 847-test slice). CI runs the same
+    # tests serially against its own throwaway Postgres; single-file runs stay serial.
+    Check("pytest", REPO_ROOT, (("pytest", "-q"),), runner=_UV_RUN, local_args=("-n", "4")),
 )
 
 

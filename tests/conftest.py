@@ -37,7 +37,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import psycopg2
 import psycopg2.errors
@@ -45,6 +45,7 @@ import pytest
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 from flask import Flask
+from psycopg2 import sql as pg_sql
 
 # ai: claude-sonnet-5 | 2026-09-26
 # The app refuses to start without strong bootstrap secrets, and code paths that
@@ -115,13 +116,51 @@ load_dotenv()
 def _build_test_database_url() -> str:
     explicit = os.environ.get("TEST_DATABASE_URL")
     if explicit:
-        return explicit
+        return _for_xdist_worker(explicit)
     host = os.environ.get("LOCAL_POSTGRES_HOST", "localhost")
     port = os.environ.get("LOCAL_POSTGRES_PORT", "5432")
     db = os.environ.get("LOCAL_POSTGRES_DB", "jha_test_db")
     user = os.environ.get("LOCAL_POSTGRES_USER", "postgres")
     password = os.environ.get("LOCAL_POSTGRES_PASSWORD", "")
-    return f"postgresql://{user}:{password}@{host}:{port}/{db}?sslmode=disable"
+    return _for_xdist_worker(f"postgresql://{user}:{password}@{host}:{port}/{db}?sslmode=disable")
+
+
+# ai: claude-sonnet-5-5 | 2026-12-19
+def _for_xdist_worker(url: str) -> str:
+    """Give each pytest-xdist worker its own database (jha_test_db -> jha_test_db_gw0, ...).
+    Every pg_dsn test truncates and re-seeds the whole database, so workers sharing one
+    would wipe each other's rows mid-test. xdist sets PYTEST_XDIST_WORKER before the worker
+    imports this file; a plain single-process run has none and keeps the configured name."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if not worker:
+        return url
+    parsed = urlparse(url)
+    return urlunparse(parsed._replace(path=f"{parsed.path}_{worker}"))
+
+
+# ai: claude-sonnet-5-5 | 2026-12-19
+def _ensure_test_database_exists() -> None:
+    """Create this worker's database on first use. Only xdist workers get a derived name,
+    so a plain run never reaches this."""
+    parsed = urlparse(TEST_DATABASE_URL)
+    name = parsed.path.lstrip("/")
+    maintenance_url = urlunparse(parsed._replace(path="/postgres"))
+    conn = psycopg2.connect(maintenance_url)
+    try:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,))
+            if cur.fetchone() is not None:
+                return
+            try:
+                cur.execute(pg_sql.SQL("CREATE DATABASE {}").format(pg_sql.Identifier(name)))
+            except psycopg2.errors.InsufficientPrivilege as exc:
+                raise RuntimeError(
+                    f"Cannot create the xdist worker database {name!r}: the test role lacks CREATEDB."
+                    f" As a superuser run: ALTER ROLE {parsed.username} CREATEDB;"
+                ) from exc
+    finally:
+        conn.close()
 
 
 TEST_DATABASE_URL = _build_test_database_url()
@@ -329,6 +368,8 @@ def seeded_database_snapshot() -> SeededDatabaseSnapshot:
     """migrate_database() once for the whole run, then the snapshot every pg_dsn reset
     restores (see tests/db_snapshot.py for why this replaced a per-test migrate_database())."""
     _assert_safe_test_database()
+    if os.environ.get("PYTEST_XDIST_WORKER"):
+        _ensure_test_database_exists()
     with pytest.MonkeyPatch.context() as session_patch:
         _point_postgres_settings_at_test_db(session_patch)
         # Schema first (the database may predate this run's migrations), then empty

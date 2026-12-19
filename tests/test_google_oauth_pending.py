@@ -31,7 +31,7 @@ from backend.email.google_oauth_pending import (
     PendingGoogleAuth,
     RedisPendingAuthStore,
 )
-from tests.redis_doubles import unreachable_redis
+from tests.redis_doubles import delete_test_keys, unreachable_redis
 
 _FLOW = PendingGoogleAuth(verifier="pkce-verifier", user_id=7, return_origin="http://localhost:5174")
 
@@ -49,8 +49,7 @@ def redis_prefix() -> Iterator[str]:
         pytest.skip("no Redis reachable at REDIS_URL")
     prefix = f"jha:test-oauth:{uuid.uuid4().hex}"  # never the running app's keys
     yield prefix
-    for key in client.scan_iter(f"{prefix}*"):
-        client.delete(key)
+    delete_test_keys(client, f"{prefix}*")
 
 
 @pytest.fixture(params=["memory", "redis"])

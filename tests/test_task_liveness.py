@@ -34,6 +34,7 @@ from backend.task_liveness import (
     _Heartbeat,
     set_worker_liveness,
 )
+from tests.redis_doubles import delete_test_keys
 
 _HOST = "celery@test-host"
 
@@ -52,8 +53,7 @@ def client() -> Iterator[redis.Redis]:
 def prefix(client: redis.Redis) -> Iterator[str]:
     key_prefix = f"jha:test-liveness:{uuid.uuid4().hex}"  # never the running app's keys
     yield key_prefix
-    for key in client.scan_iter(f"{key_prefix}*"):
-        client.delete(key)
+    delete_test_keys(client, f"{key_prefix}*")
 
 
 @pytest.fixture

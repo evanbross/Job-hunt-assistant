@@ -32,6 +32,7 @@ from backend.security.task_ownership import TaskOwnership
 from backend.task_liveness import WorkerLiveness, set_worker_liveness
 from backend.task_progress import WORKER_STOPPED_MESSAGE
 from routes.jd_health_check import jd_health_check_bp
+from tests.redis_doubles import delete_test_keys
 from tests.row_factories import jd_health_target_row
 
 _TEST_USER_ID = 1
@@ -211,8 +212,7 @@ def liveness() -> Iterator[WorkerLiveness]:
     set_worker_liveness(worker_liveness)
     yield worker_liveness
     set_worker_liveness(None)
-    for key in client.scan_iter(f"{prefix}*"):
-        client.delete(key)
+    delete_test_keys(client, f"{prefix}*")
 
 
 # ai: claude-opus-5-5 | 2026-11-17

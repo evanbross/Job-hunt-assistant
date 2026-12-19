@@ -36,7 +36,7 @@ from backend.active_tasks import (
     set_active_tasks,
 )
 from backend.celery_app import celery_app
-from tests.redis_doubles import unreachable_redis
+from tests.redis_doubles import delete_test_keys, unreachable_redis
 
 _KIND = "career_scan"
 _USER = 1
@@ -55,8 +55,7 @@ def redis_prefix() -> Iterator[str]:
         pytest.skip("no Redis reachable at REDIS_URL")
     prefix = f"jha:test-task:{uuid.uuid4().hex}"  # never the running app's keys
     yield prefix
-    for key in client.scan_iter(f"{prefix}*"):
-        client.delete(key)
+    delete_test_keys(client, f"{prefix}*")
 
 
 @pytest.fixture(params=["memory", "redis"])

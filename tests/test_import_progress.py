@@ -30,7 +30,7 @@ from backend.scanning.import_progress import (
     MemoryImportProgressStore,
     RedisImportProgressStore,
 )
-from tests.redis_doubles import unreachable_redis
+from tests.redis_doubles import delete_test_keys, unreachable_redis
 
 _USER = 1
 _OTHER = 2
@@ -65,8 +65,7 @@ def store(request: pytest.FixtureRequest) -> Iterator[ImportProgressStore]:
         pytest.skip("no Redis reachable at REDIS_URL")
     prefix = f"jha:test-import:{uuid.uuid4().hex}"  # never the running app's keys
     yield RedisImportProgressStore(client, key_prefix=prefix)
-    for key in client.scan_iter(f"{prefix}*"):
-        client.delete(key)
+    delete_test_keys(client, f"{prefix}*")
 
 
 def test_a_state_round_trips(store: ImportProgressStore) -> None:
