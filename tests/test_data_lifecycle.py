@@ -126,6 +126,36 @@ def test_a_deleted_account_has_its_google_access_revoked_first(
         conn.close()
 
 
+# ai: claude-opus-5-5 | 2026-12-18
+def test_a_cancellation_in_flight_keeps_the_sweep_from_deleting_the_account(pg_dsn: str) -> None:
+    """A user cancels deletion on their own connection while the sweep runs. The
+    sweep must skip the row the cancel holds, not delete it by id regardless.
+    lock_timeout makes the unfixed sweep (which blocks on that row in its DELETE)
+    fail fast instead of hanging the suite."""
+    conn = get_connection(pg_dsn)
+    canceller = get_connection(pg_dsn)
+    try:
+        user_id = _new_user(conn)
+        _set_deletion_requested_at(
+            pg_dsn, user_id, datetime.now(UTC) - timedelta(days=config.ACCOUNT_DELETION_GRACE_DAYS + 1)
+        )
+        PostgresUserAccountRepository(canceller).cancel_deletion(user_id)  # uncommitted: holds the row
+
+        conn.cursor().execute("SET LOCAL lock_timeout = '2s'")  # LOCAL: pooled conn, don't leak it
+        assert sweep_scheduled_deletions(conn) == 0
+        conn.commit()
+
+        canceller.commit()
+        account = PostgresUserAccountRepository(conn).get(user_id)
+        assert account is not None
+        assert account.deletion_requested_at is None
+    finally:
+        conn.rollback()
+        conn.close()
+        canceller.rollback()
+        canceller.close()
+
+
 def test_an_account_still_within_its_grace_period_is_untouched(pg_dsn: str) -> None:
     conn = get_connection(pg_dsn)
     try:
