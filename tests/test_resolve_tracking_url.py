@@ -77,6 +77,15 @@ class _WellfoundLikeHandler(BaseHTTPRequestHandler):
 @pytest.fixture
 def base_url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setattr(url_safety, "validate_outbound_url", lambda *_a, **_k: None)
+    # ai: claude-sonnet-5-5 | 2026-12-19 -- the connection re-checks its address at connect
+    # time (DNS rebinding), a check the stub above does not reach. Keep that check and its
+    # pinned connect, but let it accept this test server's loopback address.
+    real_resolve = url_safety._resolve_vetted_addresses
+    monkeypatch.setattr(
+        url_safety,
+        "_resolve_vetted_addresses",
+        lambda host, port, *, allow_loopback: real_resolve(host, port, allow_loopback=True),
+    )
     server = ThreadingHTTPServer(("127.0.0.1", 0), _WellfoundLikeHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
