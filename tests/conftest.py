@@ -41,11 +41,11 @@ from urllib.parse import urlparse, urlunparse
 
 import psycopg2
 import psycopg2.errors
-from psycopg2 import sql as pg_sql
 import pytest
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 from flask import Flask
+from psycopg2 import sql as pg_sql
 
 # ai: claude-sonnet-5 | 2026-09-26
 # The app refuses to start without strong bootstrap secrets, and code paths that

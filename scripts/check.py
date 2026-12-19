@@ -88,7 +88,10 @@ CHECKS: tuple[Check, ...] = (
         ),
     ),
     Check("extension", REPO_ROOT / "browser-extension", (("npm", "test"),)),
-    Check("pytest", REPO_ROOT, (("pytest", "-q"),), runner=_UV_RUN),
+    # ai: claude-sonnet-5-5 | 2026-12-19 -- pytest-xdist, one database per worker (tests/conftest.py).
+    # 4 workers beat 8 on this 8-thread machine: every worker shares one Postgres server
+    # (measured 2026-12-19: 264s vs 309s on the same 847-test slice). Single-file runs stay serial.
+    Check("pytest", REPO_ROOT, (("pytest", "-q", "-n", "4"),), runner=_UV_RUN),
 )
 
 
